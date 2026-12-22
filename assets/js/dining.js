@@ -12,7 +12,7 @@ import { t as tr } from './i18n.js';
 import { registerView } from './app.js';
 import { can, whyNot, settingBool, settingNum } from './store.js';
 import {
-  el, clear, input, select, field, table, money, qty as fmtQty, badge,
+  appendAll, el, clear, input, select, field, table, money, qty as fmtQty, badge,
   toastOk, toastErr, toastWarn, modal, pinBox, emptyState, spinner,
   debounce, round2, humanDuration, fmtTime, normalizeMobile
 } from './core.js';
@@ -59,12 +59,12 @@ async function renderDining(mount, params, ctx) {
   }
 
   function drawCounts(c) {
-    clear(counts).append(
+    appendAll(clear(counts), [
       statCard('Free', c.FREE || 0),
       statCard(tr('Seated'), c.OCCUPIED || 0),
       statCard(tr('KOT sent'), c.KOT_SENT || 0),
       statCard('Bill maanga', c.BILL_REQUESTED || 0)
-    );
+    ]);
   }
 
   function statCard(label, value) {
@@ -140,7 +140,7 @@ async function renderDining(mount, params, ctx) {
     }, [icon('plus', 15), tr('New table')]) : null
   ]);
 
-  clear(mount).append(counts, sectionRow, grid);
+  appendAll(clear(mount), [counts, sectionRow, grid]);
   await load();
 
   timer = setInterval(() => { load().catch(() => {}); }, 30000);
@@ -352,7 +352,7 @@ async function orderScreen(t, onClose) {
       const row = (label, value, cls = '') => el('div', { class: `total-row ${cls}` }, [
         el('span', { text: label }), el('span', { text: value })
       ]);
-      totalsBox.append(
+      appendAll(totalsBox, [
         row(tr('Taxable'), money(preview.taxable_amount)),
         row(tr('GST'), money(round2((Number(preview.cgst_amount) || 0)
                                + (Number(preview.sgst_amount) || 0)
@@ -360,7 +360,7 @@ async function orderScreen(t, onClose) {
         Number(preview.service_charge_amount)
           ? row('Service charge', money(preview.service_charge_amount)) : el('span'),
         row(tr('Total'), money(preview.net_amount), 'total-row--grand')
-      );
+      ]);
     }
     drawActions();
   }
@@ -370,7 +370,7 @@ async function orderScreen(t, onClose) {
     const hasDraft = draft.length > 0;
     const hasOrder = openLines.length > 0;
 
-    actionsBox.append(
+    appendAll(actionsBox, [
       el('button', {
         class: 'btn btn--primary btn--lg', disabled: !hasDraft || !can('kot_create'),
         text: hasDraft ? tr('Send KOT ({n} items)', { n: draft.length }) : tr('Send KOT'),
@@ -385,7 +385,7 @@ async function orderScreen(t, onClose) {
                          dialog.close(true);
                        }) })
       ])
-    );
+    ]);
   }
 
   async function sendKot() {
@@ -704,12 +704,12 @@ async function renderKds(mount, params, ctx) {
       const tickets = (data && data.tickets) || [];
       const c = (data && data.counts) || {};
 
-      clear(counts).append(
+      appendAll(clear(counts), [
         statTile('Naye', c.NEW || 0),
         statTile(tr('Being made'), c.PREPARING || 0),
         statTile(tr('Ready'), c.READY || 0),
         statTile('Late (20 min+)', tickets.filter((t) => t.is_late).length)
-      );
+      ]);
 
       clear(board);
       if (!tickets.length) {
@@ -735,7 +735,7 @@ async function renderKds(mount, params, ctx) {
   ]);
 
   drawStations();
-  clear(mount).append(counts, stationRow, board);
+  appendAll(clear(mount), [counts, stationRow, board]);
   await load();
 
   timer = setInterval(() => { load().catch(() => {}); }, 12000);

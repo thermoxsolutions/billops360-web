@@ -17,7 +17,7 @@ import {
   can, canWrite, setting, settingBool, whyNot
 } from './store.js';
 import {
-  el, clear, input, select, field, table, money, qty as fmtQty, round2,
+  appendAll, el, clear, input, select, field, table, money, qty as fmtQty, round2,
   badge, toastOk, toastErr, toastWarn, modal, confirmBox, pinBox,
   emptyState, spinner, debounce, normalizeMobile, prettyMobile,
   fmtDateTime, todayStr
@@ -293,7 +293,7 @@ async function renderPos(mount, params, api_) {
         el('span', { text: label }), el('span', { text: value })
       ]);
 
-    totalsBox.append(
+    appendAll(totalsBox, [
       row(tr('Items'), `${t.count} (${fmtQty(t.units)} units)`),
       row('Gross', money(t.gross)),
       t.itemDisc ? row('Item discount', `- ${money(t.itemDisc)}`) : el('span'),
@@ -302,7 +302,7 @@ async function renderPos(mount, params, api_) {
       row(tr('GST'), money(t.tax)),
       t.roundOff ? row('Round off', money(t.roundOff)) : el('span'),
       row(tr('To pay'), money(t.net), 'total-row--grand')
-    );
+    ]);
   }
 
   function drawActions() {
@@ -315,7 +315,7 @@ async function renderPos(mount, params, api_) {
       onClick: () => paymentDialog(t, afterBill)
     }, [`Payment \u00B7 ${money(t.net)}`]);
 
-    actionsBox.append(
+    appendAll(actionsBox, [
       el('div', { class: 'btn-row' }, [
         el('button', { class: 'btn', text: tr('Discount (F4)'), disabled: !hasItems,
                        onClick: () => billDiscountDialog(drawCart) }),
@@ -333,7 +333,7 @@ async function renderPos(mount, params, api_) {
                        } })
       ]),
       payBtn
-    );
+    ]);
 
     if (!writable) {
       actionsBox.appendChild(el('p', { class: 'faint', text: whyNot('bill_create') }));
@@ -614,7 +614,7 @@ function paymentDialog(totals, onDone) {
     const digital = round2(num(upi) + num(card) + num(credit));
     const change = round2(Math.max(0, paid - net));
     const short = round2(Math.max(0, net - paid));
-    clear(summary).append(
+    appendAll(clear(summary), [
       el('div', { class: 'total-row' }, [el('span', { text: tr('Bill') }),
                                          el('span', { text: money(net) })]),
       el('div', { class: 'total-row' }, [el('span', { text: tr('Received') }),
@@ -623,7 +623,7 @@ function paymentDialog(totals, onDone) {
         el('span', { text: short > 0 ? tr('Remaining') : tr('Change to give') }),
         el('span', { text: money(short > 0 ? short : change) })
       ])
-    );
+    ]);
     if (digital > net + 0.01) {
       error.textContent = tr('UPI, card and credit together cannot exceed the bill.');
       error.style.display = 'block';
@@ -756,7 +756,7 @@ async function renderBills(mount, params, ctx) {
       const bills = (data && data.bills) || [];
       const totals = (data && data.totals) || {};
 
-      clear(statsBox).append(
+      appendAll(clear(statsBox), [
         el('div', { class: 'stat' }, [
           el('p', { class: 'stat__label', text: tr('Bills') }),
           el('p', { class: 'stat__value', text: String(bills.length) })
@@ -772,7 +772,7 @@ async function renderBills(mount, params, ctx) {
           el('p', { class: 'stat__value',
                     text: String(bills.filter((b) => b.bill_status === 'VOID').length) })
         ])
-      );
+      ]);
 
       clear(listBox).appendChild(table([
         { label: tr('Bill no'), get: (b) => b.invoice_no || b.bill_no || b.bill_id, class: 'is-strong' },
@@ -805,7 +805,7 @@ async function renderBills(mount, params, ctx) {
   const csvBtn = ctx && null;
   void csvBtn;
 
-  clear(mount).append(
+  appendAll(clear(mount), [
     el('div', { class: 'card' }, [
       el('div', { class: 'field-row' }, [
         field('From', from), field(tr('To'), to),
@@ -813,7 +813,7 @@ async function renderBills(mount, params, ctx) {
       ])
     ]),
     el('div', { class: 'mt-4' }, [statsBox, listBox])
-  );
+  ]);
 
   await load();
 }

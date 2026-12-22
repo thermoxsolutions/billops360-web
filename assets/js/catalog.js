@@ -9,7 +9,7 @@ import { t as tr } from './i18n.js';
 import { registerView, shortcut } from './app.js';
 import { can, setting } from './store.js';
 import {
-  el, clear, input, select, textarea, field, table, money, qty as fmtQty,
+  appendAll, el, clear, input, select, textarea, field, table, money, qty as fmtQty,
   badge, toastOk, toastErr, modal, emptyState, spinner, debounce, round2,
   normalizeMobile, prettyMobile, fmtDateTime, todayStr, download
 } from './core.js';
@@ -52,12 +52,12 @@ async function renderProducts(mount, params, ctx) {
   }
 
   function redrawTabs() {
-    clear(tabsRow).append(
+    appendAll(clear(tabsRow), [
       mkTab('products', tr('Products')),
       mkTab('lowstock', 'Low stock'),
       mkTab('ledger', tr('Stock ledger')),
       mkTab('suppliers', 'Suppliers')
-    );
+    ]);
   }
 
   function productQuery() {
@@ -152,8 +152,8 @@ async function renderProducts(mount, params, ctx) {
     }
 
     [from, to].forEach((n) => n.addEventListener('change', run));
-    clear(body).append(
-      el('div', { class: 'field-row' }, [field('From', from), field(tr('To'), to)]), out);
+    appendAll(clear(body), [
+      el('div', { class: 'field-row' }, [field('From', from), field(tr('To'), to)]), out]);
     await run();
   }
 
@@ -186,7 +186,7 @@ async function renderProducts(mount, params, ctx) {
 
   shortcut('alt+n', () => { if (can('product_save')) productDialog(null, draw); }, tr('New product'));
 
-  clear(mount).append(
+  appendAll(clear(mount), [
     el('div', { class: 'card' }, [
       el('div', { class: 'row' }, [
         el('div', { style: 'flex:1 1 280px' }, [field('Search', search)]),
@@ -194,7 +194,7 @@ async function renderProducts(mount, params, ctx) {
       ])
     ]),
     tabsRow, body
-  );
+  ]);
   await draw();
 }
 
@@ -330,8 +330,8 @@ function stockInDialog(onSave) {
   function recalc() {
     const total = rows.reduce((sum, r) =>
       sum + (Number(r.qty.value) || 0) * (Number(r.rate.value) || 0), 0);
-    clear(totalBox).append(
-      el('span', { text: tr('Total') }), el('span', { text: money(round2(total)) }));
+    appendAll(clear(totalBox), [
+      el('span', { text: tr('Total') }), el('span', { text: money(round2(total)) })]);
   }
 
   function addRow() {
@@ -473,7 +473,7 @@ async function renderCustomers(mount, params, ctx) {
       const rows = list(data, 'customers');
       const totalDue = rows.reduce((sum, c) => sum + (Number(c.balance_due) || 0), 0);
 
-      clear(stats).append(
+      appendAll(clear(stats), [
         el('div', { class: 'stat' }, [
           el('p', { class: 'stat__label', text: tr('Customers') }),
           el('p', { class: 'stat__value', text: String(rows.length) })
@@ -487,7 +487,7 @@ async function renderCustomers(mount, params, ctx) {
           el('p', { class: 'stat__value',
                     text: String(rows.filter((c) => Number(c.balance_due) > 0).length) })
         ])
-      );
+      ]);
 
       clear(body).appendChild(table([
         { label: tr('Name'), key: 'name', class: 'is-strong' },
@@ -521,7 +521,7 @@ async function renderCustomers(mount, params, ctx) {
     }, [icon('plus', 15), tr('New customer')]) : null
   ]);
 
-  clear(mount).append(
+  appendAll(clear(mount), [
     el('div', { class: 'card' }, [
       el('div', { class: 'row' }, [
         el('div', { style: 'flex:1 1 280px' }, [field('Search', search)]),
@@ -529,7 +529,7 @@ async function renderCustomers(mount, params, ctx) {
       ])
     ]),
     stats, body
-  );
+  ]);
   await draw();
 }
 
@@ -543,7 +543,7 @@ async function customerSheet(customer, onChange) {
     const due = Number((data && data.balance_due) !== undefined
       ? data.balance_due : customer.balance_due) || 0;
 
-    clear(body).append(
+    appendAll(clear(body), [
       el('div', { class: 'grid grid--stats mb-3' }, [
         el('div', { class: 'stat' }, [
           el('p', { class: 'stat__label', text: tr('Credit outstanding') }),
@@ -577,7 +577,7 @@ async function customerSheet(customer, onChange) {
         { label: tr('Credit'), get: (e) => Number(e.credit) ? money(e.credit) : '', align: 'right' },
         { label: tr('Balance'), get: (e) => money(e.balance_after), align: 'right', class: 'is-strong' }
       ], entries, { empty: tr('No credit entries.') })
-    );
+    ]);
   } catch (err) {
     clear(body).appendChild(emptyState(tr('Could not load the statement.'), err.message));
   }

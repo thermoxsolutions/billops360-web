@@ -14,7 +14,7 @@ import { t as tr } from './i18n.js';
 import { registerView, go } from './app.js';
 import { can } from './store.js';
 import {
-  el, clear, input, select, textarea, field, table, money, qty as fmtQty,
+  appendAll, el, clear, input, select, textarea, field, table, money, qty as fmtQty,
   badge, toastOk, toastErr, modal, emptyState, spinner, round2, download,
   copyText, fmtDate, fmtDateTime, todayStr, addDays
 } from './core.js';
@@ -93,7 +93,7 @@ async function renderDashboard(mount, params, ctx) {
     const t = data.totals || {};
     const d = data.totals_display || {};
 
-    clear(stats).append(
+    appendAll(clear(stats), [
       stat('Net sale', d.net || money(t.net), `${t.bills || 0} bills`),
       stat('Taxable', d.taxable || money(t.taxable), tr('Before GST')),
       stat('GST liability', d.gst || money(t.gst_liability), tr('Payable to government')),
@@ -103,7 +103,7 @@ async function renderDashboard(mount, params, ctx) {
            tr('Owed by customers')),
       stat('Void bills', String(t.voids || 0),
            (data.alerts || {}).low_stock ? `${data.alerts.low_stock} low stock` : '')
-    );
+    ]);
 
     /* Revenue trend */
     const trend = data.revenue_trend || [];
@@ -214,7 +214,7 @@ async function renderDashboard(mount, params, ctx) {
        [icon('refresh', 15)])
   ]);
 
-  clear(mount).append(el('div', { class: 'card mb-3' }, [controls.node]), stats, charts, extra);
+  appendAll(clear(mount), [el('div', { class: 'card mb-3' }, [controls.node]), stats, charts, extra]);
   await load(controls.payload());
 
   return () => { for (const fn of cleanups.splice(0)) fn(); };
@@ -274,7 +274,7 @@ async function renderReports(mount, params, ctx) {
       const d = data.totals_display || {};
       const biz = data.business || {};
 
-      clear(out).append(
+      appendAll(clear(out), [
         el('div', { class: 'grid grid--stats mb-3' }, [
           mini(tr('Taxable'), d.taxable || money(t.taxable)),
           mini(tr('CGST'), d.cgst || money(t.cgst)),
@@ -321,10 +321,10 @@ async function renderReports(mount, params, ctx) {
             onClick: () => exportCsv('bills', controls.payload())
           }) : null
         ])
-      );
+      ]);
     }
 
-    clear(body).append(el('div', { class: 'card' }, [controls.node]), out);
+    appendAll(clear(body), [el('div', { class: 'card' }, [controls.node]), out]);
     await run();
   }
 
@@ -350,7 +350,7 @@ async function renderReports(mount, params, ctx) {
       const preview = textarea({ rows: '16', readonly: true });
       preview.value = markdown;
 
-      clear(out).append(
+      appendAll(clear(out), [
         el('div', { class: 'banner banner--ok' }, [
           el('span', { class: 'banner__text',
                        text: tr('This pack is anonymised -') + (excluded.length
@@ -385,10 +385,10 @@ async function renderReports(mount, params, ctx) {
           ]),
           preview
         ])
-      );
+      ]);
     }
 
-    clear(body).append(el('div', { class: 'card' }, [controls.node]), out);
+    appendAll(clear(body), [el('div', { class: 'card' }, [controls.node]), out]);
     await run();
   }
 
@@ -425,7 +425,7 @@ async function renderReports(mount, params, ctx) {
       }
     }
 
-    clear(body).append(
+    appendAll(clear(body), [
       el('div', { class: 'card' }, [
         el('p', { class: 'muted mb-3',
                   text: tr('This runs on your anonymised, aggregated data. Customer names, mobiles and GSTINs are never sent.') }),
@@ -436,7 +436,7 @@ async function renderReports(mount, params, ctx) {
         el('button', { class: 'btn btn--primary mt-3', text: tr('Ask'), onClick: ask })
       ]),
       answer
-    );
+    ]);
   }
 
   /* ---- Audit log ---- */
@@ -465,7 +465,7 @@ async function renderReports(mount, params, ctx) {
     }
 
     moduleSel.addEventListener('change', run);
-    clear(body).append(el('div', { class: 'card' }, [field(tr('Module'), moduleSel)]), out);
+    appendAll(clear(body), [el('div', { class: 'card' }, [field(tr('Module'), moduleSel)]), out]);
     await run();
   }
 
@@ -484,7 +484,7 @@ async function renderReports(mount, params, ctx) {
     const from = input({ type: 'date', value: addDays(todayStr(), -30) });
     const to = input({ type: 'date', value: todayStr() });
 
-    clear(body).append(
+    appendAll(clear(body), [
       el('div', { class: 'card' }, [
         el('div', { class: 'card__head' }, [
           el('span', { class: 'card__title', text: tr('CSV export') })
@@ -519,7 +519,7 @@ async function renderReports(mount, params, ctx) {
           }) : null
         ])
       ])
-    );
+    ]);
   }
 
   async function exportCsv(tableName, range) {
@@ -544,7 +544,7 @@ async function renderReports(mount, params, ctx) {
   }
 
   drawTabs();
-  clear(mount).append(tabsRow, body);
+  appendAll(clear(mount), [tabsRow, body]);
   await draw();
 }
 
@@ -568,7 +568,7 @@ async function renderShift(mount, params, ctx) {
     const shift = current.shift || (current.shift_id ? current : null);
 
     if (!shift || !shift.shift_id || String(shift.status) === 'CLOSED') {
-      clear(body).append(
+      appendAll(clear(body), [
         el('div', { class: 'card' }, [
           el('h3', { text: tr('No shift is open') }),
           el('p', { class: 'muted mt-3',
@@ -579,7 +579,7 @@ async function renderShift(mount, params, ctx) {
           }) : null
         ]),
         await zList()
-      );
+      ]);
       return;
     }
 
@@ -587,7 +587,7 @@ async function renderShift(mount, params, ctx) {
     const d = (x && x.display) || {};
     const t = (x && x.totals) || {};
 
-    clear(body).append(
+    appendAll(clear(body), [
       el('div', { class: 'card mb-3' }, [
         el('div', { class: 'row', style: 'justify-content:space-between' }, [
           el('div', {}, [
@@ -619,7 +619,7 @@ async function renderShift(mount, params, ctx) {
         }) : null
       ]),
       await zList()
-    );
+    ]);
   }
 
   function statTile(label, value) {

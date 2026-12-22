@@ -14,7 +14,7 @@ import { t as tr } from './i18n.js';
 import { registerView, shortcut } from './app.js';
 import { can, canWrite, whyNot } from './store.js';
 import {
-  el, clear, input, select, field, table, money, badge, toastOk, toastErr,
+  appendAll, el, clear, input, select, field, table, money, badge, toastOk, toastErr,
   toastWarn, modal, emptyState, spinner, debounce, humanDuration,
   fmtDateTime, fmtTime, prettyVehicle, isVehicleNo, normalizeMobile,
   prettyMobile, todayStr
@@ -168,7 +168,7 @@ async function renderParking(mount, params, ctx) {
     shortcut('f3', doEntry, 'Entry kijiye');
     shortcut('f4', doLookup, 'Exit dhundhiye');
 
-    clear(body).append(
+    appendAll(clear(body), [
       el('div', { class: 'card' }, [
         el('div', { class: 'field-row' }, [
           el('div', { style: 'flex:2 1 260px' }, [field(tr('Vehicle number'), vehicle)]),
@@ -183,7 +183,7 @@ async function renderParking(mount, params, ctx) {
         !can('parking_entry') ? el('p', { class: 'faint mt-3', text: whyNot('parking_entry') }) : null
       ]),
       result
-    );
+    ]);
     vehicle.focus();
   }
 
@@ -229,7 +229,7 @@ async function renderParking(mount, params, ctx) {
   async function drawLive() {
     const data = await api.request('parking_live_list', {}, { quiet: true });
     const rows = list(data, 'tickets');
-    clear(body).append(
+    appendAll(clear(body), [
       el('div', { class: 'grid grid--stats mb-3' }, [
         tile('Andar gaadiyan', rows.length),
         tile(tr('Today\'s check-ins'), (data && data.today_entries) || rows.length),
@@ -256,7 +256,7 @@ async function renderParking(mount, params, ctx) {
           exitDialog(t, r.quote || {}, draw);
         }
       })
-    );
+    ]);
   }
 
   /* ---------------- Slot map ---------------- */
@@ -313,13 +313,13 @@ async function renderParking(mount, params, ctx) {
     }
 
     search.addEventListener('input', debounce(run, 280));
-    clear(body).append(
+    appendAll(clear(body), [
       el('div', { class: 'row' }, [
         el('div', { style: 'flex:1 1 280px' }, [field('Search', search)]),
         can('parking_pass_save') ? el('button', {
           class: 'btn btn--primary', onClick: () => passDialog(null, run)
         }, [icon('plus', 15), tr('New pass')]) : null
-      ]), out);
+      ]), out]);
     await run();
   }
 
@@ -355,7 +355,7 @@ async function renderParking(mount, params, ctx) {
   ]);
 
   drawTabs();
-  clear(mount).append(tabsRow, body);
+  appendAll(clear(mount), [tabsRow, body]);
   await draw();
 
   return () => { if (timer) clearInterval(timer); };
@@ -381,7 +381,7 @@ async function exitDialog(ticket, initialQuote, onDone) {
   function paint(quote) {
     const mins = quote.minutes_parked !== undefined ? quote.minutes_parked
       : (Date.now() - new Date(ticket.entry_at)) / 60000;
-    clear(quoteBox).append(
+    appendAll(clear(quoteBox), [
       row(tr('Vehicle'), prettyVehicle(ticket.vehicle_no)),
       row(tr('Parked for'), humanDuration(mins)),
       row('Base fare', money(quote.base_fare || 0)),
@@ -394,7 +394,7 @@ async function exitDialog(ticket, initialQuote, onDone) {
         el('span', { text: money(quote.total_fare || 0) })
       ]),
       quote.free_reason ? el('p', { class: 'faint mt-3', text: `Free: ${quote.free_reason}` }) : null
-    );
+    ]);
   }
 
   function row(label, value) {
@@ -642,7 +642,7 @@ function handoverDialog() {
         from: from.value, to: to.value, all_operators: allOps.checked
       });
       const rows = list(data, 'operators');
-      clear(out).append(
+      appendAll(clear(out), [
         el('div', { class: 'grid grid--stats mb-3' }, [
           el('div', { class: 'stat' }, [
             el('p', { class: 'stat__label', text: tr('Entries') }),
@@ -665,7 +665,7 @@ function handoverDialog() {
           { label: tr('UPI'), get: (o) => money(o.upi), align: 'right' },
           { label: tr('Total'), get: (o) => money(o.total), align: 'right', class: 'is-strong' }
         ], rows, { empty: tr('No activity in this range.') })
-      );
+      ]);
     } catch (err) {
       clear(out).appendChild(emptyState(tr('Could not load the handover.'), err.message));
     }

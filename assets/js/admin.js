@@ -14,7 +14,7 @@ import { t as tr } from './i18n.js';
 import { registerView, go } from './app.js';
 import { store, setSession } from './store.js';
 import {
-  el, clear, input, select, textarea, field, table, money, badge, toastOk,
+  appendAll, el, clear, input, select, textarea, field, table, money, badge, toastOk,
   toastErr, toastWarn, modal, confirmBox, emptyState, spinner, copyText,
   download, normalizeMobile, fmtDate, fmtDateTime, todayStr, debounce
 } from './core.js';
@@ -92,7 +92,7 @@ async function renderAdmin(mount, params, ctx) {
     const data = await api.request('admin_overview', {});
     const t = data.totals || data;
 
-    clear(body).append(
+    appendAll(clear(body), [
       el('div', { class: 'grid grid--stats mb-3' }, [
         tile('Kul businesses', t.tenants || t.total_tenants || 0),
         tile('Trial par', t.trial || 0),
@@ -124,7 +124,7 @@ async function renderAdmin(mount, params, ctx) {
           { label: tr('Valid till'), get: (x) => fmtDate(x.trial_end_at || x.paid_until_at) }
         ], data.expiring_soon, { rowClick: (x) => tenantSheet(x.tenant_id, draw) })
       ]) : null
-    );
+    ]);
   }
 
   function tile(label, value) {
@@ -177,7 +177,7 @@ async function renderAdmin(mount, params, ctx) {
     search.addEventListener('input', debounce(run, 280));
     filter.addEventListener('change', run);
 
-    clear(body).append(
+    appendAll(clear(body), [
       el('div', { class: 'card' }, [
         el('div', { class: 'row' }, [
           el('div', { style: 'flex:1 1 280px' }, [field('Search', search)]),
@@ -185,7 +185,7 @@ async function renderAdmin(mount, params, ctx) {
           el('button', { class: 'btn btn--primary', onClick: () => tenantCreateDialog(run) },
              [icon('plus', 15), 'Naya business'])
         ])
-      ]), out);
+      ]), out]);
     await run();
   }
 
@@ -225,21 +225,21 @@ async function renderAdmin(mount, params, ctx) {
 
     status.addEventListener('change', run);
 
-    clear(body).append(
+    appendAll(clear(body), [
       el('div', { class: 'card' }, [
         el('div', { class: 'row' }, [
           el('div', { style: 'flex:0 1 220px' }, [field(tr('Status'), status)]),
           el('button', { class: 'btn btn--primary', onClick: () => tokenGenerateDialog(run) },
              [icon('plus', 15), tr('Generate tokens')])
         ])
-      ]), out);
+      ]), out]);
     await run();
   }
 
   /* ---- Plans ---- */
   async function drawPlans() {
     const data = await api.request('admin_plans_list', {});
-    clear(body).append(
+    appendAll(clear(body), [
       el('div', { class: 'row mb-3', style: 'justify-content:flex-end' }, [
         el('button', { class: 'btn btn--primary btn--sm', onClick: () => planDialog(null, draw) },
            [icon('plus', 15), 'Naya plan'])
@@ -256,7 +256,7 @@ async function renderAdmin(mount, params, ctx) {
             p.is_active === false || p.is_active === 'false' ? 'Off' : 'On',
             p.is_active === false || p.is_active === 'false' ? 'err' : 'ok') }
       ], list(data, 'plans'), { rowClick: (p) => planDialog(p, draw) })
-    );
+    ]);
   }
 
   /* ---- Module catalogue + pricing rules ---- */
@@ -264,7 +264,7 @@ async function renderAdmin(mount, params, ctx) {
     const data = await api.request('admin_modules_list', {});
     const rules = data.rules || {};
 
-    clear(body).append(
+    appendAll(clear(body), [
       el('div', { class: 'row mb-3', style: 'justify-content:space-between' }, [
         el('h3', { text: tr('Module catalogue') }),
         el('div', { class: 'btn-row' }, [
@@ -302,7 +302,7 @@ async function renderAdmin(mount, params, ctx) {
                   text: tr('GST {pct}% is added on top of every quote.',
                            { pct: rules.gst_pct }) })
       ])
-    );
+    ]);
   }
 
   /* ---- Add-on orders ---- */
@@ -334,12 +334,12 @@ async function renderAdmin(mount, params, ctx) {
     }
 
     status.addEventListener('change', run);
-    clear(body).append(
+    appendAll(clear(body), [
       el('div', { class: 'card' }, [field(tr('Status'), status)]),
       el('p', { class: 'faint mt-3',
                 text: tr('Approving an order turns the modules on and extends validity. '
                        + 'Nothing is charged by this app, so approve only what is paid for.') }),
-      out);
+      out]);
     await run();
   }
 
@@ -384,7 +384,7 @@ async function renderAdmin(mount, params, ctx) {
     }
 
     status.addEventListener('change', run);
-    clear(body).append(el('div', { class: 'card' }, [field(tr('Status'), status)]), out);
+    appendAll(clear(body), [el('div', { class: 'card' }, [field(tr('Status'), status)]), out]);
     await run();
   }
 
@@ -410,17 +410,17 @@ async function renderAdmin(mount, params, ctx) {
     }
 
     [tenantId, action].forEach((n) => n.addEventListener('input', debounce(run, 320)));
-    clear(body).append(
+    appendAll(clear(body), [
       el('div', { class: 'card' }, [
         el('div', { class: 'field-row' }, [
           field('Tenant ID', tenantId), field(tr('Action'), action)
         ])
-      ]), out);
+      ]), out]);
     await run();
   }
 
   drawTabs();
-  clear(mount).append(tabsRow, body);
+  appendAll(clear(mount), [tabsRow, body]);
   await draw();
 }
 
@@ -444,7 +444,7 @@ async function tenantSheet(tenantId, onChange) {
   const stats = data.stats || {};
   const modules = t.modules || {};
 
-  clear(body).append(
+  appendAll(clear(body), [
     el('div', { class: 'row', style: 'justify-content:space-between' }, [
       el('div', {}, [
         el('h3', { text: t.business_name }),
@@ -486,7 +486,7 @@ async function tenantSheet(tenantId, onChange) {
     ]),
     el('p', { class: 'faint mt-3',
               text: tr('Support View is read-only: you must give a reason, it is written to the audit log, and nothing can be changed from inside.') })
-  );
+  ]);
 
   async function refresh() {
     dialog.close(true);

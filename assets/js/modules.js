@@ -12,7 +12,7 @@
 import { api } from './api.js';
 import { t as tr } from './i18n.js';
 import {
-  el, clear, money, badge, spinner, emptyState, toastOk, toastErr, debounce
+  appendAll, el, clear, money, badge, spinner, emptyState, toastOk, toastErr, debounce
 } from './core.js';
 import { icon } from './icons.js';
 
@@ -103,7 +103,7 @@ export function modulePicker({ catalog, selected = [], cycle = 'monthly',
     const row = (label, value, cls = '') => el('div', { class: `total-row ${cls}` }, [
       el('span', { text: label }), el('span', { text: value })
     ]);
-    clear(summary).append(
+    appendAll(clear(summary), [
       ...q.lines.map((l) => row(l.module_name, l.price_display)),
       q.discount_amount
         ? row(tr('Bundle discount ({pct}%)', { pct: q.discount_pct }),
@@ -115,7 +115,7 @@ export function modulePicker({ catalog, selected = [], cycle = 'monthly',
         ? el('p', { class: 'faint', text: tr('Works out to {amount} a month',
                                              { amount: q.display.per_month }) })
         : null
-    );
+    ]);
   }
 
   drawCycle();

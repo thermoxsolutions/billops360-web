@@ -39,6 +39,21 @@ export function el(tag, attrs = {}, children = []) {
   return node;
 }
 
+/**
+ * Element.append() null ko "null" string bana kar page par chhaap deta hai.
+ * Ye wrapper falsy children chup-chaap chhod deta hai, bilkul el() ki tarah,
+ * taaki conditional UI likhna safe rahe.
+ */
+export function appendAll(parent, children) {
+  for (const child of children) {
+    if (child === null || child === undefined || child === false) continue;
+    parent.appendChild(typeof child === 'string' || typeof child === 'number'
+      ? document.createTextNode(String(child))
+      : child);
+  }
+  return parent;
+}
+
 export function clear(node) {
   while (node && node.firstChild) node.removeChild(node.firstChild);
   return node;
