@@ -75,7 +75,7 @@ function buildShell() {
         await logout();   /* clearSession() notify karega, screen wahi se badlegi */
       }
     }
-  }, [icon('logout', 15), 'Sign out']);
+  }, [icon('logout', 15), tr('Sign out')]);
 
   const nav = el('aside', { class: 'nav' }, [
     el('div', { class: 'nav__brand' }, [
@@ -189,27 +189,27 @@ function navDefs() {
   };
 
   if (store.state.is_super_admin && !store.tenant) {
-    add('ADMIN', 'Super Admin', 'shield', true, 'Platform');
+    add('ADMIN', tr('Super Admin'), 'shield', true, 'Platform');
     return list;
   }
 
-  add('DASHBOARD', 'Dashboard', 'dashboard', can('dashboard_summary'), tr('Daily work'));
-  add('RETAIL', 'Billing (POS)', 'cart', hasModule('retail') && can('bills_list'), tr('Daily work'));
-  add('DINING', 'Dining', 'dining', hasModule('dining') && can('tables_list'), tr('Daily work'));
+  add('DASHBOARD', tr('Dashboard'), 'dashboard', can('dashboard_summary'), tr('Daily work'));
+  add('RETAIL', tr('Billing (POS)'), 'cart', hasModule('retail') && can('bills_list'), tr('Daily work'));
+  add('DINING', tr('Dining'), 'dining', hasModule('dining') && can('tables_list'), tr('Daily work'));
   add('KDS', 'Kitchen (KDS)', 'fire', hasModule('dining') && can('kds_feed'), tr('Daily work'));
-  add('PARKING', 'Parking', 'parking', hasModule('parking') && can('parking_live_list'), tr('Daily work'));
+  add('PARKING', tr('Parking'), 'parking', hasModule('parking') && can('parking_live_list'), tr('Daily work'));
 
-  add('PRODUCTS', 'Products & Stock', 'box', can('products_list'), 'Manage');
+  add('PRODUCTS', tr('Products & Stock'), 'box', can('products_list'), 'Manage');
   add('CUSTOMERS', tr('Customers & Credit'), 'people', can('customers_list'), 'Manage');
-  add('BILLS', 'Bills', 'receipt', can('bills_list'), 'Manage');
-  add('SHIFT', 'Shift / Day close', 'clock', can('shift_current'), 'Manage');
+  add('BILLS', tr('Bills'), 'receipt', can('bills_list'), 'Manage');
+  add('SHIFT', tr('Shift / Day close'), 'clock', can('shift_current'), 'Manage');
 
-  add('REPORTS', 'Reports', 'chart', can('dashboard_summary'), 'Business');
-  add('WHATSAPP', 'WhatsApp', 'chat', can('wa_logs_list'), 'Business');
-  add('STAFF', 'Staff', 'people', can('staff_list'), 'Business');
-  add('SETTINGS', 'Settings', 'gear', can('settings_get'), 'Business');
+  add('REPORTS', tr('Reports'), 'chart', can('dashboard_summary'), tr('Business'));
+  add('WHATSAPP', tr('WhatsApp'), 'chat', can('wa_logs_list'), tr('Business'));
+  add('STAFF', tr('Staff'), 'people', can('staff_list'), tr('Business'));
+  add('SETTINGS', tr('Settings'), 'gear', can('settings_get'), tr('Business'));
 
-  add('ADMIN', 'Super Admin', 'shield', store.state.is_super_admin, 'Platform');
+  add('ADMIN', tr('Super Admin'), 'shield', store.state.is_super_admin, 'Platform');
   return list;
 }
 
@@ -243,7 +243,7 @@ function renderNav() {
   shell.bizName.textContent = tenant ? tenant.business_name : CONFIG.APP_NAME;
   shell.bizSub.textContent = tenant
     ? `${tenant.tenant_id} \u00B7 ${tenant.plan_code || 'TRIAL'}`
-    : 'Platform console';
+    : tr('Platform console');
 
   const user = store.user;
   shell.userName.textContent = user ? (user.full_name || user.email) : '';

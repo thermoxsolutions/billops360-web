@@ -148,10 +148,10 @@ async function renderParking(mount, params, ctx) {
           badge('Andar', 'ok')
         ]),
         el('div', { class: 'grid grid--stats mt-3' }, [
-          tile('Ticket', ticket.ticket_no || '\u2014'),
-          tile('Slot', ticket.slot_no || 'Auto'),
-          tile('Type', ticket.category_code || '\u2014'),
-          tile('Entry', fmtTime(ticket.entry_at))
+          tile(tr('Ticket'), ticket.ticket_no || '\u2014'),
+          tile(tr('Slot'), ticket.slot_no || 'Auto'),
+          tile(tr('Type'), ticket.category_code || '\u2014'),
+          tile(tr('Entry'), fmtTime(ticket.entry_at))
         ]),
         el('div', { class: 'btn-row mt-3' }, [
           el('button', { class: 'btn btn--sm', onClick: () => printParkingTicket(ticket) },
@@ -172,9 +172,9 @@ async function renderParking(mount, params, ctx) {
       el('div', { class: 'card' }, [
         el('div', { class: 'field-row' }, [
           el('div', { style: 'flex:2 1 260px' }, [field(tr('Vehicle number'), vehicle)]),
-          field('Type', category)
+          field(tr('Type'), category)
         ]),
-        el('div', { class: 'field-row' }, [field('Mobile', mobile), field('Note', notes)]),
+        el('div', { class: 'field-row' }, [field(tr('Mobile'), mobile), field(tr('Note'), notes)]),
         el('div', { class: 'btn-row mt-3' }, [
           el('button', { class: 'btn btn--primary btn--lg', text: tr('Check in (F3)'),
                          disabled: !can('parking_entry') || !canWrite(), onClick: doEntry }),
@@ -206,9 +206,9 @@ async function renderParking(mount, params, ctx) {
         badge(t.status || 'PARKED', t.status === 'PARKED' ? 'warn' : 'ok')
       ]),
       el('div', { class: 'grid grid--stats mt-3' }, [
-        tile('Ticket', t.ticket_no || '\u2014'),
-        tile('Slot', t.slot_no || '\u2014'),
-        tile('Andar se', humanDuration(mins)),
+        tile(tr('Ticket'), t.ticket_no || '\u2014'),
+        tile(tr('Slot'), t.slot_no || '\u2014'),
+        tile(tr('Parked for'), humanDuration(mins)),
         tile('Fare', money(quote.total_fare || 0))
       ]),
       quote.free_reason ? el('p', { class: 'banner banner--ok mt-3',
@@ -220,7 +220,7 @@ async function renderParking(mount, params, ctx) {
           onClick: () => exitDialog(t, quote, onDone)
         }) : null,
         el('button', { class: 'btn btn--sm', onClick: () => printParkingTicket(t) },
-           [icon('print', 15), 'Ticket']),
+           [icon('print', 15), tr('Ticket')]),
       ])
     ]);
   }
@@ -351,7 +351,7 @@ async function renderParking(mount, params, ctx) {
     }) : null,
     can('parking_rate_save') ? el('button', {
       class: 'btn btn--sm btn--primary', onClick: () => rateDialog(null, draw)
-    }, [icon('plus', 15), 'Rate']) : null
+    }, [icon('plus', 15), tr('Rate')]) : null
   ]);
 
   drawTabs();
@@ -383,12 +383,12 @@ async function exitDialog(ticket, initialQuote, onDone) {
       : (Date.now() - new Date(ticket.entry_at)) / 60000;
     clear(quoteBox).append(
       row(tr('Vehicle'), prettyVehicle(ticket.vehicle_no)),
-      row('Andar se', humanDuration(mins)),
+      row(tr('Parked for'), humanDuration(mins)),
       row('Base fare', money(quote.base_fare || 0)),
       Number(quote.extra_fare) ? row('Extra hours', money(quote.extra_fare)) : el('span'),
       Number(quote.overnight_penalty) ? row('Overnight', money(quote.overnight_penalty)) : el('span'),
       Number(quote.lost_ticket_fine) ? row('Lost ticket fine', money(quote.lost_ticket_fine)) : el('span'),
-      Number(quote.discount) ? row('Discount', `- ${money(quote.discount)}`) : el('span'),
+      Number(quote.discount) ? row(tr('Discount'), `- ${money(quote.discount)}`) : el('span'),
       el('div', { class: 'total-row total-row--grand' }, [
         el('span', { text: tr('To collect') }),
         el('span', { text: money(quote.total_fare || 0) })
@@ -429,9 +429,9 @@ async function exitDialog(ticket, initialQuote, onDone) {
         lostTicket, el('span', { text: tr('Ticket lost (a fine applies)') })
       ]),
       el('div', { class: 'field-row' }, [
-        field('Discount', discount), field('Payment', mode)
+        field(tr('Discount'), discount), field(tr('Payment'), mode)
       ]),
-      field('Note', notes)
+      field(tr('Note'), notes)
     ]),
     actions: [
       { label: tr('Cancel'), class: 'btn--ghost' },
@@ -500,18 +500,18 @@ function passDialog(existing, onSave) {
     body: el('div', {}, [
       error,
       field(tr('Vehicle number'), vehicle),
-      el('div', { class: 'field-row' }, [field('Naam', holder), field('Mobile', mobile)]),
-      el('div', { class: 'field-row' }, [field('Type', category), field('Pass', passType)]),
+      el('div', { class: 'field-row' }, [field(tr('Name'), holder), field(tr('Mobile'), mobile)]),
+      el('div', { class: 'field-row' }, [field(tr('Type'), category), field('Pass', passType)]),
       el('div', { class: 'field-row' }, [
-        field('Start date', startDate), field('Amount', amount), field('Payment', mode)
+        field('Start date', startDate), field(tr('Amount'), amount), field(tr('Payment'), mode)
       ]),
-      field('Note', notes)
+      field(tr('Note'), notes)
     ]),
     actions: [
       { label: tr('Cancel'), class: 'btn--ghost' },
       { label: tr('Save'), class: 'btn--primary', onClick: async (close) => {
           if (!isVehicleNo(vehicle.value)) {
-            error.textContent = 'Gaadi number sahi nahi lag raha.';
+            error.textContent = tr('That vehicle number does not look right.');
             error.style.display = 'block'; return;
           }
           try {
@@ -570,7 +570,7 @@ function rateDialog(existing, onSave) {
     body: el('div', {}, [
       error,
       el('div', { class: 'field-row' }, [
-        field('Code', code, { hint: tr('For example 2W, 4W, SUV') }), field('Naam', name),
+        field(tr('Code'), code, { hint: tr('For example 2W, 4W, SUV') }), field(tr('Name'), name),
         field('Rate type', rateType)
       ]),
       el('div', { class: 'field-row' }, [
@@ -579,7 +579,7 @@ function rateDialog(existing, onSave) {
       ]),
       el('div', { class: 'field-row' }, [
         field('Flat rate', flat, { hint: tr('Only for the FLAT type') }),
-        field('Daily cap', cap, { hint: tr('Maximum in a day') }),
+        field(tr('Daily cap'), cap, { hint: tr('Maximum in a day') }),
         field('Grace minutes', grace)
       ]),
       el('div', { class: 'field-row' }, [
@@ -677,7 +677,7 @@ function handoverDialog() {
     title: tr('Shift handover'), width: '720px',
     body: el('div', {}, [
       el('div', { class: 'field-row' }, [
-        field('From', from), field('To', to),
+        field('From', from), field(tr('To'), to),
         el('label', { class: 'check' }, [allOps, el('span', { text: tr('All operators') })])
       ]),
       out

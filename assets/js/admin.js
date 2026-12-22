@@ -35,7 +35,7 @@ function showErr(node, message) {
 
 const MODULE_KEYS = ['retail', 'dining', 'parking', 'whatsapp_api', 'claude_reports'];
 const MODULE_LABEL = {
-  retail: 'Retail POS', dining: 'Dining / KOT', parking: 'Parking',
+  retail: 'Retail POS', dining: 'Dining / KOT', parking: tr('Parking'),
   whatsapp_api: 'WhatsApp Cloud API', claude_reports: 'Claude AI reports'
 };
 
@@ -52,7 +52,7 @@ async function renderAdmin(mount, params, ctx) {
     ['overview', 'Overview'],
     ['tenants', 'Businesses'],
     ['tokens', 'Tokens'],
-    ['plans', 'Plans'],
+    ['plans', tr('Plans')],
     ['ledger', 'Ledger'],
     ['tickets', 'Support'],
     ['audit', 'Audit']
@@ -93,8 +93,8 @@ async function renderAdmin(mount, params, ctx) {
         tile('Kul businesses', t.tenants || t.total_tenants || 0),
         tile('Trial par', t.trial || 0),
         tile('Active (paid)', t.active || 0),
-        tile('Expired', t.expired || 0),
-        tile('Suspended', t.suspended || 0),
+        tile(tr('Expired'), t.expired || 0),
+        tile(tr('Suspended'), t.suspended || 0),
         tile('Aaj ke bills', t.bills_today || 0)
       ]),
       data.recent_tenants && data.recent_tenants.length ? el('div', { class: 'card' }, [
@@ -177,7 +177,7 @@ async function renderAdmin(mount, params, ctx) {
       el('div', { class: 'card' }, [
         el('div', { class: 'row' }, [
           el('div', { style: 'flex:1 1 280px' }, [field('Search', search)]),
-          el('div', { style: 'flex:0 1 200px' }, [field('Status', filter)]),
+          el('div', { style: 'flex:0 1 200px' }, [field(tr('Status'), filter)]),
           el('button', { class: 'btn btn--primary', onClick: () => tenantCreateDialog(run) },
              [icon('plus', 15), 'Naya business'])
         ])
@@ -224,9 +224,9 @@ async function renderAdmin(mount, params, ctx) {
     clear(body).append(
       el('div', { class: 'card' }, [
         el('div', { class: 'row' }, [
-          el('div', { style: 'flex:0 1 220px' }, [field('Status', status)]),
+          el('div', { style: 'flex:0 1 220px' }, [field(tr('Status'), status)]),
           el('button', { class: 'btn btn--primary', onClick: () => tokenGenerateDialog(run) },
-             [icon('plus', 15), 'Tokens banaiye'])
+             [icon('plus', 15), tr('Generate tokens')])
         ])
       ]), out);
     await run();
@@ -296,7 +296,7 @@ async function renderAdmin(mount, params, ctx) {
     }
 
     status.addEventListener('change', run);
-    clear(body).append(el('div', { class: 'card' }, [field('Status', status)]), out);
+    clear(body).append(el('div', { class: 'card' }, [field(tr('Status'), status)]), out);
     await run();
   }
 
@@ -325,7 +325,7 @@ async function renderAdmin(mount, params, ctx) {
     clear(body).append(
       el('div', { class: 'card' }, [
         el('div', { class: 'field-row' }, [
-          field('Tenant ID', tenantId), field('Action', action)
+          field('Tenant ID', tenantId), field(tr('Action'), action)
         ])
       ]), out);
     await run();
@@ -367,11 +367,11 @@ async function tenantSheet(tenantId, onChange) {
         : (String(t.status) === 'TRIAL' ? 'info' : 'err'))
     ]),
     el('div', { class: 'grid grid--stats mt-3 mb-3' }, [
-      mini('Plan', t.plan_code || 'TRIAL'),
-      mini('Din bache', String(data.days_left !== undefined ? data.days_left : '\u2014')),
-      mini('Bills', String(stats.bills || 0)),
-      mini('Staff', String(stats.users || 0)),
-      mini('Bill credits', Number(t.bill_credits) < 0 ? 'Unlimited' : String(t.bill_credits || 0)),
+      mini(tr('Plan'), t.plan_code || 'TRIAL'),
+      mini(tr('Days left'), String(data.days_left !== undefined ? data.days_left : '\u2014')),
+      mini(tr('Bills'), String(stats.bills || 0)),
+      mini(tr('Staff'), String(stats.users || 0)),
+      mini(tr('Bill credits'), Number(t.bill_credits) < 0 ? 'Unlimited' : String(t.bill_credits || 0)),
       mini('WA credits', String(t.wa_credits || 0))
     ]),
     el('div', { class: 'card mb-3' }, [
@@ -447,7 +447,7 @@ function modulesDialog(t, onDone) {
 
   modal({
     title: `Modules \u00B7 ${t.business_name}`, width: '440px',
-    body: el('div', {}, [...rows, el('div', { class: 'mt-3' }, [field('Reason', reason)])]),
+    body: el('div', {}, [...rows, el('div', { class: 'mt-3' }, [field(tr('Reason'), reason)])]),
     actions: [
       { label: tr('Cancel'), class: 'btn--ghost' },
       { label: tr('Save'), class: 'btn--primary', onClick: async (close) => {
@@ -474,8 +474,8 @@ function creditsDialog(t, onDone) {
   modal({
     title: `Credits \u00B7 ${t.business_name}`, width: '440px',
     body: el('div', {}, [
-      field('Bill credits', bills, { hint: tr('-1 = unlimited') }),
-      field('WhatsApp credits', wa)
+      field(tr('Bill credits'), bills, { hint: tr('-1 = unlimited') }),
+      field(tr('WhatsApp credits'), wa)
     ]),
     actions: [
       { label: tr('Cancel'), class: 'btn--ghost' },
@@ -504,7 +504,7 @@ function statusDialog(t, onDone) {
   modal({
     title: `Status \u00B7 ${t.business_name}`, width: '400px',
     body: el('div', {}, [
-      field('Status', status),
+      field(tr('Status'), status),
       el('p', { class: 'faint',
                 text: tr('Suspending stops writes, but reading and exporting data keeps working.') })
     ]),
@@ -599,15 +599,15 @@ function tenantCreateDialog(onDone) {
       error,
       field('Business naam', businessName),
       el('div', { class: 'field-row' }, [
-        field('Type', businessType), field('Owner naam', ownerName)
+        field(tr('Type'), businessType), field('Owner naam', ownerName)
       ]),
-      el('div', { class: 'field-row' }, [field('Email', email), field('Mobile', mobile)]),
+      el('div', { class: 'field-row' }, [field(tr('Email'), email), field(tr('Mobile'), mobile)]),
       field('Pehla password', password),
       el('div', { class: 'field-row' }, [
-        field('State', stateCode), field('City', city), field('Pincode', pincode)
+        field(tr('State'), stateCode), field(tr('City'), city), field('Pincode', pincode)
       ]),
-      el('div', { class: 'field-row' }, [field('GSTIN', gstin), field('Address', address)]),
-      field('Reason', reason)
+      el('div', { class: 'field-row' }, [field(tr('GSTIN'), gstin), field('Address', address)]),
+      field(tr('Reason'), reason)
     ]),
     actions: [
       { label: tr('Cancel'), class: 'btn--ghost' },
@@ -663,12 +663,12 @@ function tokenGenerateDialog(onDone) {
       field('Token type', type),
       el('div', { class: 'field-row' }, [
         field('Plan code', planCode, { hint: tr('Only for the PLAN type') }),
-        field('Value', value, { hint: tr('Number of credits or days') })
+        field(tr('Value'), value, { hint: tr('Number of credits or days') })
       ]),
       el('div', { class: 'field-row' }, [
         field('Kitne tokens', count), field('Shelf life (din)', shelfDays)
       ]),
-      el('div', { class: 'field-row' }, [field('Note', notes), field('Reason', reason)])
+      el('div', { class: 'field-row' }, [field(tr('Note'), notes), field(tr('Reason'), reason)])
     ]),
     actions: [
       { label: tr('Cancel'), class: 'btn--ghost' },
@@ -794,19 +794,19 @@ function planDialog(existing, onDone) {
     title: existing ? 'Plan edit' : 'Naya plan', width: '640px',
     body: el('div', {}, [
       error,
-      el('div', { class: 'field-row' }, [field('Code', code), field('Naam', name)]),
+      el('div', { class: 'field-row' }, [field(tr('Code'), code), field(tr('Name'), name)]),
       el('div', { class: 'field-row' }, [
-        field('Price', price), field('Validity (din)', days), field('Sort order', sortOrder)
+        field(tr('Price'), price), field('Validity (din)', days), field('Sort order', sortOrder)
       ]),
       el('div', { class: 'field-row' }, [
-        field('Bill credits', billCredits, { hint: tr('-1 = unlimited') }),
-        field('WhatsApp credits', waCredits)
+        field(tr('Bill credits'), billCredits, { hint: tr('-1 = unlimited') }),
+        field(tr('WhatsApp credits'), waCredits)
       ]),
       el('p', { class: 'field__label mt-3', text: tr('Modules') }),
       ...moduleRows,
       field('Features (JSON array)', features),
       el('label', { class: 'check' }, [isActive, el('span', { text: tr('Plan is active') })]),
-      field('Reason', reason)
+      field(tr('Reason'), reason)
     ]),
     actions: [
       { label: tr('Cancel'), class: 'btn--ghost' },
@@ -856,7 +856,7 @@ function ticketReplyDialog(t, onDone) {
       el('div', { class: 'card mb-3' }, [
         el('p', { style: 'white-space:pre-wrap', text: t.message || '' })
       ]),
-      field('Jawab', reply), field('Status', status)
+      field(tr('Answer'), reply), field(tr('Status'), status)
     ]),
     actions: [
       { label: tr('Disable'), class: 'btn--ghost' },

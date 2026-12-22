@@ -38,9 +38,9 @@ async function renderProducts(mount, params, ctx) {
   const body = el('div', { class: 'mt-4' });
 
   const tabsRow = el('div', { class: 'tabs' }, [
-    mkTab('products', 'Products'),
+    mkTab('products', tr('Products')),
     mkTab('lowstock', 'Low stock'),
-    mkTab('ledger', 'Stock ledger'),
+    mkTab('ledger', tr('Stock ledger')),
     mkTab('suppliers', 'Suppliers')
   ]);
 
@@ -53,9 +53,9 @@ async function renderProducts(mount, params, ctx) {
 
   function redrawTabs() {
     clear(tabsRow).append(
-      mkTab('products', 'Products'),
+      mkTab('products', tr('Products')),
       mkTab('lowstock', 'Low stock'),
-      mkTab('ledger', 'Stock ledger'),
+      mkTab('ledger', tr('Stock ledger')),
       mkTab('suppliers', 'Suppliers')
     );
   }
@@ -153,7 +153,7 @@ async function renderProducts(mount, params, ctx) {
 
     [from, to].forEach((n) => n.addEventListener('change', run));
     clear(body).append(
-      el('div', { class: 'field-row' }, [field('From', from), field('To', to)]), out);
+      el('div', { class: 'field-row' }, [field('From', from), field(tr('To'), to)]), out);
     await run();
   }
 
@@ -230,16 +230,16 @@ function productDialog(existing, onSave) {
     error,
     field(tr('Product name'), name),
     el('div', { class: 'field-row' }, [
-      field('SKU', sku), field('Barcode', barcode), field('Unit', unit)
+      field(tr('SKU'), sku), field('Barcode', barcode), field('Unit', unit)
     ]),
     el('div', { class: 'field-row' }, [
-      field('Category', category), field('Brand', brand), field('HSN / SAC', hsn)
+      field(tr('Category'), category), field('Brand', brand), field('HSN / SAC', hsn)
     ]),
     el('div', { class: 'field-row' }, [
-      field('MRP', mrp), field('Purchase rate', purchase), field('Selling rate', selling)
+      field(tr('MRP'), mrp), field('Purchase rate', purchase), field('Selling rate', selling)
     ]),
     el('div', { class: 'field-row' }, [
-      field('GST', gst), field('Cess %', cess)
+      field(tr('GST'), gst), field('Cess %', cess)
     ]),
     el('label', { class: 'check' }, [
       inclusive, el('span', { text: tr('Rate already includes GST (tax-inclusive)') })
@@ -366,7 +366,7 @@ function stockInDialog(onSave) {
 
   const body = el('div', {}, [
     error,
-    field('Supplier', supplier),
+    field(tr('Supplier'), supplier),
     el('p', { class: 'field__label', text: tr('Items') }),
     rowsBox,
     el('button', { class: 'btn btn--sm mt-3', type: 'button', text: tr('+ Another item'),
@@ -374,7 +374,7 @@ function stockInDialog(onSave) {
     totalBox,
     el('div', { class: 'field-row mt-3' }, [
       field('Paid amount', paid, { hint: tr('The rest goes to the supplier\'s account') }),
-      field('Note', notes)
+      field(tr('Note'), notes)
     ])
   ]);
 
@@ -425,10 +425,10 @@ function supplierDialog(existing, onSave) {
     width: '560px',
     body: el('div', {}, [
       error,
-      field('Naam', name),
-      el('div', { class: 'field-row' }, [field('Mobile', mobile), field('Email', email)]),
-      el('div', { class: 'field-row' }, [field('GSTIN', gstin), field('State', stateCode)]),
-      el('div', { class: 'field-row' }, [field('City', city), field('Address', address)]),
+      field(tr('Name'), name),
+      el('div', { class: 'field-row' }, [field(tr('Mobile'), mobile), field(tr('Email'), email)]),
+      el('div', { class: 'field-row' }, [field(tr('GSTIN'), gstin), field(tr('State'), stateCode)]),
+      el('div', { class: 'field-row' }, [field(tr('City'), city), field('Address', address)]),
       existing ? el('span') : field('Opening balance', opening,
                                     { hint: tr('Money already owed') })
     ]),
@@ -599,13 +599,13 @@ function paymentDialog(customer, due, onDone) {
     body: el('div', {}, [
       error,
       el('p', { class: 'modal__text', text: tr('Credit outstanding: {amount}', { amount: money(due) }) }),
-      field('Amount', amount), field('Mode', mode)
+      field(tr('Amount'), amount), field('Mode', mode)
     ]),
     actions: [
       { label: tr('Cancel'), class: 'btn--ghost' },
       { label: tr('Save payment'), class: 'btn--primary', onClick: async (close) => {
           const amt = Number(amount.value);
-          if (!Number.isFinite(amt) || amt <= 0) { showErr(error, 'Amount daaliye.'); return; }
+          if (!Number.isFinite(amt) || amt <= 0) { showErr(error, tr('Enter an amount.')); return; }
           try {
             await api.request('khata_payment', {
               customer_id: customer.customer_id, amount: round2(amt), mode: mode.value
@@ -643,15 +643,15 @@ function customerDialog(existing, onSave) {
     title: existing ? 'Customer edit' : tr('New customer'), width: '560px',
     body: el('div', {}, [
       error,
-      field('Naam', name),
-      el('div', { class: 'field-row' }, [field('Mobile', mobile), field('Email', email)]),
+      field(tr('Name'), name),
+      el('div', { class: 'field-row' }, [field(tr('Mobile'), mobile), field(tr('Email'), email)]),
       el('div', { class: 'field-row' }, [
-        field('GSTIN', gstin, { hint: tr('For B2B invoices') }),
-        field('State', stateCode, { hint: tr('Another state means IGST applies') })
+        field(tr('GSTIN'), gstin, { hint: tr('For B2B invoices') }),
+        field(tr('State'), stateCode, { hint: tr('Another state means IGST applies') })
       ]),
       field('Address', address),
       el('div', { class: 'field-row' }, [
-        field('Credit limit', creditLimit, { hint: tr('Block credit above this') }),
+        field(tr('Credit limit'), creditLimit, { hint: tr('Block credit above this') }),
         existing ? el('span') : field('Opening due', openingDue)
       ])
     ]),

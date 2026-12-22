@@ -81,8 +81,8 @@ export function renderLogin(mount) {
 
   const form = el('form', { class: 'stack' }, [
     error,
-    field('Email', email),
-    field('Password', password),
+    field(tr('Email'), email),
+    field(tr('Password'), password),
     submit
   ]);
 
@@ -166,13 +166,13 @@ export function renderSignup(mount) {
     field('Business type', businessType),
     el('div', { class: 'field-row' }, [
       field(tr('Your name'), ownerName),
-      field('Mobile', mobile, { hint: tr('+91 is added automatically') })
+      field(tr('Mobile'), mobile, { hint: tr('+91 is added automatically') })
     ]),
-    field('Email', email, { hint: tr('The 6-digit code goes here') }),
-    field('Password', password, { hint: tr('At least 8 characters, one letter and one digit') }),
+    field(tr('Email'), email, { hint: tr('The 6-digit code goes here') }),
+    field(tr('Password'), password, { hint: tr('At least 8 characters, one letter and one digit') }),
     el('div', { class: 'field-row' }, [
-      field('State', stateCode, { hint: tr('This decides CGST/SGST vs IGST') }),
-      field('City', city)
+      field(tr('State'), stateCode, { hint: tr('This decides CGST/SGST vs IGST') }),
+      field(tr('City'), city)
     ]),
     el('div', { class: 'field-row' }, [
       field('Pincode', pincode),
@@ -342,7 +342,7 @@ export function renderForgot(mount) {
   const submit = el('button', { class: 'btn btn--primary btn--lg btn--block', type: 'submit',
                                 text: tr('Send reset code') });
 
-  const form = el('form', { class: 'stack' }, [error, field('Email', email), submit]);
+  const form = el('form', { class: 'stack' }, [error, field(tr('Email'), email), submit]);
 
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
@@ -368,7 +368,7 @@ export function renderForgot(mount) {
   ]);
 
   clear(mount).appendChild(
-    authShell('Password reset',
+    authShell(tr('Reset password'),
               tr('Enter your email - if an account exists we will send a reset code.'), form, foot)
   );
   email.focus();
@@ -390,7 +390,7 @@ function renderResetStep(mount, startData, emailUsed) {
   const form = el('form', { class: 'stack' }, [
     error,
     field('6-digit code', otp),
-    field('Naya password', pass1, { hint: tr('At least 8 characters, one letter and one digit') }),
+    field(tr('New password'), pass1, { hint: tr('At least 8 characters, one letter and one digit') }),
     field('Password dobara', pass2),
     submit
   ]);
@@ -422,7 +422,7 @@ function renderResetStep(mount, startData, emailUsed) {
   ]);
 
   clear(mount).appendChild(
-    authShell('Naya password',
+    authShell(tr('New password'),
               tr('The code was sent to {email}.', { email: startData.masked_email || emailUsed }), form, foot)
   );
   otp.focus();
@@ -444,7 +444,7 @@ export function forceChangePassword() {
       el('p', { class: 'modal__text',
                 text: tr('For security, you must change your password on first sign-in.') }),
       field(tr('Current password'), current),
-      field('Naya password', pass1, { hint: tr('At least 8 characters, one letter and one digit') }),
+      field(tr('New password'), pass1, { hint: tr('At least 8 characters, one letter and one digit') }),
       field(tr('New password again'), pass2)
     ]);
 

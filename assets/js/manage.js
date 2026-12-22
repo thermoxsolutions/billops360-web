@@ -49,7 +49,7 @@ async function renderStaff(mount, params, ctx) {
         { label: tr('Email'), get: (u) => u.email },
         { label: tr('Mobile'), get: (u) => prettyMobile(u.mobile) },
         { label: tr('Role'), get: (u) => badge(ROLE_LABEL[u.role] || u.role, 'info') },
-        { label: tr('PIN'), get: (u) => u.has_pin ? badge('Set', 'ok') : badge(tr('No'), 'warn') },
+        { label: tr('PIN'), get: (u) => u.has_pin ? badge(tr('Set'), 'ok') : badge(tr('No'), 'warn') },
         { label: tr('Last login'), get: (u) => u.last_login_at ? fmtDateTime(u.last_login_at) : '\u2014' },
         { label: tr('Status'), get: (u) => badge(u.status || 'ACTIVE',
             String(u.status) === 'ACTIVE' || !u.status ? 'ok' : 'err') }
@@ -94,13 +94,13 @@ function staffDialog(existing, onSave) {
   const body = el('div', {}, [
     error,
     field('Poora naam', name),
-    el('div', { class: 'field-row' }, [field('Email', email), field('Mobile', mobile)]),
-    field('Role', role, { hint: tr('The role decides what someone can do') }),
-    isNew ? field('Password', password) : null,
+    el('div', { class: 'field-row' }, [field(tr('Email'), email), field(tr('Mobile'), mobile)]),
+    field(tr('Role'), role, { hint: tr('The role decides what someone can do') }),
+    isNew ? field(tr('Password'), password) : null,
     isNew ? el('label', { class: 'check' }, [
       mustReset, el('span', { text: tr('Must change password on first sign-in') })
     ]) : null,
-    field('Note', notes)
+    field(tr('Note'), notes)
   ]);
 
   const actions = [{ label: tr('Cancel'), class: 'btn--ghost' }];
@@ -178,7 +178,7 @@ function promptPassword() {
     const err = el('p', { class: 'field__err' });
     modal({
       title: tr('New password'), width: '400px',
-      body: el('div', {}, [field('Password', p1), field('Dobara', p2), err]),
+      body: el('div', {}, [field(tr('Password'), p1), field(tr('Again'), p2), err]),
       actions: [
         { label: tr('Cancel'), class: 'btn--ghost', onClick: (c) => { c(null); resolve(''); } },
         { label: tr('Set'), class: 'btn--primary', onClick: (c) => {
@@ -227,12 +227,12 @@ async function renderSettings(mount, params, ctx) {
   let settings = {};
 
   const TABS = [
-    ['business', 'Business'],
+    ['business', tr('Business')],
     ['tax', 'Tax & invoice'],
-    ['pos', 'POS'],
-    ['dining', 'Dining'],
-    ['parking', 'Parking'],
-    ['whatsapp', 'WhatsApp'],
+    ['pos', tr('POS')],
+    ['dining', tr('Dining')],
+    ['parking', tr('Parking')],
+    ['whatsapp', tr('WhatsApp')],
     ['billing', 'Plan & billing'],
     ['support', 'Support'],
     ['app', 'App & theme']
@@ -333,14 +333,14 @@ async function renderSettings(mount, params, ctx) {
         field(tr('Display name'), name), field('Legal naam', legal)
       ]),
       el('div', { class: 'field-row' }, [
-        field('GSTIN', gstin, { hint: tr('Leave it blank and a Bill of Supply is printed') }),
-        field('State', stateCode, { hint: tr('This decides CGST+SGST or IGST') })
+        field(tr('GSTIN'), gstin, { hint: tr('Leave it blank and a Bill of Supply is printed') }),
+        field(tr('State'), stateCode, { hint: tr('This decides CGST+SGST or IGST') })
       ]),
       field('Address', address),
       el('div', { class: 'field-row' }, [
-        field('City', city), field('Pincode', pincode)
+        field(tr('City'), city), field('Pincode', pincode)
       ]),
-      el('div', { class: 'field-row' }, [field('Mobile', mobile), field('Email', email)]),
+      el('div', { class: 'field-row' }, [field(tr('Mobile'), mobile), field(tr('Email'), email)]),
       el('div', { class: 'field-row' }, [
         field('FSSAI no', fssai, { hint: tr('For restaurants') }),
         field('Logo URL', logo)
@@ -505,7 +505,7 @@ async function renderSettings(mount, params, ctx) {
     const dailyLimit = input({ type: 'number', class: 'input input--num',
                                value: val('wa.daily_limit', 100) });
 
-    form('WhatsApp', [
+    form(tr('WhatsApp'), [
       field('Mode', mode, {
         hint: tr('In Mode A, WhatsApp opens and you press Send - completely free. In Mode B the message goes out by itself, but it needs a Cloud API token.')
       }),
@@ -537,12 +537,12 @@ async function renderSettings(mount, params, ctx) {
 
     clear(body).append(
       el('div', { class: 'grid grid--stats mb-3' }, [
-        tile('Status', access.status || tenant.status || '\u2014'),
-        tile('Plan', tenant.plan_code || 'TRIAL'),
-        tile('Din bache', String(access.days_left !== undefined ? access.days_left : '\u2014')),
-        tile('Bill credits', Number(access.bill_credits) < 0
+        tile(tr('Status'), access.status || tenant.status || '\u2014'),
+        tile(tr('Plan'), tenant.plan_code || 'TRIAL'),
+        tile(tr('Days left'), String(access.days_left !== undefined ? access.days_left : '\u2014')),
+        tile(tr('Bill credits'), Number(access.bill_credits) < 0
           ? 'Unlimited' : String(access.bill_credits || 0)),
-        tile('WhatsApp credits', String(access.wa_credits || 0))
+        tile(tr('WhatsApp credits'), String(access.wa_credits || 0))
       ]),
       el('div', { class: 'card mb-3' }, [
         el('div', { class: 'card__head' }, [
@@ -656,9 +656,9 @@ async function renderSettings(mount, params, ctx) {
     modal({
       title: tr('New support ticket'), width: '560px',
       body: el('div', {}, [
-        error, field('Subject', subject),
-        el('div', { class: 'field-row' }, [field('Category', category), field('Priority', priority)]),
-        field('Detail', message)
+        error, field(tr('Subject'), subject),
+        el('div', { class: 'field-row' }, [field(tr('Category'), category), field(tr('Priority'), priority)]),
+        field(tr('Detail'), message)
       ]),
       actions: [
         { label: tr('Cancel'), class: 'btn--ghost' },
@@ -841,16 +841,16 @@ async function renderWhatsapp(mount, params, ctx) {
       title: tr('WhatsApp message'), width: '520px',
       body: el('div', {}, [
         error,
-        field('Mobile', mobile),
-        field('Template', templateSel),
+        field(tr('Mobile'), mobile),
+        field(tr('Template'), templateSel),
         field('Reference', refId, { hint: tr('The bill or ticket number, if there is one') })
       ]),
       actions: [
         { label: tr('Cancel'), class: 'btn--ghost' },
-        { label: mode === 'CLOUD' ? 'Bhejiye' : 'WhatsApp kholiye',
+        { label: mode === 'CLOUD' ? tr('Send') : 'WhatsApp kholiye',
           class: 'btn--primary', onClick: async (close) => {
             const mob = normalizeMobile(mobile.value);
-            if (!mob) { showErr(error, 'Mobile number sahi nahi lag raha.'); return; }
+            if (!mob) { showErr(error, tr('That mobile number does not look right.')); return; }
             const payload = {
               to_mobile: mob, template_code: templateSel.value,
               ref_id: refId.value.trim(), ref_type: 'MANUAL', vars: {}

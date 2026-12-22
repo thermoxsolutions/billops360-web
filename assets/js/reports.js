@@ -40,7 +40,7 @@ function rangeControls(onChange, initial = 'TODAY') {
   const from = input({ type: 'date', value: todayStr() });
   const to = input({ type: 'date', value: todayStr() });
   const customWrap = el('div', { class: 'field-row', style: 'display:none' }, [
-    field('From', from), field('To', to)
+    field('From', from), field(tr('To'), to)
   ]);
 
   preset.addEventListener('change', () => {
@@ -96,7 +96,7 @@ async function renderDashboard(mount, params, ctx) {
     clear(stats).append(
       stat('Net sale', d.net || money(t.net), `${t.bills || 0} bills`),
       stat('Taxable', d.taxable || money(t.taxable), tr('Before GST')),
-      stat('GST liability', d.gst || money(t.gst_liability), 'Sarkar ko dena'),
+      stat('GST liability', d.gst || money(t.gst_liability), tr('Payable to government')),
       stat('Average bill', d.average || money(t.average),
            t.discount ? `Discount ${money(t.discount)}` : ''),
       stat('Udhaar baaki', d.khata_due || money((data.alerts || {}).khata_due),
@@ -276,11 +276,11 @@ async function renderReports(mount, params, ctx) {
 
       clear(out).append(
         el('div', { class: 'grid grid--stats mb-3' }, [
-          mini('Taxable', d.taxable || money(t.taxable)),
-          mini('CGST', d.cgst || money(t.cgst)),
-          mini('SGST', d.sgst || money(t.sgst)),
-          mini('IGST', d.igst || money(t.igst)),
-          mini('Net sale', d.net || money(t.net))
+          mini(tr('Taxable'), d.taxable || money(t.taxable)),
+          mini(tr('CGST'), d.cgst || money(t.cgst)),
+          mini(tr('SGST'), d.sgst || money(t.sgst)),
+          mini(tr('IGST'), d.igst || money(t.igst)),
+          mini(tr('Net sale'), d.net || money(t.net))
         ]),
         el('p', { class: 'faint mb-3',
                   text: `${biz.name || ''}${biz.gstin ? ' \u00B7 GSTIN ' + biz.gstin : ''}`
@@ -315,7 +315,7 @@ async function renderReports(mount, params, ctx) {
         ]) : null,
         el('div', { class: 'btn-row mt-4' }, [
           el('button', { class: 'btn btn--sm', onClick: () => printNode(out, 'GST Summary') },
-             [icon('print', 15), 'Print']),
+             [icon('print', 15), tr('Print')]),
           can('export_csv') ? el('button', {
             class: 'btn btn--sm', text: tr('Bills CSV'),
             onClick: () => exportCsv('bills', controls.payload())
@@ -465,7 +465,7 @@ async function renderReports(mount, params, ctx) {
     }
 
     moduleSel.addEventListener('change', run);
-    clear(body).append(el('div', { class: 'card' }, [field('Module', moduleSel)]), out);
+    clear(body).append(el('div', { class: 'card' }, [field(tr('Module'), moduleSel)]), out);
     await run();
   }
 
@@ -490,7 +490,7 @@ async function renderReports(mount, params, ctx) {
           el('span', { class: 'card__title', text: tr('CSV export') })
         ]),
         el('div', { class: 'field-row' }, [
-          field('Table', tableSel), field('From', from), field('To', to)
+          field('Table', tableSel), field('From', from), field(tr('To'), to)
         ]),
         el('button', { class: 'btn btn--primary mt-3',
                        onClick: () => exportCsv(tableSel.value,
@@ -600,12 +600,12 @@ async function renderShift(mount, params, ctx) {
       el('div', { class: 'grid grid--stats mb-3' }, [
         statTile('Opening cash', d.opening || money(x && x.opening_cash)),
         statTile('Cash sale', d.cash || money(t.cash)),
-        statTile('UPI', d.upi || money(t.upi)),
-        statTile('Card', d.card || money(t.card)),
-        statTile('Udhaar', d.credit || money(t.credit)),
+        statTile(tr('UPI'), d.upi || money(t.upi)),
+        statTile(tr('Card'), d.card || money(t.card)),
+        statTile(tr('Credit'), d.credit || money(t.credit)),
         statTile('Kharcha', d.expenses || money(t.expense_total)),
         statTile(tr('Should be in the drawer'), d.expected || money(x && x.expected_cash)),
-        statTile('Net sale', d.net || money(t.net))
+        statTile(tr('Net sale'), d.net || money(t.net))
       ]),
       el('div', { class: 'btn-row mb-3' }, [
         can('shift_expense') ? el('button', {
@@ -660,7 +660,7 @@ async function renderShift(mount, params, ctx) {
       title: tr('Open shift'), width: '420px',
       body: el('div', {}, [
         field(tr('Opening cash (in the drawer)'), cash),
-        field('Counter', counter), field('Note', notes)
+        field(tr('Counter'), counter), field(tr('Note'), notes)
       ]),
       actions: [
         { label: tr('Cancel'), class: 'btn--ghost' },
@@ -691,8 +691,8 @@ async function renderShift(mount, params, ctx) {
     modal({
       title: tr('Cash entry'), width: '460px',
       body: el('div', {}, [
-        field('Type', type), field('Head', head),
-        field('Amount', amount), field('Note', note)
+        field(tr('Type'), type), field('Head', head),
+        field(tr('Amount'), amount), field(tr('Note'), note)
       ]),
       actions: [
         { label: tr('Cancel'), class: 'btn--ghost' },
@@ -738,7 +738,7 @@ async function renderShift(mount, params, ctx) {
         field(tr('Actual cash after counting'), physical),
         varianceBox,
         field('Variance reason', reason),
-        field('Note', notes)
+        field(tr('Note'), notes)
       ]),
       actions: [
         { label: tr('Cancel'), class: 'btn--ghost' },

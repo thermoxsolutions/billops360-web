@@ -80,7 +80,7 @@ async function renderDining(mount, params, ctx) {
       class: `chip${activeSection === value ? ' is-on' : ''}`, text: label,
       onClick: () => { activeSection = value; drawSections(); drawGrid(); }
     });
-    sectionRow.appendChild(mk('Sab', ''));
+    sectionRow.appendChild(mk(tr('All'), ''));
     for (const s of sections) sectionRow.appendChild(mk(s, s));
   }
 
@@ -241,7 +241,7 @@ async function orderScreen(t, onClose) {
       class: `chip${activeCat === value ? ' is-on' : ''}`, text: label,
       onClick: () => { activeCat = value; drawCats(); drawMenu(); }
     });
-    catsRow.appendChild(mk('Sab', ''));
+    catsRow.appendChild(mk(tr('All'), ''));
     for (const c of categories) catsRow.appendChild(mk(c, c));
   }
 
@@ -319,7 +319,7 @@ async function orderScreen(t, onClose) {
               line.qty = round2(line.qty + 1); drawDraft();
             } })
           ]),
-          el('button', { class: 'btn btn--quiet btn--sm', text: line.notes ? 'Note \u2713' : 'Note',
+          el('button', { class: 'btn btn--quiet btn--sm', text: line.notes ? 'Note \u2713' : tr('Note'),
                          onClick: () => noteDialog(line, drawDraft) }),
           el('button', { class: 'btn btn--quiet btn--sm', text: tr('Remove'),
                          onClick: () => { draft.splice(index, 1); drawDraft(); } })
@@ -353,13 +353,13 @@ async function orderScreen(t, onClose) {
         el('span', { text: label }), el('span', { text: value })
       ]);
       totalsBox.append(
-        row('Taxable', money(preview.taxable_amount)),
-        row('GST', money(round2((Number(preview.cgst_amount) || 0)
+        row(tr('Taxable'), money(preview.taxable_amount)),
+        row(tr('GST'), money(round2((Number(preview.cgst_amount) || 0)
                                + (Number(preview.sgst_amount) || 0)
                                + (Number(preview.igst_amount) || 0)))),
         Number(preview.service_charge_amount)
           ? row('Service charge', money(preview.service_charge_amount)) : el('span'),
-        row('Total', money(preview.net_amount), 'total-row--grand')
+        row(tr('Total'), money(preview.net_amount), 'total-row--grand')
       );
     }
     drawActions();
@@ -448,7 +448,7 @@ function noteDialog(line, redraw) {
   modal({
     title: `Note \u00B7 ${line.name}`, width: '420px',
     body: el('div', {}, [
-      field('Note', note),
+      field(tr('Note'), note),
       el('div', { class: 'btn-row' }, quick.map((q) =>
         el('button', { class: 'btn btn--sm', type: 'button', text: q,
                        onClick: () => { note.value = note.value ? `${note.value}, ${q}` : q; } })))
@@ -561,11 +561,11 @@ function settleDialog(orderId, t, openLines, onDone) {
     ]),
     field('Service charge %', scPct),
     el('div', { class: 'field-row mt-3' }, [
-      field('Customer naam', custName), field('Mobile', custMobile)
+      field('Customer naam', custName), field(tr('Mobile'), custMobile)
     ]),
     el('p', { class: 'field__label mt-3', text: tr('Payment') }),
     el('div', { class: 'field-row' }, [
-      field('Cash', cash), field('UPI', upi), field('Card', card)
+      field(tr('Cash'), cash), field(tr('UPI'), upi), field(tr('Card'), card)
     ])
   ]);
 
@@ -651,7 +651,7 @@ function tableDialog(existing, onSave) {
         field('Section', section, { hint: tr('For example: AC, Garden, Terrace') }),
         field('Capacity', capacity)
       ]),
-      el('div', { class: 'field-row' }, [field('Sort order', sortOrder), field('Note', notes)])
+      el('div', { class: 'field-row' }, [field('Sort order', sortOrder), field(tr('Note'), notes)])
     ]),
     actions: [
       { label: tr('Cancel'), class: 'btn--ghost' },
@@ -707,7 +707,7 @@ async function renderKds(mount, params, ctx) {
       clear(counts).append(
         statTile('Naye', c.NEW || 0),
         statTile(tr('Being made'), c.PREPARING || 0),
-        statTile('Ready', c.READY || 0),
+        statTile(tr('Ready'), c.READY || 0),
         statTile('Late (20 min+)', tickets.filter((t) => t.is_late).length)
       );
 
@@ -731,7 +731,7 @@ async function renderKds(mount, params, ctx) {
   }
 
   ctx.setActions([
-    el('button', { class: 'btn btn--sm', onClick: load }, [icon('refresh', 15), 'Refresh'])
+    el('button', { class: 'btn btn--sm', onClick: load }, [icon('refresh', 15), tr('Refresh')])
   ]);
 
   drawStations();

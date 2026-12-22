@@ -174,7 +174,7 @@ async function renderPos(mount, params, api_) {
       text: label,
       onClick: () => { activeCat = value; drawCats(); drawGrid(); }
     });
-    catsRow.appendChild(mk('Sab', ''));
+    catsRow.appendChild(mk(tr('All'), ''));
     for (const c of categories) catsRow.appendChild(mk(c, c));
   }
 
@@ -294,12 +294,12 @@ async function renderPos(mount, params, api_) {
       ]);
 
     totalsBox.append(
-      row('Items', `${t.count} (${fmtQty(t.units)} units)`),
+      row(tr('Items'), `${t.count} (${fmtQty(t.units)} units)`),
       row('Gross', money(t.gross)),
       t.itemDisc ? row('Item discount', `- ${money(t.itemDisc)}`) : el('span'),
-      t.billDisc ? row('Bill discount', `- ${money(t.billDisc)}`) : el('span'),
-      row('Taxable', money(t.taxable)),
-      row('GST', money(t.tax)),
+      t.billDisc ? row(tr('Bill discount'), `- ${money(t.billDisc)}`) : el('span'),
+      row(tr('Taxable'), money(t.taxable)),
+      row(tr('GST'), money(t.tax)),
       t.roundOff ? row('Round off', money(t.roundOff)) : el('span'),
       row(tr('To pay'), money(t.net), 'total-row--grand')
     );
@@ -429,7 +429,7 @@ async function renderPos(mount, params, api_) {
   customerBtn.addEventListener('click', () => customerDialog(drawCart));
 
   shortcut('f2', () => searchBox.focus(), 'Product search');
-  shortcut('f4', () => { if (cart.lines.length) billDiscountDialog(drawCart); }, 'Bill discount');
+  shortcut('f4', () => { if (cart.lines.length) billDiscountDialog(drawCart); }, tr('Bill discount'));
   shortcut('f6', () => { if (cart.lines.length) holdBill(); }, 'Bill hold kijiye');
   shortcut('f7', () => resumeDialog(), 'Hold bill resume');
   shortcut('f8', () => {
@@ -481,7 +481,7 @@ function lineDiscountDialog(line, redraw) {
 
   modal({
     title: `Discount \u00B7 ${line.name}`,
-    body: el('div', {}, [field('Type', type), field('Value', value)]),
+    body: el('div', {}, [field(tr('Type'), type), field(tr('Value'), value)]),
     width: '380px',
     actions: [
       { label: tr('Cancel'), class: 'btn--ghost' },
@@ -507,8 +507,8 @@ function billDiscountDialog(redraw) {
   modal({
     title: tr('Bill discount'),
     body: el('div', {}, [
-      field('Type', type),
-      field('Value', value),
+      field(tr('Type'), type),
+      field(tr('Value'), value),
       limit > 0 && limit < 100
         ? el('p', { class: 'faint', text: tr('A manager PIN is asked for discounts above {pct}%.', { pct: limit }) })
         : null
@@ -568,7 +568,7 @@ function customerDialog(redraw) {
     el('hr', { style: 'border:0;border-top:1px solid var(--border);margin:16px 0' }),
     el('p', { class: 'field__label', text: tr('Or just use a name without saving') }),
     el('div', { class: 'field-row' }, [
-      field('Naam', newName), field('Mobile', newMobile)
+      field(tr('Name'), newName), field(tr('Mobile'), newMobile)
     ])
   ]);
 
@@ -620,7 +620,7 @@ function paymentDialog(totals, onDone) {
       el('div', { class: 'total-row' }, [el('span', { text: tr('Received') }),
                                          el('span', { text: money(paid) })]),
       el('div', { class: 'total-row total-row--grand' }, [
-        el('span', { text: short > 0 ? tr('Remaining') : 'Wapas dena' }),
+        el('span', { text: short > 0 ? tr('Remaining') : tr('Change to give') }),
         el('span', { text: money(short > 0 ? short : change) })
       ])
     );
@@ -645,15 +645,15 @@ function paymentDialog(totals, onDone) {
 
   const body = el('div', {}, [
     error,
-    field('Cash', cash),
+    field(tr('Cash'), cash),
     quick,
     el('div', { class: 'field-row mt-3' }, [
-      field('UPI', upi), field('Card', card),
+      field(tr('UPI'), upi), field(tr('Card'), card),
       field(tr('Credit (on account)'), credit, {
         hint: cart.customer ? tr('Into {name}\'s account', { name: cart.customer.name }) : tr('A customer must be chosen')
       })
     ]),
-    field('Note', notes),
+    field(tr('Note'), notes),
     summary
   ]);
 
@@ -808,8 +808,8 @@ async function renderBills(mount, params, ctx) {
   clear(mount).append(
     el('div', { class: 'card' }, [
       el('div', { class: 'field-row' }, [
-        field('From', from), field('To', to),
-        field('Status', status), field('Counter', source), field('Search', search)
+        field('From', from), field(tr('To'), to),
+        field(tr('Status'), status), field(tr('Counter'), source), field('Search', search)
       ])
     ]),
     el('div', { class: 'mt-4' }, [statsBox, listBox])
@@ -892,7 +892,7 @@ function promptReason() {
     const reason = input({ placeholder: tr('Write the reason (it goes into the audit log)') });
     modal({
       title: tr('Reason'), width: '420px',
-      body: el('div', {}, [field('Reason', reason)]),
+      body: el('div', {}, [field(tr('Reason'), reason)]),
       actions: [
         { label: tr('Cancel'), class: 'btn--ghost', onClick: (c) => { c(null); resolve(''); } },
         { label: tr('Continue'), class: 'btn--primary', onClick: (c) => {

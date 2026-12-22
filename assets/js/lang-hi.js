@@ -9,6 +9,8 @@
  *************************************************************************/
 
 export const HI = {
+  'Payable to government': 'सरकार को देना',
+  'Change to give': 'वापस देना',
   'No internet - entries are being saved': 'इंटरनेट नहीं है - एंट्री सेव हो रही हैं',
   'BillOps360 - Billing & Operations': 'BillOps360 - बिलिंग और ऑपरेशंस',
   'Applies to this browser only': 'सिर्फ इस ब्राउज़र पर लागू',

@@ -337,7 +337,7 @@ export function confirmBox(message, { title = 'Pakka?', okLabel = 'Haan',
 }
 
 export function promptBox(message, { title = 'Input', value = '', type = 'text',
-                                     placeholder = '', okLabel = 'Theek hai',
+                                     placeholder = '', okLabel = tr('OK'),
                                      required = true } = {}) {
   return new Promise((resolve) => {
     const input = el('input', { class: 'input', type, value, placeholder });
