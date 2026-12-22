@@ -14,7 +14,7 @@
  *     can render and export any of them with one generic table
  *************************************************************************/
 
-/** Har report ka ek hi shape, taaki UI generic reh sake. */
+/** One shape for every report, so the UI can stay generic. */
 function reportOut_(range, columns, rows, totals, extra) {
   var out = {
     range: range,
