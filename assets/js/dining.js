@@ -42,12 +42,20 @@ async function renderDining(mount, params, ctx) {
   const counts = el('div', { class: 'grid grid--stats mb-3' });
 
   async function load() {
-    const data = await api.request('tables_list', {});
-    tables = list(data, 'tables');
-    sections = (data && data.sections) || [];
-    drawCounts((data && data.counts) || {});
-    drawSections();
-    drawGrid();
+    const apply = (data) => {
+      tables = list(data, 'tables');
+      sections = (data && data.sections) || [];
+      drawCounts((data && data.counts) || {});
+      drawSections();
+      drawGrid();
+    };
+    try {
+      await api.swr('tables_list', {}, apply, { ttl: 20000 });
+    } catch (err) {
+      if (!tables.length) {
+        clear(grid).appendChild(emptyState(tr('Could not load.'), err.message));
+      }
+    }
   }
 
   function drawCounts(c) {
@@ -205,14 +213,17 @@ async function orderScreen(t, onClose) {
   });
 
   async function loadMenu() {
-    clear(grid).appendChild(spinner(tr('Loading the menu...')));
-    const data = await api.request('menu_list', {});
-    menu = list(data, 'items').length ? list(data, 'items') : list(data, 'menu');
-    const set = new Set();
-    for (const m of menu) if (m.category) set.add(m.category);
-    categories = Array.from(set).sort();
-    drawCats();
-    drawMenu();
+    if (!api.cache.peek('menu_list', {})) {
+      clear(grid).appendChild(spinner(tr('Loading the menu...')));
+    }
+    await api.swr('menu_list', {}, (data) => {
+      menu = list(data, 'items').length ? list(data, 'items') : list(data, 'menu');
+      const set = new Set();
+      for (const m of menu) if (m.category) set.add(m.category);
+      categories = Array.from(set).sort();
+      drawCats();
+      drawMenu();
+    });
   }
 
   async function loadOrder() {

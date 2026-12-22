@@ -13,7 +13,7 @@ import {
   setAccess, setFlag, can, whyNot, hasModule, prefs, setPref, subscribe
 } from './store.js';
 import {
-  $, el, clear, toast, toastErr, spinner, emptyState, modal, confirmBox
+  $, el, clear, toast, toastErr, spinner, emptyState, modal, confirmBox, todayStr
 } from './core.js';
 import { icon } from './icons.js';
 import { renderLogin, initAuth, logout, forceChangePassword } from './auth.js';
@@ -228,7 +228,9 @@ function renderNav() {
     const btn = el('button', {
       class: `nav__item${def.key === currentKey ? ' is-active' : ''}`,
       dataset: { key: def.key },
-      onClick: () => { go(def.key); document.body.classList.remove('nav-open'); }
+      onClick: () => { go(def.key); document.body.classList.remove('nav-open'); },
+      onPointerenter: () => prefetchFor(def.key),
+      onFocus: () => prefetchFor(def.key)
     }, [
       el('span', { class: 'nav__item-icon' }, [icon(def.icon, 17)]),
       el('span', { text: def.label })
@@ -374,7 +376,20 @@ async function handleRoute() {
 
   const mount = el('div');
   shell.view.appendChild(mount);
-  mount.appendChild(spinner());
+
+  /* Spinner sirf tab dikhta hai jab cache se bhi kuch na mile. Cached screen
+     250ms se pehle paint ho jaati hai, isliye normally spinner dikhta hi nahi. */
+  let spinnerNode = null;
+  const spinnerTimer = setTimeout(() => {
+    if (!mount.firstChild) {
+      spinnerNode = spinner();
+      mount.appendChild(spinnerNode);
+    }
+  }, 250);
+  const stopSpinner = () => {
+    clearTimeout(spinnerTimer);
+    if (spinnerNode && spinnerNode.parentNode) spinnerNode.remove();
+  };
 
   try {
     const cleanup = await def.render(mount, params, {
@@ -382,10 +397,13 @@ async function handleRoute() {
         clear(shell.actions);
         for (const node of nodes) if (node) shell.actions.appendChild(node);
       },
-      setSubtitle: (text) => { shell.sub.textContent = text; }
+      setSubtitle: (text) => { shell.sub.textContent = text; },
+      ready: stopSpinner
     });
+    stopSpinner();
     currentCleanup = typeof cleanup === 'function' ? cleanup : null;
   } catch (err) {
+    stopSpinner();
     console.error('[view]', target, err);
     clear(mount).appendChild(
       emptyState(tr('This section could not load.'),
@@ -504,6 +522,61 @@ async function refreshSession() {
   return data;
 }
 
+/**
+ * Login ke turant baad ek hi batch request mein wo sab le aate hain jo
+ * pehli do-teen screens maangti hain. Uske baad nav par click karte hi
+ * screen cache se bhari hui khulti hai.
+ */
+function warmupSpecs() {
+  const specs = [];
+  if (can('settings_get')) specs.push({ action: 'settings_get', payload: {} });
+  if (can('dashboard_summary')) {
+    const today = todayStr();
+    specs.push({ action: 'dashboard_summary', payload: { from: today, to: today } });
+  }
+  if (can('products_list')) specs.push({ action: 'products_list', payload: { limit: 500 } });
+  if (can('tables_list')) specs.push({ action: 'tables_list', payload: {} });
+  if (can('menu_list')) specs.push({ action: 'menu_list', payload: {} });
+  if (can('parking_rates_list')) specs.push({ action: 'parking_rates_list', payload: {} });
+  if (can('parking_live_list')) specs.push({ action: 'parking_live_list', payload: {} });
+  if (can('customers_list')) specs.push({ action: 'customers_list', payload: { limit: 400 } });
+  if (can('shift_current')) specs.push({ action: 'shift_current', payload: {} });
+  return specs.slice(0, 10);
+}
+
+async function warmCache() {
+  const specs = warmupSpecs();
+  if (!specs.length) return;
+  const loaded = await api.warm(specs);
+  if (loaded) {
+    const settings = api.cache.peek('settings_get', {});
+    if (settings) setSettings(settings.settings || settings || {});
+  }
+}
+
+/** Nav par maus aate hi us screen ka data chupchaap le aate hain. */
+const prefetched = new Set();
+function prefetchFor(key) {
+  if (prefetched.has(key) || !navigator.onLine) return;
+  prefetched.add(key);
+  const map = {
+    DASHBOARD: [{ action: 'dashboard_summary', payload: { from: todayStr(), to: todayStr() } }],
+    RETAIL: [{ action: 'products_list', payload: { limit: 500 } }],
+    PRODUCTS: [{ action: 'products_list', payload: { search: '', include_inactive: false, limit: 500 } }],
+    CUSTOMERS: [{ action: 'customers_list', payload: { search: '', dues_only: false, limit: 400 } }],
+    DINING: [{ action: 'tables_list', payload: {} }, { action: 'menu_list', payload: {} }],
+    KDS: [{ action: 'kds_feed', payload: { station: '', since_minutes: 240 } }],
+    PARKING: [{ action: 'parking_rates_list', payload: {} }],
+    BILLS: [{ action: 'bills_list', payload: { from: todayStr(), to: todayStr(), status: '',
+                                               source: '', search: '', limit: 300 } }],
+    SHIFT: [{ action: 'shift_current', payload: {} }],
+    STAFF: [{ action: 'staff_list', payload: {} }],
+    SETTINGS: [{ action: 'settings_get', payload: {} }]
+  };
+  const specs = map[key];
+  if (specs) api.warm(specs);
+}
+
 async function loadSettings() {
   if (!can('settings_get')) return;
   const data = await api.tryRequest('settings_get', {});
@@ -522,6 +595,7 @@ async function boot() {
     await loadSettings();
     location.hash = '';
     await showApp();
+    warmCache();
   });
 
   /* API events */
@@ -588,6 +662,7 @@ async function boot() {
     if (data.must_reset) await forceChangePassword();
     await showApp();
     api.flushQueue();
+    warmCache();
   } catch (err) {
     clearSession();
     showAuth();

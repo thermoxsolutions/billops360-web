@@ -17,6 +17,7 @@
 import { CONFIG } from './config.js';
 import { t as tr } from './i18n.js';
 import { idb, ls, uuid, sleep, toast } from './core.js';
+import * as cache from './cache.js';
 
 /* ======================================================================
  * Errors
@@ -213,6 +214,74 @@ function networkFailure(err) {
   return /network|failed to fetch|load failed/i.test(String(err.message || ''));
 }
 
+/* ======================================================================
+ * Batch + cache
+ * ==================================================================== */
+
+/**
+ * Kai actions ek hi HTTP round trip mein.
+ * Har call ka apna envelope wapas aata hai, isliye ek fail hone par baaki
+ * nahi rukte. Server par auth, RBAC aur soft-lock har call par waise hi
+ * lagte hain jaise alag call par lagte.
+ */
+async function batch(calls, opts = {}) {
+  const list = (calls || []).filter(Boolean);
+  if (!list.length) return [];
+  const data = await api.request('batch', { calls: list },
+    Object.assign({ allowQueue: false }, opts));
+  return (data && data.results) || [];
+}
+
+/**
+ * Stale-while-revalidate.
+ *
+ * onData(data, isStale) do baar tak chal sakta hai: pehle cache se (turant),
+ * phir server se. Screen kabhi khali spinner par nahi atakti.
+ */
+async function swr(action, payload = {}, onData, opts = {}) {
+  const { ttl = 5 * 60 * 1000, force = false } = opts;
+  let painted = false;
+
+  if (!force) {
+    const hit = await cache.read(action, payload, ttl);
+    if (hit) {
+      painted = true;
+      try { onData(hit.data, true); } catch (err) { console.error('[swr]', err); }
+      if (hit.fresh && !navigator.onLine) return hit.data;
+    }
+  }
+
+  try {
+    const fresh = await api.request(action, payload, Object.assign({ quiet: true }, opts));
+    await cache.write(action, payload, fresh);
+    try { onData(fresh, false); } catch (err) { console.error('[swr]', err); }
+    return fresh;
+  } catch (err) {
+    if (painted) return undefined;   /* purana data screen par hai, chalne dijiye */
+    throw err;
+  }
+}
+
+/** Login ke baad ek hi round trip mein zaroori data garam kar dete hain. */
+async function warm(specs) {
+  const list = (specs || []).filter(Boolean);
+  if (!list.length) return 0;
+  try {
+    const results = await batch(list.map((x) => ({ action: x.action, payload: x.payload || {} })),
+                                { retries: 0, quiet: true });
+    let n = 0;
+    for (let i = 0; i < results.length; i += 1) {
+      if (results[i] && results[i].ok) {
+        await cache.write(list[i].action, list[i].payload || {}, results[i].data);
+        n += 1;
+      }
+    }
+    return n;
+  } catch (err) {
+    return 0;   /* warming best-effort hai - fail ho to app normal chalta rahega */
+  }
+}
+
 export const api = {
   /**
    * Ek action call karta hai.
@@ -245,6 +314,9 @@ export const api = {
 
           if (envelope && envelope.ok) {
             if (envelope.meta) emit('meta', envelope.meta);
+            /* Write hui to us se juda cached data turant hata dete hain,
+               warna screen par purana stock ya purana balance dikh sakta hai. */
+            cache.invalidateFor(action);
             return envelope.data;
           }
 
@@ -301,7 +373,11 @@ export const api = {
 
   queueSize,
   flushQueue,
-  isQueueable
+  isQueueable,
+  batch,
+  swr,
+  warm,
+  cache
 };
 
 /* ======================================================================

@@ -138,17 +138,33 @@ async function renderPos(mount, params, api_) {
 
   const writable = canWrite() && can('bill_create');
 
-  /* ---- product load ---- */
-  async function loadProducts() {
-    clear(grid).appendChild(spinner(tr('Loading products...')));
-    const data = await api.request('products_list', { limit: 500 });
-    products = (data && data.products) || data || [];
-    if (!Array.isArray(products)) products = [];
-    const set = new Set();
-    for (const p of products) if (p.category) set.add(p.category);
-    categories = Array.from(set).sort();
-    drawCats();
-    drawGrid();
+  /* ---- product load ----
+     Cache se turant paint, phir server se taaza data. Spinner tabhi dikhta
+     hai jab pehli baar hai aur cache khali hai. */
+  async function loadProducts({ force = false } = {}) {
+    let painted = false;
+    const apply = (data) => {
+      products = (data && data.products) || data || [];
+      if (!Array.isArray(products)) products = [];
+      const set = new Set();
+      for (const p of products) if (p.category) set.add(p.category);
+      categories = Array.from(set).sort();
+      drawCats();
+      drawGrid();
+      painted = true;
+    };
+
+    const cached = api.cache.peek('products_list', { limit: 500 });
+    if (cached && !force) apply(cached);
+    else clear(grid).appendChild(spinner(tr('Loading products...')));
+
+    try {
+      await api.swr('products_list', { limit: 500 }, apply, { force });
+    } catch (err) {
+      if (!painted) {
+        clear(grid).appendChild(emptyState(tr('Could not load.'), err.message));
+      }
+    }
   }
 
   function drawCats() {
@@ -327,7 +343,7 @@ async function renderPos(mount, params, api_) {
   async function afterBill(result) {
     resetCart();
     drawCart();
-    loadProducts();
+    loadProducts({ force: true });
     if (result && result.print) openPrint(result);
   }
 
@@ -427,7 +443,8 @@ async function renderPos(mount, params, api_) {
       el('div', { class: 'pos__search' }, [
         el('div', { class: 'pos__search-row' }, [
           searchBox,
-          el('button', { class: 'btn', title: tr('Refresh'), onClick: loadProducts },
+          el('button', { class: 'btn', title: tr('Refresh'),
+                       onClick: () => loadProducts({ force: true }) },
              [icon('refresh', 16)])
         ])
       ]),
@@ -729,12 +746,13 @@ async function renderBills(mount, params, ctx) {
   const statsBox = el('div', { class: 'grid grid--stats mb-3' });
 
   async function load() {
-    clear(listBox).appendChild(spinner());
-    try {
-      const data = await api.request('bills_list', {
-        from: from.value, to: to.value, status: status.value,
-        source: source.value, search: search.value.trim(), limit: 300
-      });
+    const query = {
+      from: from.value, to: to.value, status: status.value,
+      source: source.value, search: search.value.trim(), limit: 300
+    };
+    const cached = api.cache.peek('bills_list', query);
+    if (!cached) clear(listBox).appendChild(spinner());
+    const paint = (data) => {
       const bills = (data && data.bills) || [];
       const totals = (data && data.totals) || {};
 
@@ -768,6 +786,10 @@ async function renderBills(mount, params, ctx) {
         empty: tr('No bills in this range.'),
         rowClick: (b) => openBill(b.bill_id, load)
       }));
+    };
+
+    try {
+      await api.swr('bills_list', query, paint, { ttl: 30000 });
     } catch (err) {
       clear(listBox).appendChild(emptyState(tr('Could not load bills.'), err.message));
     }

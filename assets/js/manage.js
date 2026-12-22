@@ -41,9 +41,8 @@ async function renderStaff(mount, params, ctx) {
   const body = el('div');
 
   async function draw() {
-    clear(body).appendChild(spinner());
-    try {
-      const data = await api.request('staff_list', {});
+    if (!api.cache.peek('staff_list', {})) clear(body).appendChild(spinner());
+    const paint = (data) => {
       const rows = list(data, 'staff').length ? list(data, 'staff') : list(data, 'users');
       clear(body).appendChild(table([
         { label: tr('Name'), get: (u) => u.full_name || u.email, class: 'is-strong' },
@@ -55,6 +54,10 @@ async function renderStaff(mount, params, ctx) {
         { label: tr('Status'), get: (u) => badge(u.status || 'ACTIVE',
             String(u.status) === 'ACTIVE' || !u.status ? 'ok' : 'err') }
       ], rows, { empty: tr('No staff yet.'), rowClick: (u) => staffDialog(u, draw) }));
+    };
+
+    try {
+      await api.swr('staff_list', {}, paint);
     } catch (err) {
       clear(body).appendChild(emptyState(tr('Could not load staff.'), err.message));
     }

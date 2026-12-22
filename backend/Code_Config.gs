@@ -51,6 +51,7 @@ var APP = {
   LOCKOUT_MINUTES: 15,
 
   LOCK_WAIT_MS: 25000,
+  MAX_BATCH_CALLS: 12,
   RATE_LIMIT_WINDOW_SEC: 60,
   RATE_LIMIT_MAX_CALLS: 120,
 
@@ -1431,6 +1432,58 @@ function rateLimit_(action, identity) {
  *   route lookup -> rate limit -> session verify -> tenant resolve ->
  *   status/trial gate -> RBAC -> handler
  */
+/**
+ * Several actions in one HTTP round trip.
+ *
+ * Apps Script charges roughly a second of overhead per request regardless of
+ * how little work it does, so a screen that needs four reads waits four times
+ * for nothing. Batching pays that cost once.
+ *
+ * Every inner call still goes through handleRequest_, so auth, RBAC, module
+ * gating, the soft-lock and rate limiting all apply exactly as they would to
+ * a standalone call. One inner failure does not sink the others: each result
+ * carries its own envelope.
+ */
+function api_batch_(payload, ctx) {
+  var calls = payload.calls || [];
+  if (!calls.length) {
+    throw appError_(CODE.VALIDATION_ERROR, 'A batch needs at least one call.');
+  }
+  if (calls.length > APP.MAX_BATCH_CALLS) {
+    throw appError_(CODE.VALIDATION_ERROR,
+      'A batch can hold at most ' + APP.MAX_BATCH_CALLS + ' calls.');
+  }
+
+  var results = [];
+  for (var i = 0; i < calls.length; i++) {
+    var call = calls[i] || {};
+    var action = str_(call.action);
+
+    if (action === 'batch') {
+      results.push(fail_(CODE.VALIDATION_ERROR, 'A batch cannot contain a batch.'));
+      continue;
+    }
+    if (!action) {
+      results.push(fail_(CODE.VALIDATION_ERROR, 'No action supplied.'));
+      continue;
+    }
+
+    try {
+      results.push(handleRequest_({
+        action: action,
+        payload: call.payload || {},
+        session_token: ctx.token,
+        client_id: ctx.client,
+        client_hint: ctx.hint
+      }));
+    } catch (err) {
+      results.push(errToEnvelope_(err));
+    }
+  }
+
+  return ok_({ results: results, count: results.length });
+}
+
 function handleRequest_(body) {
   var action = str_(body && body.action);
   if (!action) return fail_(CODE.VALIDATION_ERROR, 'No action supplied.');
@@ -1538,6 +1591,7 @@ function ROUTES_() {
   return {
     /* ---------- public ------------------------------------------------ */
     'health':                 { auth: 'none', fn: api_health_ },
+    'batch':                  { auth: 'none', fn: api_batch_ },
     'public_plans':           { auth: 'none', fn: api_publicPlans_ },
     'signup_start':           { auth: 'none', fn: api_signupStart_ },
     'signup_resend_otp':      { auth: 'none', fn: api_signupResendOtp_ },

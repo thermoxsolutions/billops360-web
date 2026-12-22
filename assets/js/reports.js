@@ -74,18 +74,21 @@ async function renderDashboard(mount, params, ctx) {
   const controls = rangeControls((payload) => load(payload), params.range || 'TODAY');
 
   async function load(payload) {
-    clear(stats).appendChild(spinner());
+    const query = payload || { from: todayStr(), to: todayStr() };
+    if (!api.cache.peek('dashboard_summary', query)) {
+      clear(stats).appendChild(spinner());
+    }
+    try {
+      await api.swr('dashboard_summary', query, (data) => paint(data), { ttl: 60000 });
+    } catch (err) {
+      clear(stats).appendChild(emptyState(tr('Could not load the dashboard.'), err.message));
+    }
+  }
+
+  async function paint(data) {
     clear(charts);
     clear(extra);
     for (const fn of cleanups.splice(0)) fn();
-
-    let data;
-    try {
-      data = await api.request('dashboard_summary', payload || { from: todayStr(), to: todayStr() });
-    } catch (err) {
-      clear(stats).appendChild(emptyState(tr('Could not load the dashboard.'), err.message));
-      return;
-    }
 
     const t = data.totals || {};
     const d = data.totals_display || {};

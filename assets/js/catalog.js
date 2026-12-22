@@ -60,18 +60,26 @@ async function renderProducts(mount, params, ctx) {
     );
   }
 
+  function productQuery() {
+    return { search: search.value.trim(),
+             include_inactive: showInactive.checked, limit: 500 };
+  }
+
   async function loadProducts() {
-    const data = await api.request('products_list', {
-      search: search.value.trim(),
-      include_inactive: showInactive.checked,
-      limit: 500
+    const query = productQuery();
+    const cached = api.cache.peek('products_list', query);
+    if (cached) products = list(cached, 'products');
+    const data = await api.swr('products_list', query, (d) => {
+      products = list(d, 'products');
     });
-    products = list(data, 'products');
+    if (data) products = list(data, 'products');
     return products;
   }
 
   async function draw() {
-    clear(body).appendChild(spinner());
+    if (!api.cache.peek('products_list', productQuery())) {
+      clear(body).appendChild(spinner());
+    }
     try {
       if (tab === 'products') await drawProducts();
       else if (tab === 'lowstock') await drawLowStock();
@@ -459,11 +467,9 @@ async function renderCustomers(mount, params, ctx) {
   const stats = el('div', { class: 'grid grid--stats mb-3' });
 
   async function draw() {
-    clear(body).appendChild(spinner());
-    try {
-      const data = await api.request('customers_list', {
-        search: search.value.trim(), dues_only: duesOnly.checked, limit: 400
-      });
+    const query = { search: search.value.trim(), dues_only: duesOnly.checked, limit: 400 };
+    if (!api.cache.peek('customers_list', query)) clear(body).appendChild(spinner());
+    const paint = (data) => {
       const rows = list(data, 'customers');
       const totalDue = rows.reduce((sum, c) => sum + (Number(c.balance_due) || 0), 0);
 
@@ -497,6 +503,10 @@ async function renderCustomers(mount, params, ctx) {
         empty: tr('No customers found.'),
         rowClick: (c) => customerSheet(c, draw)
       }));
+    };
+
+    try {
+      await api.swr('customers_list', query, paint);
     } catch (err) {
       clear(body).appendChild(emptyState(tr('Could not load.'), err.message));
     }
