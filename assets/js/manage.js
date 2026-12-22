@@ -363,9 +363,8 @@ async function renderSettings(mount, params, ctx) {
       await api.request('settings_update', { settings: payload });
       for (const k in pending) delete pending[k];
       toastOk(tr('Settings saved.'));
-      await load();
+      await load({ force: true });
       drawSaveBar();
-      draw();
       applyLocalPrefs();
     } catch (err) {
       toastErr(err.message);
@@ -395,12 +394,25 @@ async function renderSettings(mount, params, ctx) {
     ]);
   }
 
-  async function load() {
-    const data = await api.request('settings_get', {});
+  function take(data) {
     settings = (data && data.settings) || {};
     schema = (data && data.schema) || [];
     setSettings(settings);
-    return data;
+  }
+
+  /**
+   * Paint from the last copy straight away, then quietly replace it with a
+   * fresh one. Switching language re-renders this screen, and waiting on a
+   * round trip to redraw a list of section names the browser already has is
+   * two seconds of blank for no reason.
+   */
+  async function load({ force = false } = {}) {
+    let first = true;
+    await api.swr('settings_get', {}, (data) => {
+      take(data);
+      if (first) { first = false; drawList(); draw(); }
+      else { drawList(); if (!Object.keys(pending).length) draw(); }
+    }, { force, ttl: 60 * 1000 });
   }
 
   async function draw() {
@@ -627,8 +639,6 @@ async function renderSettings(mount, params, ctx) {
   clear(paneBox).appendChild(spinner());
   await load();
   applyLocalPrefs();
-  drawList();
-  await draw();
 }
 
 /**
