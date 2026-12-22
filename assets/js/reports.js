@@ -350,7 +350,7 @@ async function renderReports(mount, params, ctx) {
           const col = (data.columns || []).find((c) => c.key === k);
           return el('div', { class: 'stat' }, [
             el('p', { class: 'stat__label',
-                      text: tr((col && col.label) || humanKey(k)) }),
+                      text: tr(TOTAL_LABELS[k] || (col && col.label) || humanKey(k)) }),
             el('p', { class: 'stat__value', style: 'font-size:1.25rem',
                       text: fmtCell(totals[k], col ? col.type : guessType(k)) })
           ]);
@@ -478,6 +478,26 @@ async function renderReports(mount, params, ctx) {
       }
       return nodes;
     }
+
+    /* Totals that no column carries a label for. Without these the tile
+       would read "Cogs", which is neither English nor translatable. */
+    const TOTAL_LABELS = {
+      sales: 'Sales', cogs: 'Cost of goods sold', gross_profit: 'Gross profit',
+      expenses: 'Expenses', net_profit: 'Net profit', tax_collected: 'Tax collected',
+      margin_pct: 'Margin %', balance_due: 'Outstanding', credit_limit: 'Limit',
+      at_cost: 'Value at cost', at_retail: 'Value at retail',
+      potential_profit: 'Potential profit', void_value: 'Value voided',
+      discount_value: 'Discount given', discounted: 'Discounted bills',
+      voids: 'Voids', closing: 'Closing cash', cash_in: 'Cash in',
+      cash_out: 'Cash out', revenue: 'Revenue', tickets: 'Tickets',
+      free: 'Free exits', overstay: 'Overstays', lost: 'Lost tickets',
+      kots: 'KOTs', guests: 'Guests', cancelled: 'Cancelled', visits: 'Visits',
+      entries: 'Entries', items: 'Lines', bills: 'Bills', net: 'Net',
+      gross: 'Gross', taxable: 'Taxable', tax: 'Tax', discount: 'Discount',
+      qty: 'Qty', stock: 'Stock', value: 'Purchase value', profit: 'Profit',
+      cost: 'Cost', average: 'Avg bill', cash: 'Cash', upi: 'UPI',
+      card: 'Card', credit: 'Credit'
+    };
 
     function humanKey(k) {
       return k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());

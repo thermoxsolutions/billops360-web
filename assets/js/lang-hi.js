@@ -971,6 +971,18 @@ export const HI = {
   'Validity (days)': 'वैधता (दिन)',
   'Variance reason': 'अंतर का कारण',
   'Weekly pass': 'साप्ताहिक पास',
+  'Cost of goods sold': 'बेचे गए माल की लागत',
+  'Gross profit': 'सकल लाभ',
+  'Expenses': 'खर्च',
+  'Net profit': 'शुद्ध लाभ',
+  'Tax collected': 'वसूला गया कर',
+  'Value voided': 'रद्द की गई राशि',
+  'Discounted bills': 'छूट वाले बिल',
+  'Closing cash': 'अंतिम नकद',
+  'Overstays': 'अधिक समय',
+  'Lost tickets': 'गुम टिकट',
+  'Rows': 'पंक्तियाँ',
+  'UPI': 'UPI',
 };
 
 export default HI;
