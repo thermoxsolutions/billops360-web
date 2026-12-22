@@ -77,6 +77,7 @@ function setupMasterPlatform() {
     var repo = Repo_Master();
     repo.ensureAllTabs();
     seedPlans_(repo);
+  seedModules_(repo);
 
     if (!prop_('TENANT_SEQ')) setProp_('TENANT_SEQ', '10000');
     if (!prop_('REPORT_FEED_KEY')) setProp_('REPORT_FEED_KEY', randomToken_().substring(0, 40));
@@ -737,6 +738,19 @@ function api_signupStart_(payload, ctx) {
   }
 
   var cred = makeCredential_(password);
+  /* Whatever modules the customer picked are the ones enabled for the trial.
+     If they picked none, fall back to the business type so older clients
+     and a simpler signup both keep working. */
+  var chosenModules = [];
+  var picked = payload.modules || [];
+  for (var mi = 0; mi < picked.length; mi++) {
+    var key = str_(picked[mi]);
+    if (key && chosenModules.indexOf(key) === -1) chosenModules.push(key);
+  }
+  if (chosenModules.length) {
+    quoteModules_(chosenModules, payload.billing_cycle);   /* an unknown key is caught right here */
+  }
+
   var pending = {
     business_name: str_(payload.business_name),
     business_type: businessType,
@@ -751,7 +765,10 @@ function api_signupStart_(payload, ctx) {
     city: str_(payload.city),
     pincode: str_(payload.pincode),
     terms_accepted_at: nowIso_(ctx.now),
-    signup_source: 'SELF_SIGNUP'
+    signup_source: 'SELF_SIGNUP',
+    modules: chosenModules,
+    billing_cycle: str_(payload.billing_cycle).toLowerCase() === 'yearly'
+      ? 'yearly' : 'monthly'
   };
 
   var issued = issueOtp_({
@@ -1153,7 +1170,9 @@ function provisionTenant_(data) {
 
   /* ---- 2. tenant record ------------------------------------------------ */
   var stateCode = pad_(str_(data.state_code) || '02', 2);
-  var modules = defaultModulesFor_(data.business_type);
+  var modules = (data.modules && data.modules.length)
+    ? modulesMapFrom_(data.modules)
+    : defaultModulesFor_(data.business_type);
   var ownerId = newId_('USR', 6);
 
   var tenant = {
@@ -2669,4 +2688,446 @@ function dailyMaintenance() {
   });
   console.log(JSON.stringify(summary, null, 2));
   return summary;
+}
+
+/* =========================================================================
+ *  MODULE CATALOGUE, PRICING AND ADD-ONS
+ *  -----------------------------------------------------------------------
+ *  A business pays for what it actually uses. At signup it picks the modules
+ *  it needs; later it can buy more as add-ons without starting over.
+ *
+ *  Prices live in the Module_Catalog sheet and the discount rules live in a
+ *  PRICING_RULES script property, so the Super Admin can change both from
+ *  the console without anyone touching code.
+ * ========================================================================= */
+
+/** Default catalogue. Seeded once; after that the sheet is the truth. */
+function seedModules_(repo) {
+  var defaults = [
+    { module_key: 'retail', module_name: 'Retail billing',
+      tagline: 'Counter billing, barcode, stock, khata and GST invoices',
+      price_monthly: 299, price_yearly: 2990, is_addon: false,
+      features: ['Barcode POS', 'Stock and low-stock alerts', 'Customer khata',
+                 'GST invoices and HSN summary', 'Purchase and suppliers'] },
+
+    { module_key: 'dining', module_name: 'Restaurant dine-in',
+      tagline: 'Table map, KOT, kitchen display and split billing',
+      price_monthly: 399, price_yearly: 3990, is_addon: false,
+      features: ['Table and section map', 'KOT with station routing',
+                 'Kitchen display (KDS)', 'Split by item or equally',
+                 'Service charge and waiter summary'] },
+
+    { module_key: 'order_taking', module_name: 'Order taking (takeaway & delivery)',
+      tagline: 'Counter and parcel orders without table management',
+      price_monthly: 199, price_yearly: 1990, is_addon: false,
+      requires: [],
+      features: ['Takeaway and parcel orders', 'Packaging charge',
+                 'Customer mobile capture', 'WhatsApp bill link'] },
+
+    { module_key: 'parking', module_name: 'Smart parking',
+      tagline: 'Entry, slot map, slab fare, monthly passes and handover',
+      price_monthly: 349, price_yearly: 3490, is_addon: false,
+      features: ['Vehicle entry and exit', 'Slot map and allocation',
+                 'Slab fare with daily cap and grace', 'Monthly and weekly passes',
+                 'Operator handover report'] },
+
+    { module_key: 'whatsapp_api', module_name: 'WhatsApp automation',
+      tagline: 'Bills and reminders sent automatically, not by hand',
+      price_monthly: 199, price_yearly: 1990, is_addon: true,
+      features: ['WhatsApp Cloud API sending', 'Automatic bill receipts',
+                 'Payment reminders', 'Daily owner summary'] },
+
+    { module_key: 'claude_reports', module_name: 'AI business reports',
+      tagline: 'Ask questions about your own numbers in plain language',
+      price_monthly: 149, price_yearly: 1490, is_addon: true,
+      features: ['Ask AI Analyst', 'Anonymised report pack',
+                 'CFO-style monthly brief'] }
+  ];
+
+  for (var i = 0; i < defaults.length; i++) {
+    var m = defaults[i];
+    if (repo.exists(MT.MODULES, 'module_key', m.module_key)) continue;
+    repo.append(MT.MODULES, {
+      module_key: m.module_key, module_name: m.module_name, tagline: m.tagline,
+      price_monthly: m.price_monthly, price_yearly: m.price_yearly,
+      is_addon: !!m.is_addon, requires_json: jsonString_(m.requires || []),
+      features_json: jsonString_(m.features || []),
+      sort_order: i + 1, is_active: true, updated_at: nowIso_()
+    });
+  }
+  return defaults.length;
+}
+
+/** Discount and tax rules. Script property wins; warna APP defaults. */
+function pricingRules_() {
+  var raw = prop_('PRICING_RULES');
+  var parsed = raw ? jsonParse_(raw, null) : null;
+  if (!parsed) return APP.PRICING_DEFAULTS;
+  return {
+    currency: str_(parsed.currency) || APP.PRICING_DEFAULTS.currency,
+    gst_pct: parsed.gst_pct === undefined
+      ? APP.PRICING_DEFAULTS.gst_pct : num_(parsed.gst_pct),
+    yearly_months_charged: num_(parsed.yearly_months_charged)
+      || APP.PRICING_DEFAULTS.yearly_months_charged,
+    bundle_discounts: (parsed.bundle_discounts && parsed.bundle_discounts.length)
+      ? parsed.bundle_discounts : APP.PRICING_DEFAULTS.bundle_discounts
+  };
+}
+
+function moduleCatalog_(includeInactive) {
+  var rows = Repo_Master().readAll(MT.MODULES);
+  var out = [];
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    if (!includeInactive && !bool_(r.is_active)) continue;
+    out.push({
+      module_key: str_(r.module_key),
+      module_name: str_(r.module_name),
+      tagline: str_(r.tagline),
+      price_monthly: num_(r.price_monthly),
+      price_yearly: num_(r.price_yearly),
+      is_addon: bool_(r.is_addon),
+      requires: jsonParse_(r.requires_json, []) || [],
+      features: jsonParse_(r.features_json, []) || [],
+      sort_order: num_(r.sort_order),
+      is_active: bool_(r.is_active)
+    });
+  }
+  out.sort(function (a, b) { return a.sort_order - b.sort_order; });
+  return out;
+}
+
+/**
+ * Chuni hui modules ka quote.
+ *
+ * Hisaab seedha hai aur poora dikhta hai: har module ki line, bundle
+ * discount, GST, aur total. Koi chhupi hui cheez nahi.
+ */
+function quoteModules_(moduleKeys, billingCycle) {
+  var rules = pricingRules_();
+  var yearly = str_(billingCycle).toLowerCase() === 'yearly';
+  var catalog = moduleCatalog_(false);
+  var byKey = {};
+  for (var i = 0; i < catalog.length; i++) byKey[catalog[i].module_key] = catalog[i];
+
+  var keys = [];
+  for (var k = 0; k < (moduleKeys || []).length; k++) {
+    var key = str_(moduleKeys[k]);
+    if (!key || keys.indexOf(key) > -1) continue;
+    if (!byKey[key]) {
+      throw appError_(CODE.VALIDATION_ERROR, 'Unknown module: ' + key);
+    }
+    keys.push(key);
+  }
+  if (!keys.length) {
+    throw appError_(CODE.VALIDATION_ERROR, 'Choose at least one module.');
+  }
+
+  /* Jo module kisi dusre par nirbhar hai, uske bina aage nahi badh sakte. */
+  for (var r = 0; r < keys.length; r++) {
+    var needs = byKey[keys[r]].requires || [];
+    for (var n = 0; n < needs.length; n++) {
+      if (keys.indexOf(str_(needs[n])) === -1) {
+        throw appError_(CODE.VALIDATION_ERROR,
+          byKey[keys[r]].module_name + ' also needs ' +
+          (byKey[needs[n]] ? byKey[needs[n]].module_name : needs[n]) + '.');
+      }
+    }
+  }
+
+  var lines = [];
+  var subtotal = 0;
+  for (var j = 0; j < keys.length; j++) {
+    var m = byKey[keys[j]];
+    var price = yearly ? m.price_yearly : m.price_monthly;
+    subtotal = round2_(subtotal + price);
+    lines.push({
+      module_key: m.module_key, module_name: m.module_name,
+      tagline: m.tagline, is_addon: m.is_addon,
+      price: price, price_display: formatInr_(price)
+    });
+  }
+
+  /* Bundle discount: jitne zyada module, utni zyada chhoot. */
+  var discountPct = 0;
+  var tiers = rules.bundle_discounts || [];
+  for (var d = 0; d < tiers.length; d++) {
+    if (keys.length >= num_(tiers[d].min_modules) && num_(tiers[d].pct) > discountPct) {
+      discountPct = num_(tiers[d].pct);
+    }
+  }
+  var discountAmount = round2_(subtotal * discountPct / 100);
+  var afterDiscount = round2_(subtotal - discountAmount);
+  var taxAmount = round2_(afterDiscount * num_(rules.gst_pct) / 100);
+  var total = round2_(afterDiscount + taxAmount);
+
+  var days = yearly ? 365 : 30;
+
+  return {
+    modules: keys,
+    billing_cycle: yearly ? 'yearly' : 'monthly',
+    duration_days: days,
+    lines: lines,
+    subtotal: subtotal,
+    discount_pct: discountPct,
+    discount_amount: discountAmount,
+    taxable: afterDiscount,
+    gst_pct: num_(rules.gst_pct),
+    tax_amount: taxAmount,
+    total: total,
+    currency: rules.currency,
+    display: {
+      subtotal: formatInr_(subtotal),
+      discount: formatInr_(discountAmount),
+      taxable: formatInr_(afterDiscount),
+      tax: formatInr_(taxAmount),
+      total: formatInr_(total),
+      per_month: formatInr_(yearly ? round2_(total / 12) : total)
+    },
+    note: yearly
+      ? 'Yearly billing charges ' + num_(rules.yearly_months_charged) + ' months.'
+      : ''
+  };
+}
+
+/** modules array -> wahi shape jo tenant.modules_json rakhta hai */
+function modulesMapFrom_(keys) {
+  var map = {};
+  var catalog = moduleCatalog_(true);
+  for (var i = 0; i < catalog.length; i++) map[catalog[i].module_key] = false;
+  for (var j = 0; j < (keys || []).length; j++) map[str_(keys[j])] = true;
+  return map;
+}
+
+/* ---------- public actions ------------------------------------------- */
+
+function api_publicModules_(payload, ctx) {
+  return ok_({
+    modules: moduleCatalog_(false),
+    rules: pricingRules_(),
+    trial_days: APP.TRIAL_DAYS
+  });
+}
+
+function api_modulesQuote_(payload, ctx) {
+  return ok_(quoteModules_(payload.modules || [], payload.billing_cycle));
+}
+
+/* ---------- tenant actions ------------------------------------------- */
+
+/** Tenant ke paas abhi kya hai, aur kya kharida ja sakta hai. */
+function api_addonCatalog_(payload, ctx) {
+  var owned = jsonParse_(ctx.tenant.modules_json, {}) || {};
+  var catalog = moduleCatalog_(false);
+  var available = [];
+  for (var i = 0; i < catalog.length; i++) {
+    if (owned[catalog[i].module_key] === true) continue;
+    available.push(catalog[i]);
+  }
+  var pending = Repo_Master().query(MT.ORDERS, function (o) {
+    return str_(o.tenant_id) === str_(ctx.tenant_id) && str_(o.status) === 'PENDING';
+  });
+  return ok_({
+    owned: owned, available: available, rules: pricingRules_(),
+    pending_orders: pending.map(publicOrder_)
+  });
+}
+
+function api_addonQuote_(payload, ctx) {
+  var owned = jsonParse_(ctx.tenant.modules_json, {}) || {};
+  var wanted = [];
+  for (var i = 0; i < (payload.modules || []).length; i++) {
+    var key = str_(payload.modules[i]);
+    if (owned[key] === true) {
+      throw appError_(CODE.VALIDATION_ERROR, 'That module is already active.');
+    }
+    wanted.push(key);
+  }
+  return ok_(quoteModules_(wanted, payload.billing_cycle));
+}
+
+/**
+ * Add-on order banata hai.
+ *
+ * Yahan paisa nahi liya jaata. Order PENDING rehta hai jab tak Super Admin
+ * use approve na kare ya owner token redeem na kare - yaani hum kabhi ye
+ * dikhawa nahi karte ki payment ho gaya jab wo hua hi nahi.
+ */
+function api_addonPurchase_(payload, ctx) {
+  var quote = quoteModules_(payload.modules || [], payload.billing_cycle);
+  var repo = Repo_Master();
+  var orderId = 'ORD-' + Utilities.getUuid().replace(/-/g, '').substring(0, 12).toUpperCase();
+
+  repo.append(MT.ORDERS, {
+    order_id: orderId,
+    tenant_id: str_(ctx.tenant_id),
+    order_type: 'ADDON',
+    modules_json: jsonString_(quote.modules),
+    billing_cycle: quote.billing_cycle,
+    subtotal: quote.subtotal,
+    discount_pct: quote.discount_pct,
+    discount_amount: quote.discount_amount,
+    tax_amount: quote.tax_amount,
+    total: quote.total,
+    status: 'PENDING',
+    created_at: nowIso_(ctx.now),
+    created_by: str_(ctx.user_id),
+    approved_at: '', approved_by: '',
+    notes: str_(payload.notes)
+  });
+
+  masterAudit_(ctx, { action: 'ADDON_ORDER', entity: 'ORDER', entity_id: orderId,
+                      tenant_id: str_(ctx.tenant_id),
+                      new_value: quote.modules.join(',') + ' ' + formatInr_(quote.total) });
+
+  return ok_({
+    order_id: orderId, quote: quote, status: 'PENDING',
+    next_step: 'Your order is recorded. Pay by the agreed method and it will be ' +
+               'activated, or redeem a token if you already have one.'
+  }, {}, 'Add-on order ' + orderId + ' created.');
+}
+
+function publicOrder_(o) {
+  return {
+    order_id: str_(o.order_id), tenant_id: str_(o.tenant_id),
+    order_type: str_(o.order_type),
+    modules: jsonParse_(o.modules_json, []) || [],
+    billing_cycle: str_(o.billing_cycle),
+    subtotal: num_(o.subtotal), discount_amount: num_(o.discount_amount),
+    tax_amount: num_(o.tax_amount), total: num_(o.total),
+    total_display: formatInr_(o.total),
+    status: str_(o.status), created_at: str_(o.created_at),
+    approved_at: str_(o.approved_at), notes: str_(o.notes)
+  };
+}
+
+/* ---------- Super Admin ---------------------------------------------- */
+
+function api_adminModulesList_(payload, ctx) {
+  return ok_({ modules: moduleCatalog_(true), rules: pricingRules_() });
+}
+
+function api_adminModuleSave_(payload, ctx) {
+  var key = str_(payload.module_key);
+  if (!key) throw appError_(CODE.VALIDATION_ERROR, 'module_key is required.');
+
+  var repo = Repo_Master();
+  var row = repo.findOne(MT.MODULES, 'module_key', key);
+  var patch = {
+    module_key: key,
+    module_name: str_(payload.module_name) || (row ? str_(row.module_name) : key),
+    tagline: payload.tagline === undefined ? (row ? str_(row.tagline) : '') : str_(payload.tagline),
+    price_monthly: num_(payload.price_monthly),
+    price_yearly: num_(payload.price_yearly),
+    is_addon: bool_(payload.is_addon),
+    requires_json: jsonString_(payload.requires || (row ? jsonParse_(row.requires_json, []) : [])),
+    features_json: jsonString_(payload.features || (row ? jsonParse_(row.features_json, []) : [])),
+    sort_order: num_(payload.sort_order) || (row ? num_(row.sort_order) : 99),
+    is_active: payload.is_active === undefined ? true : bool_(payload.is_active),
+    updated_at: nowIso_(ctx.now)
+  };
+
+  if (row) repo.updateRow(MT.MODULES, row._row, patch);
+  else repo.append(MT.MODULES, patch);
+
+  masterAudit_(ctx, { action: row ? 'MODULE_UPDATE' : 'MODULE_CREATE', entity: 'MODULE',
+                      entity_id: key, reason: str_(payload.reason),
+                      new_value: formatInr_(patch.price_monthly) + ' / month' });
+
+  return ok_({ module_key: key }, {}, 'Module saved.');
+}
+
+function api_adminPricingSave_(payload, ctx) {
+  var rules = {
+    currency: str_(payload.currency) || 'INR',
+    gst_pct: num_(payload.gst_pct),
+    yearly_months_charged: num_(payload.yearly_months_charged) || 10,
+    bundle_discounts: []
+  };
+  var tiers = payload.bundle_discounts || [];
+  for (var i = 0; i < tiers.length; i++) {
+    var min = num_(tiers[i].min_modules);
+    var pct = num_(tiers[i].pct);
+    if (min < 1 || pct < 0 || pct > 90) {
+      throw appError_(CODE.VALIDATION_ERROR,
+        'A discount tier needs at least 1 module and a percentage between 0 and 90.');
+    }
+    rules.bundle_discounts.push({ min_modules: min, pct: pct });
+  }
+  setProp_('PRICING_RULES', jsonString_(rules));
+  masterAudit_(ctx, { action: 'PRICING_UPDATE', entity: 'PRICING', entity_id: 'rules',
+                      reason: str_(payload.reason), new_value: jsonString_(rules) });
+  return ok_({ rules: rules }, {}, 'Pricing rules saved.');
+}
+
+function api_adminOrdersList_(payload, ctx) {
+  var status = str_(payload.status).toUpperCase();
+  var rows = Repo_Master().readAll(MT.ORDERS);
+  var out = [];
+  for (var i = rows.length - 1; i >= 0; i--) {
+    if (status && str_(rows[i].status) !== status) continue;
+    out.push(publicOrder_(rows[i]));
+    if (out.length >= 200) break;
+  }
+  return ok_({ orders: out, count: out.length });
+}
+
+/** Order approve: modules chalu, validity badhti hai, order CLOSED. */
+function api_adminOrderApprove_(payload, ctx) {
+  var orderId = str_(payload.order_id);
+  var repo = Repo_Master();
+  var order = repo.findOne(MT.ORDERS, 'order_id', orderId);
+  if (!order) throw appError_(CODE.VALIDATION_ERROR, 'Order not found.');
+  if (str_(order.status) !== 'PENDING') {
+    throw appError_(CODE.CONFLICT, 'That order is already ' + str_(order.status) + '.');
+  }
+
+  var tenant = loadTenant_(str_(order.tenant_id));
+  if (!tenant) throw appError_(CODE.VALIDATION_ERROR, 'Business not found.');
+
+  var owned = jsonParse_(tenant.modules_json, {}) || {};
+  var adding = jsonParse_(order.modules_json, []) || [];
+  for (var i = 0; i < adding.length; i++) owned[str_(adding[i])] = true;
+
+  var days = str_(order.billing_cycle) === 'yearly' ? 365 : 30;
+  var applied = applyEntitlement_(tenant, { days: days, modules: owned });
+
+  /* applyEntitlement_ only builds the patch; writing it is the caller's job. */
+  var tenantRow = repo.findOne(MT.TENANTS, 'tenant_id', str_(order.tenant_id));
+  if (!tenantRow) throw appError_(CODE.VALIDATION_ERROR, 'Business not found.');
+  repo.updateRow(MT.TENANTS, tenantRow._row, applied.patch);
+
+  repo.updateRow(MT.ORDERS, order._row, {
+    status: 'APPROVED', approved_at: nowIso_(ctx.now),
+    approved_by: str_(ctx.user_id)
+  });
+
+  masterAudit_(ctx, { action: 'ADDON_APPROVE', entity: 'ORDER', entity_id: orderId,
+                      tenant_id: str_(order.tenant_id),
+                      reason: str_(payload.reason),
+                      new_value: adding.join(',') + ' +' + days + 'd' });
+
+  invalidateTenantCache_(str_(order.tenant_id));
+  return ok_({ order_id: orderId, modules: owned, days_added: days }, {},
+             'Add-on activated.');
+}
+
+function api_adminOrderReject_(payload, ctx) {
+  var orderId = str_(payload.order_id);
+  var repo = Repo_Master();
+  var order = repo.findOne(MT.ORDERS, 'order_id', orderId);
+  if (!order) throw appError_(CODE.VALIDATION_ERROR, 'Order not found.');
+  if (str_(order.status) !== 'PENDING') {
+    throw appError_(CODE.CONFLICT, 'That order is already ' + str_(order.status) + '.');
+  }
+  if (str_(payload.reason).length < 3) {
+    throw appError_(CODE.VALIDATION_ERROR, 'A reason is required to reject an order.');
+  }
+  repo.updateRow(MT.ORDERS, order._row, {
+    status: 'REJECTED', approved_at: nowIso_(ctx.now),
+    approved_by: str_(ctx.user_id), notes: str_(payload.reason)
+  });
+  masterAudit_(ctx, { action: 'ADDON_REJECT', entity: 'ORDER', entity_id: orderId,
+                      tenant_id: str_(order.tenant_id), reason: str_(payload.reason) });
+  return ok_({ order_id: orderId }, {}, 'Order rejected.');
 }

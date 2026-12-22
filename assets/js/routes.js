@@ -16,7 +16,16 @@ export const ROUTES = {
   "health": {
     "auth": "none"
   },
+  "batch": {
+    "auth": "none"
+  },
   "public_plans": {
+    "auth": "none"
+  },
+  "public_modules": {
+    "auth": "none"
+  },
+  "modules_quote": {
     "auth": "none"
   },
   "signup_start": {
@@ -69,6 +78,24 @@ export const ROUTES = {
     ]
   },
   "token_redeem": {
+    "auth": "session",
+    "roles": [
+      "OWNER"
+    ]
+  },
+  "addon_catalog": {
+    "auth": "session",
+    "roles": [
+      "OWNER"
+    ]
+  },
+  "addon_quote": {
+    "auth": "session",
+    "roles": [
+      "OWNER"
+    ]
+  },
+  "addon_purchase": {
     "auth": "session",
     "roles": [
       "OWNER"
@@ -841,6 +868,24 @@ export const ROUTES = {
     "auth": "super"
   },
   "admin_plans_list": {
+    "auth": "super"
+  },
+  "admin_modules_list": {
+    "auth": "super"
+  },
+  "admin_module_save": {
+    "auth": "super"
+  },
+  "admin_pricing_save": {
+    "auth": "super"
+  },
+  "admin_orders_list": {
+    "auth": "super"
+  },
+  "admin_order_approve": {
+    "auth": "super"
+  },
+  "admin_order_reject": {
     "auth": "super"
   },
   "admin_plan_save": {

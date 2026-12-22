@@ -10,9 +10,10 @@ import { t as tr } from './i18n.js';
 import { setSession, clearSession } from './store.js';
 import { CONFIG } from './config.js';
 import {
-  el, clear, input, select, field, toastOk, normalizeMobile, modal, sleep
+  el, clear, input, select, field, toastOk, normalizeMobile, modal, sleep, spinner
 } from './core.js';
 import { STATE_OPTIONS, BUSINESS_TYPE_OPTIONS } from './consts.js';
+import { modulePicker, loadCatalog } from './modules.js';
 
 let onSignedIn = () => {};
 
@@ -28,8 +29,8 @@ function logoMark() {
   return el('div', { class: 'nav__logo', text: 'B3' });
 }
 
-function authShell(title, sub, bodyNode, footNode) {
-  const card = el('div', { class: 'auth__card' }, [
+function authShell(title, sub, bodyNode, footNode, wide) {
+  const card = el('div', { class: `auth__card${wide ? ' auth__card--wide' : ''}` }, [
     el('div', { class: 'auth__brand' }, [
       logoMark(),
       el('div', {}, [
@@ -116,7 +117,7 @@ export function renderLogin(mount) {
     el('button', { class: 'auth__link', type: 'button', text: tr('Forgot password?'),
                    onClick: () => renderForgot(mount) }),
     el('button', { class: 'auth__link', type: 'button', text: tr('New business? Sign up'),
-                   onClick: () => renderSignup(mount) })
+                   onClick: () => renderSignupModules(mount) })
   ]);
 
   clear(mount).appendChild(
@@ -129,7 +130,59 @@ export function renderLogin(mount) {
  * Signup - step 1: business details
  * ==================================================================== */
 
-export function renderSignup(mount) {
+/* ======================================================================
+ * Signup step 1 - what do you actually need?
+ * ====================================================================== */
+
+export async function renderSignupModules(mount, preset = []) {
+  const box = el('div', { class: 'stack' }, [spinner(tr('Loading plans...'))]);
+  const error = el('div', { class: 'banner banner--err', style: 'display:none' });
+  const next = el('button', {
+    class: 'btn btn--primary btn--lg btn--block', type: 'button',
+    text: tr('Continue'), disabled: true
+  });
+
+  const foot = el('div', { class: 'auth__foot' }, [
+    el('span', { text: tr('30-day free trial, no card needed.') }),
+    el('button', { class: 'auth__link', type: 'button', text: tr('Already have an account? Sign in'),
+                   onClick: () => renderLogin(mount) })
+  ]);
+
+  clear(mount).appendChild(
+    authShell(tr('What do you need?'),
+              tr('Pick only what you use. You can add the rest later without starting over.'),
+              el('div', {}, [error, box, next]), foot, true));
+
+  let catalog = [];
+  try {
+    catalog = await loadCatalog();
+  } catch (err) {
+    showError(error, errText(err));
+    clear(box);
+    return;
+  }
+
+  let picker = null;
+  let quote = null;
+  picker = modulePicker({
+    catalog, selected: preset,
+    onQuote: (q) => {
+      quote = q;
+      next.disabled = !q;
+      next.textContent = q
+        ? tr('Continue \u00B7 {amount}', { amount: q.display.total })
+        : tr('Continue');
+    }
+  });
+  clear(box).appendChild(picker.node);
+
+  next.addEventListener('click', () => {
+    if (!quote) return;
+    renderSignup(mount, { modules: picker.selection, cycle: picker.cycle, quote });
+  });
+}
+
+export function renderSignup(mount, plan = null) {
   const businessName = input({ placeholder: tr('Sharma General Store'), required: true });
   const businessType = select(BUSINESS_TYPE_OPTIONS, { value: 'RETAIL' });
   const ownerName = input({ placeholder: tr('Your full name'), required: true });
@@ -160,8 +213,17 @@ export function renderSignup(mount) {
     error,
     el('div', { class: 'steps' }, [
       el('span', { class: 'step-dot is-on' }),
+      el('span', { class: 'step-dot is-on' }),
       el('span', { class: 'step-dot' })
     ]),
+    plan && plan.quote ? el('div', { class: 'banner banner--ok' }, [
+      el('span', { class: 'banner__text',
+                   text: tr('{modules} \u00B7 {amount} after the free trial',
+                            { modules: plan.quote.lines.map((l) => l.module_name).join(', '),
+                              amount: plan.quote.display.total }) }),
+      el('button', { class: 'btn btn--sm', type: 'button', text: tr('Change'),
+                     onClick: () => renderSignupModules(mount, plan.modules) })
+    ]) : null,
     field(tr('Business name'), businessName),
     field('Business type', businessType),
     el('div', { class: 'field-row' }, [
@@ -213,7 +275,9 @@ export function renderSignup(mount) {
         pincode: pincode.value.trim(),
         address: address.value.trim(),
         gstin: gstin.value.trim().toUpperCase(),
-        terms_accepted: true
+        terms_accepted: true,
+        modules: plan ? plan.modules : [],
+        billing_cycle: plan ? plan.cycle : 'monthly'
       }, { allowQueue: false, retries: 1 });
 
       renderOtpStep(mount, data, email.value.trim().toLowerCase());
@@ -321,7 +385,7 @@ function renderOtpStep(mount, startData, emailUsed) {
   const foot = el('div', { class: 'auth__foot' }, [
     resend,
     el('button', { class: 'auth__link', type: 'button', text: tr('Change email?'),
-                   onClick: () => renderSignup(mount) })
+                   onClick: () => renderSignup(mount, null) })
   ]);
 
   clear(mount).appendChild(
@@ -487,4 +551,5 @@ export async function logout({ silent = false } = {}) {
   if (!silent) toastOk(tr('Signed out.'));
 }
 
-export default { renderLogin, renderSignup, renderForgot, logout, initAuth, forceChangePassword };
+export default { renderLogin, renderSignup, renderSignupModules, renderForgot, logout,
+                 initAuth, forceChangePassword };

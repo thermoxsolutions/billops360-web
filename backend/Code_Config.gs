@@ -52,6 +52,19 @@ var APP = {
 
   LOCK_WAIT_MS: 25000,
   MAX_BATCH_CALLS: 12,
+
+  /* Module pricing ke default niyam. Super Admin inhe console se badal
+     sakta hai; tab ye PRICING_RULES script property mein chale jaate hain. */
+  PRICING_DEFAULTS: {
+    currency: 'INR',
+    gst_pct: 18,
+    yearly_months_charged: 10,
+    bundle_discounts: [
+      { min_modules: 2, pct: 10 },
+      { min_modules: 3, pct: 15 },
+      { min_modules: 4, pct: 20 }
+    ]
+  },
   RATE_LIMIT_WINDOW_SEC: 60,
   RATE_LIMIT_MAX_CALLS: 120,
 
@@ -145,7 +158,9 @@ var MT = {
   TOKEN_LEDGER: 'Token_Ledger',
   PLANS: 'Plan_Config',
   AUDIT: 'Master_Audit_Logs',
-  TICKETS: 'Support_Tickets'
+  TICKETS: 'Support_Tickets',
+  MODULES: 'Module_Catalog',
+  ORDERS: 'Module_Orders'
 };
 
 var TT = {
@@ -204,6 +219,15 @@ MASTER_SCHEMA[MT.TOKEN_LEDGER] = [
 MASTER_SCHEMA[MT.PLANS] = [
   'plan_code', 'plan_name', 'price_inr', 'duration_days', 'bill_credits',
   'wa_credits', 'modules_json', 'features_json', 'is_active', 'sort_order', 'updated_at'
+];
+MASTER_SCHEMA[MT.MODULES] = [
+  'module_key', 'module_name', 'tagline', 'price_monthly', 'price_yearly',
+  'is_addon', 'requires_json', 'features_json', 'sort_order', 'is_active', 'updated_at'
+];
+MASTER_SCHEMA[MT.ORDERS] = [
+  'order_id', 'tenant_id', 'order_type', 'modules_json', 'billing_cycle',
+  'subtotal', 'discount_pct', 'discount_amount', 'tax_amount', 'total',
+  'status', 'created_at', 'created_by', 'approved_at', 'approved_by', 'notes'
 ];
 MASTER_SCHEMA[MT.AUDIT] = [
   'log_id', 'at', 'actor_user_id', 'actor_email', 'actor_role', 'tenant_id',
@@ -1593,6 +1617,8 @@ function ROUTES_() {
     'health':                 { auth: 'none', fn: api_health_ },
     'batch':                  { auth: 'none', fn: api_batch_ },
     'public_plans':           { auth: 'none', fn: api_publicPlans_ },
+    'public_modules':         { auth: 'none', fn: api_publicModules_ },
+    'modules_quote':          { auth: 'none', fn: api_modulesQuote_ },
     'signup_start':           { auth: 'none', fn: api_signupStart_ },
     'signup_resend_otp':      { auth: 'none', fn: api_signupResendOtp_ },
     'signup_verify_otp':      { auth: 'none', fn: api_signupVerifyOtp_ },
@@ -1611,6 +1637,9 @@ function ROUTES_() {
     'checkout_start':         { auth: 'session', roles: OWNER_ONLY, fn: api_checkoutStart_ },
     'checkout_confirm':       { auth: 'session', roles: OWNER_ONLY, fn: api_checkoutConfirm_ },
     'token_redeem':           { auth: 'session', roles: OWNER_ONLY, fn: api_tokenRedeem_ },
+    'addon_catalog':          { auth: 'session', roles: OWNER_ONLY, fn: api_addonCatalog_ },
+    'addon_quote':            { auth: 'session', roles: OWNER_ONLY, fn: api_addonQuote_ },
+    'addon_purchase':         { auth: 'session', roles: OWNER_ONLY, fn: api_addonPurchase_ },
     'ticket_create':          { auth: 'session', fn: api_ticketCreate_ },
     'ticket_list':            { auth: 'session', fn: api_ticketList_ },
 
@@ -1721,6 +1750,12 @@ function ROUTES_() {
     'admin_token_revoke':     { auth: 'super', fn: api_adminTokenRevoke_ },
     'admin_ledger_list':      { auth: 'super', fn: api_adminLedgerList_ },
     'admin_plans_list':       { auth: 'super', fn: api_adminPlansList_ },
+    'admin_modules_list':     { auth: 'super', fn: api_adminModulesList_ },
+    'admin_module_save':      { auth: 'super', fn: api_adminModuleSave_ },
+    'admin_pricing_save':     { auth: 'super', fn: api_adminPricingSave_ },
+    'admin_orders_list':      { auth: 'super', fn: api_adminOrdersList_ },
+    'admin_order_approve':    { auth: 'super', fn: api_adminOrderApprove_ },
+    'admin_order_reject':     { auth: 'super', fn: api_adminOrderReject_ },
     'admin_plan_save':        { auth: 'super', fn: api_adminPlanSave_ },
     'admin_tickets_list':     { auth: 'super', fn: api_adminTicketsList_ },
     'admin_ticket_reply':     { auth: 'super', fn: api_adminTicketReply_ },

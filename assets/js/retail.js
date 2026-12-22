@@ -474,7 +474,7 @@ function lineDiscountDialog(line, redraw) {
   const type = select([
     { value: 'NONE', label: tr('No discount') },
     { value: 'PCT', label: tr('Percent (%)') },
-    { value: 'AMT', label: tr('Rupees (\\u20B9)') }
+    { value: 'AMT', label: tr('Rupees (\u20B9)') }
   ], { value: line.discount_type });
   const value = input({ type: 'number', step: '0.01', min: '0', class: 'input input--num',
                         value: String(line.discount_value || '') });
@@ -498,7 +498,7 @@ function billDiscountDialog(redraw) {
   const type = select([
     { value: 'NONE', label: tr('No discount') },
     { value: 'PCT', label: tr('Percent (%)') },
-    { value: 'AMT', label: tr('Rupees (\\u20B9)') }
+    { value: 'AMT', label: tr('Rupees (\u20B9)') }
   ], { value: cart.billDiscountType });
   const value = input({ type: 'number', step: '0.01', min: '0', class: 'input input--num',
                         value: String(cart.billDiscountValue || '') });

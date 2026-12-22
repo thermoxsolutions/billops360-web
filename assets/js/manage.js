@@ -19,6 +19,7 @@ import {
 import { icon } from './icons.js';
 import { STATE_OPTIONS, STATION_OPTIONS } from './consts.js';
 import { ROLE_LABEL } from './routes.js';
+import { modulePicker } from './modules.js';
 import { setPrintSize } from './print.js';
 
 function list(data, key) {
@@ -569,6 +570,7 @@ async function renderSettings(mount, params, ctx) {
           }
         })
       ]),
+      can('addon_catalog') ? addonSection() : null,
       plans.length ? el('div', { class: 'card' }, [
         el('div', { class: 'card__head' }, [
           el('span', { class: 'card__title', text: tr('Plans') })
@@ -594,6 +596,99 @@ async function renderSettings(mount, params, ctx) {
       el('p', { class: 'stat__label', text: label }),
       el('p', { class: 'stat__value', style: 'font-size:1.2rem', text: String(value) })
     ]);
+  }
+
+  /**
+   * Jo module abhi nahi hai, wo yahan se khareeda ja sakta hai.
+   *
+   * Yahan paisa nahi liya jaata - order PENDING banta hai aur activate hone
+   * par hi module chalu hota hai. Kabhi ye dikhawa nahi karte ki payment ho
+   * gaya jab hua nahi.
+   */
+  function addonSection() {
+    const box = el('div', { class: 'card mb-3' }, [
+      el('div', { class: 'card__head' }, [
+        el('span', { class: 'card__title', text: tr('Add more modules') })
+      ]),
+      spinner()
+    ]);
+
+    (async () => {
+      let data;
+      try {
+        data = await api.request('addon_catalog', {});
+      } catch (err) {
+        clear(box).appendChild(el('div', { class: 'banner banner--err' },
+          [el('span', { class: 'banner__text', text: err.message })]));
+        return;
+      }
+
+      const owned = Object.keys(data.owned || {}).filter((k) => data.owned[k] === true);
+      const pending = data.pending_orders || [];
+
+      const head = el('div', { class: 'card__head' }, [
+        el('span', { class: 'card__title', text: tr('Add more modules') }),
+        el('span', { class: 'card__hint',
+                     text: tr('{n} active', { n: owned.length }) })
+      ]);
+
+      if (!data.available.length) {
+        clear(box).append(head, el('p', { class: 'muted',
+          text: tr('You already have every module. Nothing left to add.') }));
+        return;
+      }
+
+      const buy = el('button', {
+        class: 'btn btn--primary', type: 'button', disabled: true,
+        text: tr('Request these modules')
+      });
+      const note = el('p', { class: 'faint' });
+
+      let quote = null;
+      const picker = modulePicker({
+        catalog: data.available, quoteAction: 'addon_quote',
+        onQuote: (q) => {
+          quote = q;
+          buy.disabled = !q;
+          buy.textContent = q
+            ? tr('Request these modules \u00B7 {amount}', { amount: q.display.total })
+            : tr('Request these modules');
+        }
+      });
+
+      buy.addEventListener('click', async () => {
+        if (!quote) return;
+        buy.disabled = true;
+        try {
+          const res = await api.request('addon_purchase',
+            { modules: picker.selection, billing_cycle: picker.cycle });
+          toastOk(tr('Order {no} recorded.', { no: res.order_id }));
+          draw();
+        } catch (err) {
+          toastErr(err.message);
+          buy.disabled = false;
+        }
+      });
+
+      note.textContent = tr('Nothing is charged here. Your order is recorded and the '
+        + 'module turns on once it is activated.');
+
+      clear(box).append(
+        head,
+        pending.length ? el('div', { class: 'banner banner--warn mb-3' }, [
+          el('span', { class: 'banner__text',
+                       text: tr('{n} order(s) waiting to be activated.',
+                                { n: pending.length }) })
+        ]) : null,
+        el('div', { class: 'row mb-3' },
+           owned.map((k) => badge(k, 'ok'))),
+        picker.node,
+        el('div', { class: 'btn-row mt-3' }, [buy]),
+        note
+      );
+    })();
+
+    return box;
   }
 
   async function drawSupport() {

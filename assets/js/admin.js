@@ -53,6 +53,8 @@ async function renderAdmin(mount, params, ctx) {
     ['tenants', 'Businesses'],
     ['tokens', 'Tokens'],
     ['plans', tr('Plans')],
+    ['modules', tr('Modules & pricing')],
+    ['orders', tr('Add-on orders')],
     ['ledger', 'Ledger'],
     ['tickets', 'Support'],
     ['audit', 'Audit']
@@ -75,6 +77,8 @@ async function renderAdmin(mount, params, ctx) {
       else if (tab === 'tenants') await drawTenants();
       else if (tab === 'tokens') await drawTokens();
       else if (tab === 'plans') await drawPlans();
+      else if (tab === 'modules') await drawModules();
+      else if (tab === 'orders') await drawOrders();
       else if (tab === 'ledger') await drawLedger();
       else if (tab === 'tickets') await drawTickets();
       else await drawAudit();
@@ -253,6 +257,90 @@ async function renderAdmin(mount, params, ctx) {
             p.is_active === false || p.is_active === 'false' ? 'err' : 'ok') }
       ], list(data, 'plans'), { rowClick: (p) => planDialog(p, draw) })
     );
+  }
+
+  /* ---- Module catalogue + pricing rules ---- */
+  async function drawModules() {
+    const data = await api.request('admin_modules_list', {});
+    const rules = data.rules || {};
+
+    clear(body).append(
+      el('div', { class: 'row mb-3', style: 'justify-content:space-between' }, [
+        el('h3', { text: tr('Module catalogue') }),
+        el('div', { class: 'btn-row' }, [
+          el('button', { class: 'btn btn--sm', text: tr('Pricing rules'),
+                         onClick: () => pricingDialog(rules, draw) }),
+          el('button', { class: 'btn btn--sm btn--primary',
+                         onClick: () => moduleDialog(null, draw) },
+             [icon('plus', 15), tr('New module')])
+        ])
+      ]),
+      el('p', { class: 'faint mb-3',
+                text: tr('Prices here are what a customer sees at signup. '
+                       + 'Changing one takes effect on the very next quote.') }),
+      table([
+        { label: tr('Module'), get: (m) => m.module_name, class: 'is-strong' },
+        { label: tr('Key'), get: (m) => el('span', { class: 'mono', text: m.module_key }) },
+        { label: tr('Kind'), get: (m) => badge(m.is_addon ? tr('Add-on') : tr('Core'),
+                                               m.is_addon ? 'info' : 'neutral') },
+        { label: tr('Monthly'), get: (m) => money(m.price_monthly), align: 'right' },
+        { label: tr('Yearly'), get: (m) => money(m.price_yearly), align: 'right' },
+        { label: tr('Per month if yearly'),
+          get: (m) => money(Math.round(m.price_yearly / 12 * 100) / 100), align: 'right' },
+        { label: tr('Active'), get: (m) => badge(m.is_active ? tr('On') : tr('Off'),
+                                                 m.is_active ? 'ok' : 'err') }
+      ], data.modules, { rowClick: (m) => moduleDialog(m, draw) }),
+      el('div', { class: 'card mt-4' }, [
+        el('div', { class: 'card__head' }, [
+          el('span', { class: 'card__title', text: tr('Current pricing rules') })
+        ]),
+        table([
+          { label: tr('Modules chosen'), get: (r) => tr('{n} or more', { n: r.min_modules }) },
+          { label: tr('Discount'), get: (r) => `${r.pct}%`, align: 'right' }
+        ], rules.bundle_discounts || [], { empty: tr('No bundle discounts.') }),
+        el('p', { class: 'faint mt-3',
+                  text: tr('GST {pct}% is added on top of every quote.',
+                           { pct: rules.gst_pct }) })
+      ])
+    );
+  }
+
+  /* ---- Add-on orders ---- */
+  async function drawOrders() {
+    const status = select([
+      { value: 'PENDING', label: tr('Pending') },
+      { value: '', label: tr('All') },
+      { value: 'APPROVED', label: tr('Approved') },
+      { value: 'REJECTED', label: tr('Rejected') }
+    ], { value: 'PENDING' });
+    const out = el('div', { class: 'mt-3' });
+
+    async function run() {
+      clear(out).appendChild(spinner());
+      const data = await api.request('admin_orders_list', { status: status.value });
+      clear(out).appendChild(table([
+        { label: tr('Order'), get: (o) => o.order_id, class: 'is-strong' },
+        { label: tr('Business'), get: (o) => o.tenant_id },
+        { label: tr('Modules'), get: (o) => (o.modules || []).join(', ') },
+        { label: tr('Cycle'), get: (o) => o.billing_cycle },
+        { label: tr('Total'), get: (o) => o.total_display || money(o.total), align: 'right' },
+        { label: tr('Status'), get: (o) => badge(o.status,
+            o.status === 'APPROVED' ? 'ok' : (o.status === 'REJECTED' ? 'err' : 'warn')) },
+        { label: tr('Created'), get: (o) => fmtDateTime(o.created_at) }
+      ], data.orders, {
+        empty: tr('No orders.'),
+        rowClick: (o) => orderDialog(o, run)
+      }));
+    }
+
+    status.addEventListener('change', run);
+    clear(body).append(
+      el('div', { class: 'card' }, [field(tr('Status'), status)]),
+      el('p', { class: 'faint mt-3',
+                text: tr('Approving an order turns the modules on and extends validity. '
+                       + 'Nothing is charged by this app, so approve only what is paid for.') }),
+      out);
+    await run();
   }
 
   /* ---- Ledger ---- */
@@ -872,6 +960,194 @@ function ticketReplyDialog(t, onDone) {
         } }
     ]
   });
+}
+
+
+function moduleDialog(existing, onSave) {
+  const m = existing || {};
+  const key = input({ value: m.module_key || '', readonly: !!existing });
+  const name = input({ value: m.module_name || '' });
+  const tagline = input({ value: m.tagline || '' });
+  const monthly = input({ type: 'number', step: '1', class: 'input input--num',
+                          value: m.price_monthly || '' });
+  const yearly = input({ type: 'number', step: '1', class: 'input input--num',
+                         value: m.price_yearly || '' });
+  const sortOrder = input({ type: 'number', class: 'input input--num',
+                            value: m.sort_order || '' });
+  const features = textarea({ rows: '3',
+    value: (m.features || []).join('\n'), placeholder: tr('One feature per line') });
+  const isAddon = el('input', { type: 'checkbox' });
+  isAddon.checked = !!m.is_addon;
+  const isActive = el('input', { type: 'checkbox' });
+  isActive.checked = existing ? m.is_active !== false : true;
+  const reason = input({ placeholder: tr('Reason (for the audit log)') });
+  const error = el('div', { class: 'banner banner--err', style: 'display:none' });
+
+  modal({
+    title: existing ? tr('Edit module') : tr('New module'), width: '620px',
+    body: el('div', {}, [
+      error,
+      el('div', { class: 'field-row' }, [
+        field(tr('Key'), key, { hint: tr('Used in code and in the tenant record') }),
+        field(tr('Name'), name)
+      ]),
+      field(tr('Tagline'), tagline, { hint: tr('One line the customer reads at signup') }),
+      el('div', { class: 'field-row' }, [
+        field(tr('Monthly price'), monthly),
+        field(tr('Yearly price'), yearly, { hint: tr('Usually 10 months worth') }),
+        field(tr('Sort order'), sortOrder)
+      ]),
+      field(tr('Features'), features),
+      el('label', { class: 'check' }, [isAddon, el('span', { text: tr('This is an add-on') })]),
+      el('label', { class: 'check' }, [isActive, el('span', { text: tr('Offer it to customers') })]),
+      field(tr('Reason'), reason)
+    ]),
+    actions: [
+      { label: tr('Cancel'), class: 'btn--ghost' },
+      { label: tr('Save'), class: 'btn--primary', onClick: async (close) => {
+          if (!key.value.trim()) { showErr(error, tr('A key is required.')); return; }
+          if (!(Number(monthly.value) > 0) || !(Number(yearly.value) > 0)) {
+            showErr(error, tr('Both prices must be greater than zero.')); return;
+          }
+          try {
+            await api.request('admin_module_save', {
+              module_key: key.value.trim(), module_name: name.value.trim(),
+              tagline: tagline.value.trim(),
+              price_monthly: Number(monthly.value), price_yearly: Number(yearly.value),
+              is_addon: isAddon.checked, is_active: isActive.checked,
+              sort_order: Number(sortOrder.value) || 99,
+              features: features.value.split('\n').map((x) => x.trim()).filter(Boolean),
+              reason: reason.value.trim()
+            });
+            toastOk(tr('Module saved.'));
+            close(true); onSave();
+          } catch (err) { showErr(error, err.message); }
+        } }
+    ]
+  });
+}
+
+function pricingDialog(rules, onSave) {
+  const gst = input({ type: 'number', step: '0.01', class: 'input input--num',
+                      value: rules.gst_pct });
+  const months = input({ type: 'number', class: 'input input--num',
+                         value: rules.yearly_months_charged || 10 });
+  const rows = [];
+  const rowsBox = el('div', { class: 'stack--tight' });
+  const error = el('div', { class: 'banner banner--err', style: 'display:none' });
+
+  function addRow(tier) {
+    const min = input({ type: 'number', min: '1', class: 'input input--num',
+                        value: tier ? tier.min_modules : '' });
+    const pct = input({ type: 'number', min: '0', max: '90', class: 'input input--num',
+                        value: tier ? tier.pct : '' });
+    const entry = { min, pct };
+    rows.push(entry);
+    const node = el('div', { class: 'row row--tight' }, [
+      el('span', { class: 'faint', text: tr('From') }),
+      el('div', { style: 'flex:0 0 90px' }, [min]),
+      el('span', { class: 'faint', text: tr('modules, discount') }),
+      el('div', { style: 'flex:0 0 90px' }, [pct]),
+      el('span', { class: 'faint', text: '%' }),
+      el('button', { class: 'btn btn--quiet btn--sm', type: 'button', text: '\u00D7',
+                     onClick: () => {
+                       const i = rows.indexOf(entry);
+                       if (i > -1) rows.splice(i, 1);
+                       node.remove();
+                     } })
+    ]);
+    rowsBox.appendChild(node);
+  }
+  (rules.bundle_discounts || []).forEach(addRow);
+
+  modal({
+    title: tr('Pricing rules'), width: '560px',
+    body: el('div', {}, [
+      error,
+      el('div', { class: 'field-row' }, [
+        field(tr('GST %'), gst),
+        field(tr('Months charged for a year'), months,
+              { hint: tr('10 means two months free') })
+      ]),
+      el('p', { class: 'field__label mt-3', text: tr('Bundle discounts') }),
+      rowsBox,
+      el('button', { class: 'btn btn--sm mt-3', type: 'button', text: tr('+ Another tier'),
+                     onClick: () => addRow(null) })
+    ]),
+    actions: [
+      { label: tr('Cancel'), class: 'btn--ghost' },
+      { label: tr('Save'), class: 'btn--primary', onClick: async (close) => {
+          const tiers = rows
+            .filter((r) => Number(r.min) > 0 || Number(r.min.value) > 0)
+            .map((r) => ({ min_modules: Number(r.min.value), pct: Number(r.pct.value) }))
+            .filter((x) => x.min_modules > 0);
+          try {
+            await api.request('admin_pricing_save', {
+              gst_pct: Number(gst.value) || 0,
+              yearly_months_charged: Number(months.value) || 10,
+              bundle_discounts: tiers,
+              reason: tr('Pricing updated from the console')
+            });
+            toastOk(tr('Pricing rules saved.'));
+            close(true); onSave();
+          } catch (err) { showErr(error, err.message); }
+        } }
+    ]
+  });
+}
+
+function orderDialog(order, onDone) {
+  const reason = input({ placeholder: tr('Reason') });
+  const body = el('div', {}, [
+    el('div', { class: 'grid grid--stats mb-3' }, [
+      el('div', { class: 'stat' }, [
+        el('p', { class: 'stat__label', text: tr('Total') }),
+        el('p', { class: 'stat__value', text: order.total_display || money(order.total) })
+      ]),
+      el('div', { class: 'stat' }, [
+        el('p', { class: 'stat__label', text: tr('Cycle') }),
+        el('p', { class: 'stat__value', style: 'font-size:1.2rem', text: order.billing_cycle })
+      ]),
+      el('div', { class: 'stat' }, [
+        el('p', { class: 'stat__label', text: tr('Business') }),
+        el('p', { class: 'stat__value', style: 'font-size:1.2rem', text: order.tenant_id })
+      ])
+    ]),
+    el('p', { class: 'muted', text: (order.modules || []).join(', ') }),
+    order.status === 'PENDING' ? el('div', { class: 'banner banner--warn mt-3' }, [
+      el('span', { class: 'banner__text',
+                   text: tr('Approving turns these modules on and extends validity. '
+                          + 'Confirm the payment first.') })
+    ]) : null,
+    order.status === 'PENDING' ? field(tr('Reason'), reason) : null
+  ]);
+
+  const actions = [{ label: tr('Close'), class: 'btn--ghost' }];
+  if (order.status === 'PENDING') {
+    actions.unshift({
+      label: tr('Reject'), class: 'btn--danger', onClick: async (close) => {
+        if (reason.value.trim().length < 3) { toastErr(tr('Please write a reason.')); return; }
+        try {
+          await api.request('admin_order_reject',
+            { order_id: order.order_id, reason: reason.value.trim() });
+          toastOk(tr('Order rejected.'));
+          close(true); onDone();
+        } catch (err) { toastErr(err.message); }
+      }
+    });
+    actions.push({
+      label: tr('Approve and activate'), class: 'btn--primary', onClick: async (close) => {
+        try {
+          await api.request('admin_order_approve',
+            { order_id: order.order_id, reason: reason.value.trim() });
+          toastOk(tr('Add-on activated.'));
+          close(true); onDone();
+        } catch (err) { toastErr(err.message); }
+      }
+    });
+  }
+
+  modal({ title: order.order_id, body, width: '560px', actions });
 }
 
 /* ======================================================================
