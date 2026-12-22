@@ -225,11 +225,12 @@ async function renderDashboard(mount, params, ctx) {
  * ==================================================================== */
 
 async function renderReports(mount, params, ctx) {
-  let tab = params.tab || 'gst';
+  let tab = params.tab || 'library';
   const body = el('div', { class: 'mt-4' });
   const tabsRow = el('div', { class: 'tabs' });
 
   const TABS = [
+    ['library', 'All reports'],
     ['gst', 'GST summary'],
     ['pack', 'Claude report pack'],
     ['ai', 'AI analyst'],
@@ -243,7 +244,7 @@ async function renderReports(mount, params, ctx) {
       if (key === 'ai' && !can('ask_ai_analyst')) continue;
       if (key === 'audit' && !can('audit_logs_list')) continue;
       tabsRow.appendChild(el('button', {
-        class: `tab${tab === key ? ' is-on' : ''}`, text: label,
+        class: `tab${tab === key ? ' is-on' : ''}`, text: tr(label),
         onClick: () => { tab = key; drawTabs(); draw(); }
       }));
     }
@@ -252,7 +253,8 @@ async function renderReports(mount, params, ctx) {
   async function draw() {
     clear(body).appendChild(spinner());
     try {
-      if (tab === 'gst') await drawGst();
+      if (tab === 'library') await drawLibrary();
+      else if (tab === 'gst') await drawGst();
       else if (tab === 'pack') await drawPack();
       else if (tab === 'ai') drawAi();
       else if (tab === 'audit') await drawAudit();
@@ -260,6 +262,260 @@ async function renderReports(mount, params, ctx) {
     } catch (err) {
       clear(body).appendChild(emptyState(tr('Could not load.'), err.message));
     }
+  }
+
+  /* ---- The report library ----
+     Every report returns { columns, rows, totals, range }, so one renderer
+     covers all of them. Adding a report on the server makes it appear here
+     with no frontend change. */
+  async function drawLibrary() {
+    const catalogue = await api.request('reports_catalog', {});
+    const reports = (catalogue && catalogue.reports) || [];
+    if (!reports.length) {
+      clear(body).appendChild(emptyState(tr('No reports available.')));
+      return;
+    }
+
+    const groups = [];
+    for (const r of reports) {
+      let g = groups.find((x) => x.name === r.group);
+      if (!g) { g = { name: r.group, items: [] }; groups.push(g); }
+      g.items.push(r);
+    }
+
+    let active = reports[0];
+    const listBox = el('aside', { class: 'report-list' });
+    const paneBox = el('section', { class: 'report-pane' });
+
+    function drawList() {
+      clear(listBox);
+      for (const g of groups) {
+        listBox.appendChild(el('div', { class: 'nav__group-label', text: tr(g.name) }));
+        for (const r of g.items) {
+          listBox.appendChild(el('button', {
+            class: `report-item${r.key === active.key ? ' is-active' : ''}`,
+            onClick: () => { active = r; drawList(); run(); }
+          }, [
+            el('span', { class: 'report-item__name', text: tr(r.name) }),
+            el('span', { class: 'report-item__desc', text: tr(r.description) })
+          ]));
+        }
+      }
+    }
+
+    const controls = rangeControls(() => run(), '30D');
+    const out = el('div', { class: 'mt-3' });
+    let lastData = null;
+
+    async function run() {
+      clear(paneBox).append(
+        el('div', { class: 'row', style: 'justify-content:space-between' }, [
+          el('div', {}, [
+            el('h3', { text: tr(active.name) }),
+            el('p', { class: 'faint', text: tr(active.description) })
+          ])
+        ]),
+        el('div', { class: 'card mt-3' }, [controls.node]),
+        out
+      );
+      clear(out).appendChild(spinner());
+      try {
+        const data = await api.request(active.key, controls.payload());
+        lastData = data;
+        clear(out).append(...renderReport(data, active));
+      } catch (err) {
+        clear(out).appendChild(emptyState(tr('Could not load.'), err.message));
+      }
+    }
+
+    function fmtCell(value, type) {
+      if (value === '' || value === null || value === undefined) return '\u2014';
+      if (type === 'money') return money(value);
+      if (type === 'pct') return `${value}%`;
+      if (type === 'qty') return fmtQty(value);
+      if (type === 'date') return fmtDate(value);
+      if (type === 'int') return String(value);
+      return String(value);
+    }
+
+    function renderReport(data, def) {
+      const nodes = [];
+
+      /* Headline numbers from whatever totals the report returned */
+      const totals = data.totals || {};
+      const tiles = Object.keys(totals)
+        .filter((k) => typeof totals[k] === 'number')
+        .slice(0, 6)
+        .map((k) => {
+          const col = (data.columns || []).find((c) => c.key === k);
+          return el('div', { class: 'stat' }, [
+            el('p', { class: 'stat__label', text: (col && col.label) || humanKey(k) }),
+            el('p', { class: 'stat__value', style: 'font-size:1.25rem',
+                      text: fmtCell(totals[k], col ? col.type : guessType(k)) })
+          ]);
+        });
+      if (tiles.length) nodes.push(el('div', { class: 'grid grid--stats mb-3' }, tiles));
+
+      if (data.note) {
+        nodes.push(el('div', { class: 'banner banner--info' },
+          [el('span', { class: 'banner__text', text: data.note })]));
+      }
+      if (data.disclaimer) {
+        nodes.push(el('div', { class: 'banner banner--warn' },
+          [el('span', { class: 'banner__text', text: data.disclaimer })]));
+      }
+
+      nodes.push(el('div', { class: 'btn-row mb-3' }, [
+        el('button', { class: 'btn btn--sm', onClick: () => exportReportCsv(data, def) },
+           [icon('download', 15), tr('Export CSV')]),
+        el('button', { class: 'btn btn--sm', onClick: () => printNode(out, tr(def.name)) },
+           [icon('print', 15), tr('Print')]),
+        el('button', { class: 'btn btn--sm', onClick: run }, [icon('refresh', 15)])
+      ]));
+
+      const columns = (data.columns || []).map((c) => ({
+        label: c.label,
+        align: (c.type === 'money' || c.type === 'qty' || c.type === 'int'
+                || c.type === 'pct') ? 'right' : 'left',
+        get: (row) => fmtCell(row[c.key], c.type)
+      }));
+      nodes.push(table(columns, data.rows || [],
+                       { empty: tr('No data for this range.') }));
+
+      /* A few reports carry extra panels worth showing */
+      if (data.buckets) {
+        nodes.push(el('div', { class: 'card mt-4' }, [
+          el('div', { class: 'card__head' }, [
+            el('span', { class: 'card__title', text: tr('By age') })
+          ]),
+          table([
+            { label: tr('Bucket'), get: (r) => r.label },
+            { label: tr('Amount'), get: (r) => money(r.amount), align: 'right' }
+          ], [
+            { label: '0-30', amount: data.buckets.current },
+            { label: '31-60', amount: data.buckets.d31 },
+            { label: '61-90', amount: data.buckets.d61 },
+            { label: '90+', amount: data.buckets.d90 }
+          ])
+        ]));
+      }
+      if (data.expiring_passes && data.expiring_passes.length) {
+        nodes.push(el('div', { class: 'card mt-4' }, [
+          el('div', { class: 'card__head' }, [
+            el('span', { class: 'card__title', text: tr('Passes expiring soon') })
+          ]),
+          table([
+            { label: tr('Vehicle'), get: (r) => r.vehicle_no },
+            { label: tr('Holder'), get: (r) => r.holder },
+            { label: tr('Mobile'), get: (r) => r.mobile },
+            { label: tr('Ends'), get: (r) => fmtDate(r.end_date) },
+            { label: tr('Days left'), get: (r) => r.days_left, align: 'right' }
+          ], data.expiring_passes)
+        ]));
+      }
+      if (data.tables && data.tables.length) {
+        nodes.push(el('div', { class: 'card mt-4' }, [
+          el('div', { class: 'card__head' }, [
+            el('span', { class: 'card__title', text: tr('By table') })
+          ]),
+          table([
+            { label: tr('Table'), get: (r) => r.table },
+            { label: tr('Covers'), get: (r) => r.covers, align: 'right' },
+            { label: tr('Net'), get: (r) => money(r.net), align: 'right' }
+          ], data.tables)
+        ]));
+      }
+      if (data.expense_heads && data.expense_heads.length) {
+        nodes.push(el('div', { class: 'card mt-4' }, [
+          el('div', { class: 'card__head' }, [
+            el('span', { class: 'card__title', text: tr('Expenses by head') })
+          ]),
+          table([
+            { label: tr('Head'), get: (r) => r.head },
+            { label: tr('Amount'), get: (r) => money(r.amount), align: 'right' }
+          ], data.expense_heads)
+        ]));
+      }
+      if (data.hsn_summary && data.hsn_summary.length) {
+        nodes.push(el('div', { class: 'card mt-4' }, [
+          el('div', { class: 'card__head' }, [
+            el('span', { class: 'card__title', text: tr('HSN / SAC summary') })
+          ]),
+          table([
+            { label: tr('HSN'), get: (h) => h.hsn_code || '\u2014' },
+            { label: tr('Rate'), get: (h) => `${Number(h.rate) || 0}%`, align: 'right' },
+            { label: tr('Taxable'), get: (h) => money(h.taxable), align: 'right' },
+            { label: tr('CGST'), get: (h) => money(h.cgst), align: 'right' },
+            { label: tr('SGST'), get: (h) => money(h.sgst), align: 'right' },
+            { label: tr('IGST'), get: (h) => money(h.igst), align: 'right' }
+          ], data.hsn_summary)
+        ]));
+      }
+      if (data.b2c) {
+        nodes.push(el('div', { class: 'card mt-4' }, [
+          el('div', { class: 'card__head' }, [
+            el('span', { class: 'card__title', text: tr('B2C summary') })
+          ]),
+          table([
+            { label: tr('Bills'), get: (r) => r.bills, align: 'right' },
+            { label: tr('Taxable'), get: (r) => money(r.taxable), align: 'right' },
+            { label: tr('CGST'), get: (r) => money(r.cgst), align: 'right' },
+            { label: tr('SGST'), get: (r) => money(r.sgst), align: 'right' },
+            { label: tr('IGST'), get: (r) => money(r.igst), align: 'right' },
+            { label: tr('Net'), get: (r) => money(r.net), align: 'right' }
+          ], [data.b2c])
+        ]));
+      }
+      if (data.busiest_hour) {
+        nodes.push(el('p', { class: 'faint mt-3',
+          text: tr('Busiest hour: {hour}', { hour: data.busiest_hour }) }));
+      }
+      if (data.avg_prep_minutes !== undefined) {
+        nodes.push(el('p', { class: 'faint mt-3',
+          text: tr('Average kitchen prep: {n} minutes across {timed} timed KOTs, {late} over 20 minutes.',
+                   { n: data.avg_prep_minutes, timed: data.kots_timed, late: data.late_kots }) }));
+      }
+      return nodes;
+    }
+
+    function humanKey(k) {
+      return k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+    }
+    function guessType(k) {
+      if (/pct|percent/.test(k)) return 'pct';
+      if (/count|bills|visits|entries|tickets|voids|items/.test(k)) return 'int';
+      if (/qty/.test(k)) return 'qty';
+      return 'money';
+    }
+
+    function exportReportCsv(data, def) {
+      const cols = data.columns || [];
+      const head = cols.map((c) => csvCell(c.label)).join(',');
+      const lines = (data.rows || []).map((row) =>
+        cols.map((c) => csvCell(row[c.key])).join(','));
+      const totalRow = cols.map((c, i) =>
+        csvCell(i === 0 ? 'TOTAL' : (data.totals && data.totals[c.key] !== undefined
+          ? data.totals[c.key] : ''))).join(',');
+      const csv = [
+        csvCell(tr(def.name)),
+        csvCell(`${data.range.from} to ${data.range.to}`),
+        '',
+        head, ...lines, '', totalRow
+      ].join('\n');
+      download(`${def.key}-${data.range.from}_${data.range.to}.csv`, csv,
+               'text/csv;charset=utf-8');
+      toastOk(tr('CSV downloaded.'));
+    }
+
+    function csvCell(v) {
+      if (v === null || v === undefined) return '';
+      const s = String(v);
+      return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    }
+
+    drawList();
+    clear(body).appendChild(el('div', { class: 'report-layout' }, [listBox, paneBox]));
+    await run();
   }
 
   /* ---- GST ---- */

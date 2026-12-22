@@ -789,6 +789,96 @@ export const ROUTES = {
     ],
     "module": "claude_reports"
   },
+  "reports_catalog": {
+    "auth": "session"
+  },
+  "report_sales_by_day": {
+    "auth": "session"
+  },
+  "report_sales_by_hour": {
+    "auth": "session"
+  },
+  "report_sales_by_weekday": {
+    "auth": "session"
+  },
+  "report_item_sales": {
+    "auth": "session"
+  },
+  "report_category_sales": {
+    "auth": "session"
+  },
+  "report_staff_sales": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "ACCOUNTANT"
+    ]
+  },
+  "report_stock_valuation": {
+    "auth": "session"
+  },
+  "report_dead_stock": {
+    "auth": "session"
+  },
+  "report_purchase": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "ACCOUNTANT"
+    ]
+  },
+  "report_khata_ageing": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "ACCOUNTANT"
+    ]
+  },
+  "report_customer_analysis": {
+    "auth": "session"
+  },
+  "report_dining": {
+    "auth": "session",
+    "module": "dining"
+  },
+  "report_parking": {
+    "auth": "session",
+    "module": "parking"
+  },
+  "report_gstr1": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "ACCOUNTANT"
+    ]
+  },
+  "report_void_discount": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER"
+    ]
+  },
+  "report_daybook": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "ACCOUNTANT"
+    ]
+  },
+  "report_profit_loss": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "ACCOUNTANT"
+    ]
+  },
   "ask_ai_analyst": {
     "auth": "session",
     "roles": [

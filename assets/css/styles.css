@@ -964,3 +964,51 @@ kbd {
   .module-grid { grid-template-columns: 1fr; }
   .module-card { padding: var(--sp-3); }
 }
+
+/* ======================================================================
+ * 20. Report library
+ * ==================================================================== */
+
+.report-layout {
+  display: grid;
+  grid-template-columns: 268px 1fr;
+  gap: var(--sp-4);
+  align-items: start;
+}
+
+.report-list {
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--sp-2);
+  position: sticky; top: calc(var(--topbar-h) + var(--sp-4));
+  max-height: calc(100dvh - var(--topbar-h) - var(--sp-6));
+  overflow-y: auto;
+}
+
+.report-item {
+  display: block; width: 100%; text-align: left;
+  padding: 9px 11px; margin-bottom: 1px;
+  background: transparent; border: 0; border-radius: var(--radius-sm);
+  font: inherit; color: var(--text); cursor: pointer;
+}
+.report-item:hover { background: var(--bg-sunken); }
+.report-item.is-active { background: var(--accent-soft); }
+.report-item.is-active .report-item__name { color: var(--accent); font-weight: 650; }
+[data-theme='dark'] .report-item.is-active .report-item__name { color: var(--brand-500); }
+
+.report-item__name { display: block; font-size: 0.91rem; font-weight: 560; }
+.report-item__desc {
+  display: block; margin-top: 2px;
+  font-size: 0.78rem; color: var(--text-faint); line-height: 1.4;
+}
+
+.report-pane { min-width: 0; }
+
+@media (max-width: 920px) {
+  .report-layout { grid-template-columns: 1fr; }
+  .report-list { position: static; max-height: none; display: flex; flex-wrap: wrap; gap: 4px; }
+  .report-list .nav__group-label { width: 100%; }
+  .report-item { width: auto; }
+  .report-item__desc { display: none; }
+}
