@@ -929,10 +929,34 @@ function hsnSummary_(lines) {
  *   deleteWhere(tab, field, value)  lastRows(tab, n)
  * ========================================================================== */
 
+/**
+ * Google Sheets ek ISO date string ("2026-12-22") ko apne aap Date value
+ * bana deta hai. Wapas padhne par wo Date aata hai, string nahi - aur phir
+ * har date-range filter (jo string compare karta hai) fail ho jaata hai.
+ *
+ * Isliye har read par Date ko wapas usi shakal mein le aate hain jisme
+ * likha gaya tha. Column ke naam se shakal tay hoti hai:
+ *   *_date  -> 'yyyy-MM-dd'
+ *   *_time  -> 'HH:mm:ss'
+ *   baaki   -> poora ISO timestamp
+ */
+function normalizeCellDate_(columnName, value) {
+  if (!(value instanceof Date)) return value;
+  if (isNaN(value.getTime())) return '';
+  var name = String(columnName || '');
+  if (/(^|_)date$/.test(name)) {
+    return Utilities.formatDate(value, APP.TZ, 'yyyy-MM-dd');
+  }
+  if (/(^|_)time$/.test(name)) {
+    return Utilities.formatDate(value, APP.TZ, 'HH:mm:ss');
+  }
+  return nowIso_(value);
+}
+
 function rowToObj_(row, order, rowNumber) {
   var o = {};
   for (var i = 0; i < order.length; i++) {
-    if (order[i]) o[order[i]] = unsanitizeCell_(row[i]);
+    if (order[i]) o[order[i]] = normalizeCellDate_(order[i], unsanitizeCell_(row[i]));
   }
   o._row = rowNumber;
   return o;

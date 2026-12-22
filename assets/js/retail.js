@@ -356,7 +356,7 @@ async function renderPos(mount, params, api_) {
     if (!held.length) { toastWarn('Koi hold bill nahi hai.'); return; }
 
     const body = table([
-      { label: 'Bill', get: (b) => b.bill_no || b.bill_id },
+      { label: 'Bill', get: (b) => b.invoice_no || b.bill_no || b.bill_id },
       { label: 'Customer', get: (b) => b.customer_name || 'Walk-in' },
       { label: 'Items', get: (b) => b.item_count || '', align: 'right' },
       { label: 'Amount', get: (b) => money(b.net_amount), align: 'right' },
@@ -669,7 +669,7 @@ function paymentDialog(totals, onDone) {
           try {
             const result = await api.request('bill_create', payload);
             close(true);
-            toastOk(`Bill ban gaya: ${(result.bill && result.bill.bill_no) || ''}`);
+            toastOk(`Bill ban gaya: ${(result.bill && (result.bill.invoice_no || result.bill.bill_no)) || ''}`);
             onDone(result);
           } catch (err) {
             if (err instanceof ApiError && err.code === 'FORBIDDEN'
@@ -756,7 +756,7 @@ async function renderBills(mount, params, ctx) {
       );
 
       clear(listBox).appendChild(table([
-        { label: 'Bill no', get: (b) => b.bill_no || b.bill_id, class: 'is-strong' },
+        { label: 'Bill no', get: (b) => b.invoice_no || b.bill_no || b.bill_id, class: 'is-strong' },
         { label: 'Date', get: (b) => fmtDateTime(b.created_at) },
         { label: 'Customer', get: (b) => b.customer_name || 'Walk-in' },
         { label: 'Source', get: (b) => badge(b.source || 'RETAIL', 'info') },
@@ -807,7 +807,7 @@ async function openBill(billId, onChange) {
   const body = el('div', {}, [
     el('div', { class: 'row', style: 'justify-content:space-between' }, [
       el('div', {}, [
-        el('h3', { text: bill.bill_no || bill.bill_id }),
+        el('h3', { text: bill.invoice_no || bill.bill_no || bill.bill_id }),
         el('p', { class: 'faint', text: fmtDateTime(bill.created_at) })
       ]),
       badge(bill.bill_status, bill.bill_status === 'COMPLETED' ? 'ok'
