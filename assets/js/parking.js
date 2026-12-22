@@ -10,6 +10,7 @@
  *************************************************************************/
 
 import { api, ApiError } from './api.js';
+import { t as tr } from './i18n.js';
 import { registerView, shortcut } from './app.js';
 import { can, canWrite, whyNot } from './store.js';
 import {
@@ -68,18 +69,18 @@ async function renderParking(mount, params, ctx) {
       else if (tab === 'passes') await drawPasses();
       else await drawRates();
     } catch (err) {
-      clear(body).appendChild(emptyState('Load nahi ho paaya.', err.message));
+      clear(body).appendChild(emptyState(tr('Could not load.'), err.message));
     }
   }
 
   /* ---------------- Gate ---------------- */
   async function drawGate() {
     const vehicle = input({ class: 'input input--big vehicle-input',
-                            placeholder: 'RJ14AB1234', maxlength: '13',
+                            placeholder: tr('RJ14AB1234'), maxlength: '13',
                             autocomplete: 'off', spellcheck: 'false' });
     const category = select(PARKING_CATEGORY_OPTIONS);
-    const mobile = input({ type: 'tel', placeholder: 'Mobile (optional)' });
-    const notes = input({ placeholder: 'Note (optional)' });
+    const mobile = input({ type: 'tel', placeholder: tr('Mobile (optional)') });
+    const notes = input({ placeholder: tr('Note (optional)') });
     const result = el('div', { class: 'mt-4' });
 
     let rates = [];
@@ -99,14 +100,14 @@ async function renderParking(mount, params, ctx) {
 
     async function doEntry() {
       const v = vehicle.value.trim();
-      if (!isVehicleNo(v)) { toastErr('Gaadi number sahi nahi lag raha.'); return; }
+      if (!isVehicleNo(v)) { toastErr(tr('That vehicle number does not look right.')); return; }
       try {
         const data = await api.request('parking_entry', {
           vehicle_no: v, category_code: category.value,
           mobile: normalizeMobile(mobile.value), notes: notes.value.trim()
         });
         const ticket = data.ticket || data;
-        toastOk(`Ticket ${ticket.ticket_no || ''} ban gaya.`);
+        toastOk(tr('Ticket {no} created.', { no: ticket.ticket_no || '' }));
         showTicket(ticket);
         printParkingTicket(ticket);
         vehicle.value = ''; mobile.value = ''; notes.value = '';
@@ -123,20 +124,20 @@ async function renderParking(mount, params, ctx) {
 
     async function doLookup() {
       const v = vehicle.value.trim();
-      if (!v) { toastErr('Gaadi number ya ticket number daaliye.'); return; }
-      clear(result).appendChild(spinner('Dhundh rahe hain...'));
+      if (!v) { toastErr(tr('Enter a vehicle number or ticket number.')); return; }
+      clear(result).appendChild(spinner(tr('Searching...')));
       try {
         const data = await api.request('parking_lookup', { query: v });
         const hits = (data && data.tickets) || [];
         clear(result);
         if (!hits.length) {
-          result.appendChild(emptyState('Ye gaadi andar nahi mili.',
-            'Number check kijiye ya nayi entry kijiye.'));
+          result.appendChild(emptyState(tr('This vehicle was not found inside.'),
+            tr('Check the number, or check the vehicle in.')));
           return;
         }
         for (const hit of hits) result.appendChild(exitCard(hit, draw));
       } catch (err) {
-        clear(result).appendChild(emptyState('Search fail ho gaya.', err.message));
+        clear(result).appendChild(emptyState(tr('The search failed.'), err.message));
       }
     }
 
@@ -163,21 +164,21 @@ async function renderParking(mount, params, ctx) {
       if (ev.key === 'Enter') { ev.preventDefault(); doLookup(); }
     });
 
-    shortcut('f2', () => vehicle.focus(), 'Gaadi number');
+    shortcut('f2', () => vehicle.focus(), tr('Vehicle number'));
     shortcut('f3', doEntry, 'Entry kijiye');
     shortcut('f4', doLookup, 'Exit dhundhiye');
 
     clear(body).append(
       el('div', { class: 'card' }, [
         el('div', { class: 'field-row' }, [
-          el('div', { style: 'flex:2 1 260px' }, [field('Gaadi number', vehicle)]),
+          el('div', { style: 'flex:2 1 260px' }, [field(tr('Vehicle number'), vehicle)]),
           field('Type', category)
         ]),
         el('div', { class: 'field-row' }, [field('Mobile', mobile), field('Note', notes)]),
         el('div', { class: 'btn-row mt-3' }, [
-          el('button', { class: 'btn btn--primary btn--lg', text: 'Andar (F3)',
+          el('button', { class: 'btn btn--primary btn--lg', text: tr('Check in (F3)'),
                          disabled: !can('parking_entry') || !canWrite(), onClick: doEntry }),
-          el('button', { class: 'btn btn--lg', text: 'Bahar / Exit (F4)', onClick: doLookup })
+          el('button', { class: 'btn btn--lg', text: tr('Check out / Exit (F4)'), onClick: doLookup })
         ]),
         !can('parking_entry') ? el('p', { class: 'faint mt-3', text: whyNot('parking_entry') }) : null
       ]),
@@ -215,7 +216,7 @@ async function renderParking(mount, params, ctx) {
       hit.rate_note ? el('p', { class: 'faint mt-3', text: hit.rate_note }) : null,
       el('div', { class: 'btn-row mt-3' }, [
         can('parking_exit') ? el('button', {
-          class: 'btn btn--primary', text: 'Exit karaiye',
+          class: 'btn btn--primary', text: tr('Check out'),
           onClick: () => exitDialog(t, quote, onDone)
         }) : null,
         el('button', { class: 'btn btn--sm', onClick: () => printParkingTicket(t) },
@@ -231,25 +232,25 @@ async function renderParking(mount, params, ctx) {
     clear(body).append(
       el('div', { class: 'grid grid--stats mb-3' }, [
         tile('Andar gaadiyan', rows.length),
-        tile('Aaj ki entry', (data && data.today_entries) || rows.length),
+        tile(tr('Today\'s check-ins'), (data && data.today_entries) || rows.length),
         tile('Overstay', rows.filter((r) => (r.quote && r.quote.is_overstay)
                                          || r.is_overstay).length)
       ]),
       table([
-        { label: 'Gaadi', get: (r) => prettyVehicle((r.ticket || r).vehicle_no),
+        { label: tr('Vehicle'), get: (r) => prettyVehicle((r.ticket || r).vehicle_no),
           class: 'is-strong' },
-        { label: 'Ticket', get: (r) => (r.ticket || r).ticket_no },
-        { label: 'Slot', get: (r) => (r.ticket || r).slot_no || '\u2014' },
-        { label: 'Type', get: (r) => (r.ticket || r).category_code },
-        { label: 'Entry', get: (r) => fmtTime((r.ticket || r).entry_at) },
-        { label: 'Andar se', align: 'right', get: (r) => humanDuration(
+        { label: tr('Ticket'), get: (r) => (r.ticket || r).ticket_no },
+        { label: tr('Slot'), get: (r) => (r.ticket || r).slot_no || '\u2014' },
+        { label: tr('Type'), get: (r) => (r.ticket || r).category_code },
+        { label: tr('Entry'), get: (r) => fmtTime((r.ticket || r).entry_at) },
+        { label: tr('Parked for'), align: 'right', get: (r) => humanDuration(
             (r.quote && r.quote.minutes_parked) !== undefined
               ? r.quote.minutes_parked
               : (Date.now() - new Date((r.ticket || r).entry_at)) / 60000) },
-        { label: 'Abhi tak', align: 'right',
+        { label: tr('So far'), align: 'right',
           get: (r) => money((r.quote && r.quote.total_fare) || 0), class: 'is-strong' }
       ], rows, {
-        empty: 'Abhi koi gaadi andar nahi.',
+        empty: tr('No vehicles inside right now.'),
         rowClick: (r) => {
           const t = r.ticket || r;
           exitDialog(t, r.quote || {}, draw);
@@ -264,8 +265,8 @@ async function renderParking(mount, params, ctx) {
     const grid = (data && data.grid) || [];
     clear(body);
     if (!grid.length) {
-      body.appendChild(emptyState('Slot map set nahi hai.',
-        'Rates tab mein har category ke liye total slots daaliye.'));
+      body.appendChild(emptyState(tr('No slot map has been set up.'),
+        tr('Set total slots for each category in the Rates tab.')));
       return;
     }
     for (const cat of grid) {
@@ -275,12 +276,12 @@ async function renderParking(mount, params, ctx) {
         el('div', { class: 'row', style: 'justify-content:space-between' }, [
           el('h3', { text: cat.category_name || cat.category_code }),
           el('span', { class: 'muted',
-                       text: `${busy} / ${slots.length} bhare hue` })
+                       text: tr('{busy} of {total} occupied', { busy: busy, total: slots.length }) })
         ]),
         el('div', { class: 'slot-grid mt-3' }, slots.map((s) =>
           el('div', {
             class: `slot ${s.occupied || s.is_occupied ? 'is-busy' : 'is-free'}`,
-            title: s.vehicle_no ? prettyVehicle(s.vehicle_no) : 'Khali',
+            title: s.vehicle_no ? prettyVehicle(s.vehicle_no) : tr('Free'),
             text: s.slot_no || s.slot || ''
           })))
       ]));
@@ -289,24 +290,24 @@ async function renderParking(mount, params, ctx) {
 
   /* ---------------- Passes ---------------- */
   async function drawPasses() {
-    const search = input({ placeholder: 'Gaadi number ya naam' });
+    const search = input({ placeholder: tr('Vehicle number or name') });
     const out = el('div', { class: 'mt-3' });
 
     async function run() {
       clear(out).appendChild(spinner());
       const data = await api.request('parking_passes_list', { search: search.value.trim() });
       clear(out).appendChild(table([
-        { label: 'Gaadi', get: (p) => prettyVehicle(p.vehicle_no), class: 'is-strong' },
-        { label: 'Naam', get: (p) => p.holder_name || '\u2014' },
-        { label: 'Mobile', get: (p) => prettyMobile(p.mobile) },
-        { label: 'Type', get: (p) => p.pass_type || '\u2014' },
-        { label: 'Valid', get: (p) => `${fmtDateTime(p.start_date).split(',')[0]} \u2192 ${
+        { label: tr('Vehicle'), get: (p) => prettyVehicle(p.vehicle_no), class: 'is-strong' },
+        { label: tr('Name'), get: (p) => p.holder_name || '\u2014' },
+        { label: tr('Mobile'), get: (p) => prettyMobile(p.mobile) },
+        { label: tr('Type'), get: (p) => p.pass_type || '\u2014' },
+        { label: tr('Valid'), get: (p) => `${fmtDateTime(p.start_date).split(',')[0]} \u2192 ${
             fmtDateTime(p.end_date).split(',')[0]}` },
-        { label: 'Status', get: (p) => badge(p.status || '',
+        { label: tr('Status'), get: (p) => badge(p.status || '',
             String(p.status) === 'ACTIVE' ? 'ok' : 'err') },
-        { label: 'Amount', get: (p) => money(p.amount), align: 'right' }
+        { label: tr('Amount'), get: (p) => money(p.amount), align: 'right' }
       ], list(data, 'passes'), {
-        empty: 'Koi pass nahi.',
+        empty: tr('No passes.'),
         rowClick: (p) => passDialog(p, run)
       }));
     }
@@ -317,7 +318,7 @@ async function renderParking(mount, params, ctx) {
         el('div', { style: 'flex:1 1 280px' }, [field('Search', search)]),
         can('parking_pass_save') ? el('button', {
           class: 'btn btn--primary', onClick: () => passDialog(null, run)
-        }, [icon('plus', 15), 'Naya pass']) : null
+        }, [icon('plus', 15), tr('New pass')]) : null
       ]), out);
     await run();
   }
@@ -326,19 +327,19 @@ async function renderParking(mount, params, ctx) {
   async function drawRates() {
     const data = await api.request('parking_rates_list', {});
     clear(body).appendChild(table([
-      { label: 'Category', get: (r) => r.category_name || r.category_code, class: 'is-strong' },
-      { label: 'Type', get: (r) => r.rate_type || 'SLAB' },
-      { label: 'Base', get: (r) => `${money(r.base_rate)} / ${r.base_hours || 0}h`,
+      { label: tr('Category'), get: (r) => r.category_name || r.category_code, class: 'is-strong' },
+      { label: tr('Type'), get: (r) => r.rate_type || 'SLAB' },
+      { label: tr('Base'), get: (r) => `${money(r.base_rate)} / ${r.base_hours || 0}h`,
         align: 'right' },
-      { label: 'Extra', get: (r) => `${money(r.extra_per_hour)} /h`, align: 'right' },
-      { label: 'Daily cap', get: (r) => Number(r.daily_max_cap) ? money(r.daily_max_cap) : '\u2014',
+      { label: tr('Extra'), get: (r) => `${money(r.extra_per_hour)} /h`, align: 'right' },
+      { label: tr('Daily cap'), get: (r) => Number(r.daily_max_cap) ? money(r.daily_max_cap) : '\u2014',
         align: 'right' },
-      { label: 'Grace', get: (r) => `${Number(r.grace_minutes) || 0} min`, align: 'right' },
-      { label: 'Slots', get: (r) => r.total_slots || '\u2014', align: 'right' },
-      { label: 'Pass /month', get: (r) => Number(r.monthly_pass_rate)
+      { label: tr('Grace'), get: (r) => `${Number(r.grace_minutes) || 0} min`, align: 'right' },
+      { label: tr('Slots'), get: (r) => r.total_slots || '\u2014', align: 'right' },
+      { label: tr('Pass /month'), get: (r) => Number(r.monthly_pass_rate)
           ? money(r.monthly_pass_rate) : '\u2014', align: 'right' }
     ], list(data, 'rates'), {
-      empty: 'Koi rate set nahi hai.',
+      empty: tr('No rates have been set.'),
       rowClick: (r) => rateDialog(r, draw)
     }));
   }
@@ -346,7 +347,7 @@ async function renderParking(mount, params, ctx) {
   ctx.setActions([
     el('button', { class: 'btn btn--sm', onClick: draw }, [icon('refresh', 15)]),
     can('parking_handover') ? el('button', {
-      class: 'btn btn--sm', text: 'Handover', onClick: () => handoverDialog()
+      class: 'btn btn--sm', text: tr('Handover'), onClick: () => handoverDialog()
     }) : null,
     can('parking_rate_save') ? el('button', {
       class: 'btn btn--sm btn--primary', onClick: () => rateDialog(null, draw)
@@ -368,12 +369,12 @@ async function exitDialog(ticket, initialQuote, onDone) {
   const lostTicket = el('input', { type: 'checkbox' });
   const discount = input({ type: 'number', step: '0.01', class: 'input input--num', value: '' });
   const mode = select([
-    { value: 'CASH', label: 'Cash' },
-    { value: 'UPI', label: 'UPI' },
-    { value: 'CARD', label: 'Card' },
-    { value: 'PASS', label: 'Pass (free)' }
+    { value: 'CASH', label: tr('Cash') },
+    { value: 'UPI', label: tr('UPI') },
+    { value: 'CARD', label: tr('Card') },
+    { value: 'PASS', label: tr('Pass (free)') }
   ]);
-  const notes = input({ placeholder: 'Note (optional)' });
+  const notes = input({ placeholder: tr('Note (optional)') });
   const quoteBox = el('div', { class: 'ticket-box' });
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
 
@@ -381,7 +382,7 @@ async function exitDialog(ticket, initialQuote, onDone) {
     const mins = quote.minutes_parked !== undefined ? quote.minutes_parked
       : (Date.now() - new Date(ticket.entry_at)) / 60000;
     clear(quoteBox).append(
-      row('Gaadi', prettyVehicle(ticket.vehicle_no)),
+      row(tr('Vehicle'), prettyVehicle(ticket.vehicle_no)),
       row('Andar se', humanDuration(mins)),
       row('Base fare', money(quote.base_fare || 0)),
       Number(quote.extra_fare) ? row('Extra hours', money(quote.extra_fare)) : el('span'),
@@ -389,7 +390,7 @@ async function exitDialog(ticket, initialQuote, onDone) {
       Number(quote.lost_ticket_fine) ? row('Lost ticket fine', money(quote.lost_ticket_fine)) : el('span'),
       Number(quote.discount) ? row('Discount', `- ${money(quote.discount)}`) : el('span'),
       el('div', { class: 'total-row total-row--grand' }, [
-        el('span', { text: 'Lena hai' }),
+        el('span', { text: tr('To collect') }),
         el('span', { text: money(quote.total_fare || 0) })
       ]),
       quote.free_reason ? el('p', { class: 'faint mt-3', text: `Free: ${quote.free_reason}` }) : null
@@ -425,7 +426,7 @@ async function exitDialog(ticket, initialQuote, onDone) {
     body: el('div', {}, [
       error, quoteBox,
       el('label', { class: 'check mt-3' }, [
-        lostTicket, el('span', { text: 'Ticket gum ho gaya (fine lagega)' })
+        lostTicket, el('span', { text: tr('Ticket lost (a fine applies)') })
       ]),
       el('div', { class: 'field-row' }, [
         field('Discount', discount), field('Payment', mode)
@@ -433,8 +434,8 @@ async function exitDialog(ticket, initialQuote, onDone) {
       field('Note', notes)
     ]),
     actions: [
-      { label: 'Cancel', class: 'btn--ghost' },
-      { label: 'Exit confirm', class: 'btn--primary', onClick: async (close) => {
+      { label: tr('Cancel'), class: 'btn--ghost' },
+      { label: tr('Confirm exit'), class: 'btn--primary', onClick: async (close) => {
           try {
             const data = await api.request('parking_exit', {
               ticket_id: ticket.ticket_id,
@@ -445,8 +446,8 @@ async function exitDialog(ticket, initialQuote, onDone) {
             });
             close(true);
             toastOk(data.fare_display
-              ? `Exit ho gaya \u00B7 ${data.fare_display}`
-              : 'Exit ho gaya.');
+              ? tr('Checked out \u00B7 {amount}', { amount: data.fare_display })
+              : tr('Checked out.'));
             if (data.bill) openPrint(data);
             else printParkingTicket(Object.assign({}, ticket, {
               exit_at: new Date().toISOString(),
@@ -477,15 +478,15 @@ function passDialog(existing, onSave) {
   const mobile = input({ type: 'tel', value: p.mobile || '' });
   const category = select(PARKING_CATEGORY_OPTIONS, { value: p.category_code || '' });
   const passType = select([
-    { value: 'MONTHLY', label: 'Monthly' },
-    { value: 'WEEKLY', label: 'Weekly' }
+    { value: 'MONTHLY', label: tr('Monthly') },
+    { value: 'WEEKLY', label: tr('Weekly') }
   ], { value: p.pass_type || 'MONTHLY' });
   const startDate = input({ type: 'date', value: p.start_date || todayStr() });
   const amount = input({ type: 'number', step: '0.01', class: 'input input--num',
                          value: p.amount || '' });
   const mode = select([
-    { value: 'CASH', label: 'Cash' }, { value: 'UPI', label: 'UPI' },
-    { value: 'CARD', label: 'Card' }
+    { value: 'CASH', label: tr('Cash') }, { value: 'UPI', label: tr('UPI') },
+    { value: 'CARD', label: tr('Card') }
   ]);
   const notes = input({ value: p.notes || '' });
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
@@ -495,10 +496,10 @@ function passDialog(existing, onSave) {
   });
 
   modal({
-    title: existing ? 'Pass edit' : 'Naya monthly pass', width: '560px',
+    title: existing ? 'Pass edit' : tr('New monthly pass'), width: '560px',
     body: el('div', {}, [
       error,
-      field('Gaadi number', vehicle),
+      field(tr('Vehicle number'), vehicle),
       el('div', { class: 'field-row' }, [field('Naam', holder), field('Mobile', mobile)]),
       el('div', { class: 'field-row' }, [field('Type', category), field('Pass', passType)]),
       el('div', { class: 'field-row' }, [
@@ -507,8 +508,8 @@ function passDialog(existing, onSave) {
       field('Note', notes)
     ]),
     actions: [
-      { label: 'Cancel', class: 'btn--ghost' },
-      { label: 'Save', class: 'btn--primary', onClick: async (close) => {
+      { label: tr('Cancel'), class: 'btn--ghost' },
+      { label: tr('Save'), class: 'btn--primary', onClick: async (close) => {
           if (!isVehicleNo(vehicle.value)) {
             error.textContent = 'Gaadi number sahi nahi lag raha.';
             error.style.display = 'block'; return;
@@ -526,7 +527,7 @@ function passDialog(existing, onSave) {
               payment_mode: mode.value,
               notes: notes.value.trim()
             });
-            toastOk('Pass save ho gaya.');
+            toastOk(tr('Pass saved.'));
             close(true); onSave();
           } catch (err) {
             error.textContent = err.message; error.style.display = 'block';
@@ -542,8 +543,8 @@ function rateDialog(existing, onSave) {
                        style: 'text-transform:uppercase' });
   const name = input({ value: r.category_name || '' });
   const rateType = select([
-    { value: 'SLAB', label: 'Slab (base + per hour)' },
-    { value: 'FLAT', label: 'Flat (ek hi rate)' }
+    { value: 'SLAB', label: tr('Slab (base + per hour)') },
+    { value: 'FLAT', label: tr('Flat (one rate)') }
   ], { value: r.rate_type || 'SLAB' });
   const num = (v) => input({ type: 'number', step: '0.01', class: 'input input--num',
                              value: v === undefined || v === null ? '' : String(v) });
@@ -565,11 +566,11 @@ function rateDialog(existing, onSave) {
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
 
   modal({
-    title: existing ? 'Rate edit' : 'Nayi parking category', width: '680px',
+    title: existing ? 'Rate edit' : tr('New parking category'), width: '680px',
     body: el('div', {}, [
       error,
       el('div', { class: 'field-row' }, [
-        field('Code', code, { hint: 'Jaise 2W, 4W, SUV' }), field('Naam', name),
+        field('Code', code, { hint: tr('For example 2W, 4W, SUV') }), field('Naam', name),
         field('Rate type', rateType)
       ]),
       el('div', { class: 'field-row' }, [
@@ -577,8 +578,8 @@ function rateDialog(existing, onSave) {
         field('Extra / hour', extra)
       ]),
       el('div', { class: 'field-row' }, [
-        field('Flat rate', flat, { hint: 'Sirf FLAT type ke liye' }),
-        field('Daily cap', cap, { hint: 'Ek din mein max' }),
+        field('Flat rate', flat, { hint: tr('Only for the FLAT type') }),
+        field('Daily cap', cap, { hint: tr('Maximum in a day') }),
         field('Grace minutes', grace)
       ]),
       el('div', { class: 'field-row' }, [
@@ -589,17 +590,17 @@ function rateDialog(existing, onSave) {
         field('Night from', nightFrom), field('Night to', nightTo)
       ]),
       el('div', { class: 'field-row' }, [
-        field('Total slots', slots), field('Slot prefix', prefix, { hint: 'Jaise A, B2' })
+        field('Total slots', slots), field('Slot prefix', prefix, { hint: tr('For example A, B2') })
       ]),
       el('div', { class: 'field-row' }, [
         field('Monthly pass', monthly), field('Weekly pass', weekly)
       ])
     ]),
     actions: [
-      { label: 'Cancel', class: 'btn--ghost' },
-      { label: 'Save', class: 'btn--primary', onClick: async (close) => {
+      { label: tr('Cancel'), class: 'btn--ghost' },
+      { label: tr('Save'), class: 'btn--primary', onClick: async (close) => {
           if (!code.value.trim()) {
-            error.textContent = 'Category code daaliye.';
+            error.textContent = tr('Enter a category code.');
             error.style.display = 'block'; return;
           }
           const n = (node) => Number(node.value) || 0;
@@ -617,7 +618,7 @@ function rateDialog(existing, onSave) {
               night_from: nightFrom.value, night_to: nightTo.value,
               is_active: true
             });
-            toastOk('Rate save ho gaya.');
+            toastOk(tr('Rate saved.'));
             close(true); onSave();
           } catch (err) {
             error.textContent = err.message; error.style.display = 'block';
@@ -644,40 +645,40 @@ function handoverDialog() {
       clear(out).append(
         el('div', { class: 'grid grid--stats mb-3' }, [
           el('div', { class: 'stat' }, [
-            el('p', { class: 'stat__label', text: 'Entries' }),
+            el('p', { class: 'stat__label', text: tr('Entries') }),
             el('p', { class: 'stat__value', text: String((data && data.entries) || 0) })
           ]),
           el('div', { class: 'stat' }, [
-            el('p', { class: 'stat__label', text: 'Exits' }),
+            el('p', { class: 'stat__label', text: tr('Exits') }),
             el('p', { class: 'stat__value', text: String((data && data.exits) || 0) })
           ]),
           el('div', { class: 'stat' }, [
-            el('p', { class: 'stat__label', text: 'Collection' }),
+            el('p', { class: 'stat__label', text: tr('Collection') }),
             el('p', { class: 'stat__value', text: money((data && data.collection) || 0) })
           ])
         ]),
         table([
-          { label: 'Operator', get: (o) => o.full_name || o.user_id },
-          { label: 'Entries', get: (o) => o.entries, align: 'right' },
-          { label: 'Exits', get: (o) => o.exits, align: 'right' },
-          { label: 'Cash', get: (o) => money(o.cash), align: 'right' },
-          { label: 'UPI', get: (o) => money(o.upi), align: 'right' },
-          { label: 'Total', get: (o) => money(o.total), align: 'right', class: 'is-strong' }
-        ], rows, { empty: 'Is range mein koi activity nahi.' })
+          { label: tr('Operator'), get: (o) => o.full_name || o.user_id },
+          { label: tr('Entries'), get: (o) => o.entries, align: 'right' },
+          { label: tr('Exits'), get: (o) => o.exits, align: 'right' },
+          { label: tr('Cash'), get: (o) => money(o.cash), align: 'right' },
+          { label: tr('UPI'), get: (o) => money(o.upi), align: 'right' },
+          { label: tr('Total'), get: (o) => money(o.total), align: 'right', class: 'is-strong' }
+        ], rows, { empty: tr('No activity in this range.') })
       );
     } catch (err) {
-      clear(out).appendChild(emptyState('Handover load nahi hua.', err.message));
+      clear(out).appendChild(emptyState(tr('Could not load the handover.'), err.message));
     }
   }
 
   [from, to, allOps].forEach((n) => n.addEventListener('change', run));
 
   modal({
-    title: 'Shift handover', width: '720px',
+    title: tr('Shift handover'), width: '720px',
     body: el('div', {}, [
       el('div', { class: 'field-row' }, [
         field('From', from), field('To', to),
-        el('label', { class: 'check' }, [allOps, el('span', { text: 'Sab operators' })])
+        el('label', { class: 'check' }, [allOps, el('span', { text: tr('All operators') })])
       ]),
       out
     ])
@@ -691,7 +692,7 @@ function handoverDialog() {
 
 export function install() {
   registerView('PARKING', {
-    title: 'Parking', subtitle: 'F3 = entry, F4 = exit',
+    title: tr('Parking'), subtitle: tr('F3 = check in, F4 = check out'),
     guard: 'parking_live_list', render: renderParking
   });
 }

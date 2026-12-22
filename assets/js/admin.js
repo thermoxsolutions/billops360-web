@@ -10,6 +10,7 @@
  *************************************************************************/
 
 import { api } from './api.js';
+import { t as tr } from './i18n.js';
 import { registerView, go } from './app.js';
 import { store, setSession } from './store.js';
 import {
@@ -78,7 +79,7 @@ async function renderAdmin(mount, params, ctx) {
       else if (tab === 'tickets') await drawTickets();
       else await drawAudit();
     } catch (err) {
-      clear(body).appendChild(emptyState('Load nahi ho paaya.', err.message));
+      clear(body).appendChild(emptyState(tr('Could not load.'), err.message));
     }
   }
 
@@ -98,25 +99,25 @@ async function renderAdmin(mount, params, ctx) {
       ]),
       data.recent_tenants && data.recent_tenants.length ? el('div', { class: 'card' }, [
         el('div', { class: 'card__head' }, [
-          el('span', { class: 'card__title', text: 'Naye businesses' })
+          el('span', { class: 'card__title', text: tr('New businesses') })
         ]),
         table([
-          { label: 'Business', get: (x) => x.business_name, class: 'is-strong' },
-          { label: 'ID', get: (x) => x.tenant_id },
-          { label: 'Type', get: (x) => x.business_type },
-          { label: 'Status', get: (x) => statusBadge(x.status) },
-          { label: 'Bana', get: (x) => fmtDate(x.created_at) }
+          { label: tr('Business'), get: (x) => x.business_name, class: 'is-strong' },
+          { label: tr('ID'), get: (x) => x.tenant_id },
+          { label: tr('Type'), get: (x) => x.business_type },
+          { label: tr('Status'), get: (x) => statusBadge(x.status) },
+          { label: tr('Created'), get: (x) => fmtDate(x.created_at) }
         ], data.recent_tenants, { rowClick: (x) => tenantSheet(x.tenant_id, draw) })
       ]) : null,
       data.expiring_soon && data.expiring_soon.length ? el('div', { class: 'card mt-4' }, [
         el('div', { class: 'card__head' }, [
-          el('span', { class: 'card__title', text: 'Jald expire hone wale' })
+          el('span', { class: 'card__title', text: tr('Expiring soon') })
         ]),
         table([
-          { label: 'Business', get: (x) => x.business_name, class: 'is-strong' },
-          { label: 'Plan', get: (x) => x.plan_code },
-          { label: 'Din bache', get: (x) => x.days_left, align: 'right' },
-          { label: 'Valid till', get: (x) => fmtDate(x.trial_end_at || x.paid_until_at) }
+          { label: tr('Business'), get: (x) => x.business_name, class: 'is-strong' },
+          { label: tr('Plan'), get: (x) => x.plan_code },
+          { label: tr('Days left'), get: (x) => x.days_left, align: 'right' },
+          { label: tr('Valid till'), get: (x) => fmtDate(x.trial_end_at || x.paid_until_at) }
         ], data.expiring_soon, { rowClick: (x) => tenantSheet(x.tenant_id, draw) })
       ]) : null
     );
@@ -138,13 +139,13 @@ async function renderAdmin(mount, params, ctx) {
 
   /* ---- Tenants ---- */
   async function drawTenants() {
-    const search = input({ placeholder: 'Business ka naam, ID ya email' });
+    const search = input({ placeholder: tr('Business name, ID or email') });
     const filter = select([
-      { value: '', label: 'Sab' },
-      { value: 'TRIAL', label: 'Trial' },
-      { value: 'ACTIVE', label: 'Active' },
-      { value: 'EXPIRED', label: 'Expired' },
-      { value: 'SUSPENDED', label: 'Suspended' }
+      { value: '', label: tr('All') },
+      { value: 'TRIAL', label: tr('Trial') },
+      { value: 'ACTIVE', label: tr('Active') },
+      { value: 'EXPIRED', label: tr('Expired') },
+      { value: 'SUSPENDED', label: tr('Suspended') }
     ]);
     const out = el('div', { class: 'mt-3' });
 
@@ -154,17 +155,17 @@ async function renderAdmin(mount, params, ctx) {
         search: search.value.trim(), filter: filter.value
       });
       clear(out).appendChild(table([
-        { label: 'Business', get: (x) => x.business_name, class: 'is-strong' },
-        { label: 'ID', get: (x) => x.tenant_id },
-        { label: 'Type', get: (x) => x.business_type },
-        { label: 'Owner', get: (x) => x.owner_email },
-        { label: 'Plan', get: (x) => x.plan_code || 'TRIAL' },
-        { label: 'Status', get: (x) => statusBadge(x.status) },
-        { label: 'Din bache', get: (x) => x.days_left !== undefined ? x.days_left : '\u2014',
+        { label: tr('Business'), get: (x) => x.business_name, class: 'is-strong' },
+        { label: tr('ID'), get: (x) => x.tenant_id },
+        { label: tr('Type'), get: (x) => x.business_type },
+        { label: tr('Owner'), get: (x) => x.owner_email },
+        { label: tr('Plan'), get: (x) => x.plan_code || 'TRIAL' },
+        { label: tr('Status'), get: (x) => statusBadge(x.status) },
+        { label: tr('Days left'), get: (x) => x.days_left !== undefined ? x.days_left : '\u2014',
           align: 'right' },
-        { label: 'Bana', get: (x) => fmtDate(x.created_at) }
+        { label: tr('Created'), get: (x) => fmtDate(x.created_at) }
       ], list(data, 'tenants'), {
-        empty: 'Koi business nahi mila.',
+        empty: tr('No businesses found.'),
         rowClick: (x) => tenantSheet(x.tenant_id, run)
       }));
     }
@@ -187,11 +188,11 @@ async function renderAdmin(mount, params, ctx) {
   /* ---- Tokens ---- */
   async function drawTokens() {
     const status = select([
-      { value: '', label: 'Sab' },
-      { value: 'UNUSED', label: 'Unused' },
-      { value: 'ASSIGNED', label: 'Assigned' },
-      { value: 'USED', label: 'Used' },
-      { value: 'REVOKED', label: 'Revoked' }
+      { value: '', label: tr('All') },
+      { value: 'UNUSED', label: tr('Unused') },
+      { value: 'ASSIGNED', label: tr('Assigned') },
+      { value: 'USED', label: tr('Used') },
+      { value: 'REVOKED', label: tr('Revoked') }
     ]);
     const out = el('div', { class: 'mt-3' });
 
@@ -201,19 +202,19 @@ async function renderAdmin(mount, params, ctx) {
                                      { status: status.value, limit: 300 });
       const tokens = list(data, 'tokens');
       clear(out).appendChild(table([
-        { label: 'Token', get: (t) => el('span', { class: 'mono', text: t.token_code }),
+        { label: tr('Token'), get: (t) => el('span', { class: 'mono', text: t.token_code }),
           class: 'is-strong' },
-        { label: 'Type', get: (t) => badge(t.token_type || '', 'info') },
-        { label: 'Plan', get: (t) => t.plan_code || '\u2014' },
-        { label: 'Value', get: (t) => t.value_num || '\u2014', align: 'right' },
-        { label: 'Status', get: (t) => badge(t.status || '',
+        { label: tr('Type'), get: (t) => badge(t.token_type || '', 'info') },
+        { label: tr('Plan'), get: (t) => t.plan_code || '\u2014' },
+        { label: tr('Value'), get: (t) => t.value_num || '\u2014', align: 'right' },
+        { label: tr('Status'), get: (t) => badge(t.status || '',
             String(t.status) === 'USED' ? 'ok'
               : (String(t.status) === 'REVOKED' ? 'err' : 'warn')) },
-        { label: 'Business', get: (t) => t.tenant_id || '\u2014' },
-        { label: 'Batch', get: (t) => t.batch_id || '\u2014' },
-        { label: 'Bana', get: (t) => fmtDate(t.created_at) }
+        { label: tr('Business'), get: (t) => t.tenant_id || '\u2014' },
+        { label: tr('Batch'), get: (t) => t.batch_id || '\u2014' },
+        { label: tr('Created'), get: (t) => fmtDate(t.created_at) }
       ], tokens, {
-        empty: 'Koi token nahi.',
+        empty: tr('No tokens.'),
         rowClick: (t) => tokenDialog(t, run)
       }));
     }
@@ -240,14 +241,14 @@ async function renderAdmin(mount, params, ctx) {
            [icon('plus', 15), 'Naya plan'])
       ]),
       table([
-        { label: 'Code', get: (p) => p.plan_code, class: 'is-strong' },
-        { label: 'Naam', get: (p) => p.plan_name },
-        { label: 'Price', get: (p) => money(p.price_inr), align: 'right' },
-        { label: 'Din', get: (p) => p.duration_days, align: 'right' },
-        { label: 'Bills', get: (p) => Number(p.bill_credits) < 0 ? 'Unlimited' : p.bill_credits,
+        { label: tr('Code'), get: (p) => p.plan_code, class: 'is-strong' },
+        { label: tr('Name'), get: (p) => p.plan_name },
+        { label: tr('Price'), get: (p) => money(p.price_inr), align: 'right' },
+        { label: tr('Days'), get: (p) => p.duration_days, align: 'right' },
+        { label: tr('Bills'), get: (p) => Number(p.bill_credits) < 0 ? 'Unlimited' : p.bill_credits,
           align: 'right' },
-        { label: 'WhatsApp', get: (p) => p.wa_credits, align: 'right' },
-        { label: 'Active', get: (p) => badge(
+        { label: tr('WhatsApp'), get: (p) => p.wa_credits, align: 'right' },
+        { label: tr('Active'), get: (p) => badge(
             p.is_active === false || p.is_active === 'false' ? 'Off' : 'On',
             p.is_active === false || p.is_active === 'false' ? 'err' : 'ok') }
       ], list(data, 'plans'), { rowClick: (p) => planDialog(p, draw) })
@@ -258,21 +259,21 @@ async function renderAdmin(mount, params, ctx) {
   async function drawLedger() {
     const data = await api.request('admin_ledger_list', { limit: 300 });
     clear(body).appendChild(table([
-      { label: 'Date', get: (r) => fmtDateTime(r.created_at) },
-      { label: 'Business', get: (r) => r.tenant_id },
-      { label: 'Type', get: (r) => badge(r.entry_type || r.type || '', 'info') },
-      { label: 'Plan / token', get: (r) => r.plan_code || r.token_code || '\u2014' },
-      { label: 'Amount', get: (r) => money(r.amount), align: 'right', class: 'is-strong' },
-      { label: 'Note', get: (r) => r.notes || r.reason || '' }
-    ], list(data, 'entries'), { empty: 'Koi ledger entry nahi.' }));
+      { label: tr('Date'), get: (r) => fmtDateTime(r.created_at) },
+      { label: tr('Business'), get: (r) => r.tenant_id },
+      { label: tr('Type'), get: (r) => badge(r.entry_type || r.type || '', 'info') },
+      { label: tr('Plan / token'), get: (r) => r.plan_code || r.token_code || '\u2014' },
+      { label: tr('Amount'), get: (r) => money(r.amount), align: 'right', class: 'is-strong' },
+      { label: tr('Note'), get: (r) => r.notes || r.reason || '' }
+    ], list(data, 'entries'), { empty: tr('No ledger entries.') }));
   }
 
   /* ---- Tickets ---- */
   async function drawTickets() {
     const status = select([
-      { value: '', label: 'Sab' },
-      { value: 'OPEN', label: 'Open' },
-      { value: 'CLOSED', label: 'Closed' }
+      { value: '', label: tr('All') },
+      { value: 'OPEN', label: tr('Open') },
+      { value: 'CLOSED', label: tr('Closed') }
     ]);
     const out = el('div', { class: 'mt-3' });
 
@@ -280,16 +281,16 @@ async function renderAdmin(mount, params, ctx) {
       clear(out).appendChild(spinner());
       const data = await api.request('admin_tickets_list', { status: status.value });
       clear(out).appendChild(table([
-        { label: 'Ticket', get: (t) => t.ticket_id, class: 'is-strong' },
-        { label: 'Business', get: (t) => t.tenant_id },
-        { label: 'Subject', get: (t) => t.subject },
-        { label: 'Priority', get: (t) => badge(t.priority || 'NORMAL',
+        { label: tr('Ticket'), get: (t) => t.ticket_id, class: 'is-strong' },
+        { label: tr('Business'), get: (t) => t.tenant_id },
+        { label: tr('Subject'), get: (t) => t.subject },
+        { label: tr('Priority'), get: (t) => badge(t.priority || 'NORMAL',
             String(t.priority) === 'HIGH' ? 'err' : 'neutral') },
-        { label: 'Status', get: (t) => badge(t.status || 'OPEN',
+        { label: tr('Status'), get: (t) => badge(t.status || 'OPEN',
             String(t.status) === 'CLOSED' ? 'ok' : 'warn') },
-        { label: 'Aaya', get: (t) => fmtDateTime(t.created_at) }
+        { label: tr('Received'), get: (t) => fmtDateTime(t.created_at) }
       ], list(data, 'tickets'), {
-        empty: 'Koi ticket nahi.',
+        empty: tr('No tickets.'),
         rowClick: (t) => ticketReplyDialog(t, run)
       }));
     }
@@ -301,8 +302,8 @@ async function renderAdmin(mount, params, ctx) {
 
   /* ---- Audit ---- */
   async function drawAudit() {
-    const tenantId = input({ placeholder: 'Tenant ID (khali = sab)' });
-    const action = input({ placeholder: 'Action (khali = sab)' });
+    const tenantId = input({ placeholder: tr('Tenant ID (blank = all)') });
+    const action = input({ placeholder: tr('Action (blank = all)') });
     const out = el('div', { class: 'mt-3' });
 
     async function run() {
@@ -311,13 +312,13 @@ async function renderAdmin(mount, params, ctx) {
         tenant_id: tenantId.value.trim(), action: action.value.trim(), limit: 300
       });
       clear(out).appendChild(table([
-        { label: 'Time', get: (r) => fmtDateTime(r.created_at) },
-        { label: 'Business', get: (r) => r.tenant_id || '\u2014' },
-        { label: 'Actor', get: (r) => r.actor_email || r.user_id || '\u2014' },
-        { label: 'Action', get: (r) => r.action },
-        { label: 'Entity', get: (r) => `${r.entity || ''} ${r.entity_id || ''}`.trim() },
-        { label: 'Reason', get: (r) => r.reason || r.new_value || '' }
-      ], list(data, 'logs'), { empty: 'Koi audit entry nahi.' }));
+        { label: tr('Time'), get: (r) => fmtDateTime(r.created_at) },
+        { label: tr('Business'), get: (r) => r.tenant_id || '\u2014' },
+        { label: tr('Actor'), get: (r) => r.actor_email || r.user_id || '\u2014' },
+        { label: tr('Action'), get: (r) => r.action },
+        { label: tr('Entity'), get: (r) => `${r.entity || ''} ${r.entity_id || ''}`.trim() },
+        { label: tr('Reason'), get: (r) => r.reason || r.new_value || '' }
+      ], list(data, 'logs'), { empty: tr('No audit entries.') }));
     }
 
     [tenantId, action].forEach((n) => n.addEventListener('input', debounce(run, 320)));
@@ -341,13 +342,13 @@ async function renderAdmin(mount, params, ctx) {
 
 async function tenantSheet(tenantId, onChange) {
   const body = el('div', {}, [spinner()]);
-  const dialog = modal({ title: 'Business', body, width: '820px' });
+  const dialog = modal({ title: tr('Business'), body, width: '820px' });
 
   let data;
   try {
     data = await api.request('admin_tenant_get', { tenant_id: tenantId });
   } catch (err) {
-    clear(body).appendChild(emptyState('Load nahi hua.', err.message));
+    clear(body).appendChild(emptyState(tr('Could not load.'), err.message));
     return;
   }
 
@@ -375,29 +376,28 @@ async function tenantSheet(tenantId, onChange) {
     ]),
     el('div', { class: 'card mb-3' }, [
       el('div', { class: 'card__head' }, [
-        el('span', { class: 'card__title', text: 'Modules' })
+        el('span', { class: 'card__title', text: tr('Modules') })
       ]),
       el('div', { class: 'row' }, MODULE_KEYS.map((key) =>
         badge(MODULE_LABEL[key], modules[key] === true || modules[key] === 'true'
           ? 'ok' : 'neutral')))
     ]),
     el('div', { class: 'btn-row' }, [
-      el('button', { class: 'btn btn--sm', text: 'Validity badhaiye',
+      el('button', { class: 'btn btn--sm', text: tr('Extend validity'),
                      onClick: () => extendDialog(t, refresh) }),
-      el('button', { class: 'btn btn--sm', text: 'Modules',
+      el('button', { class: 'btn btn--sm', text: tr('Modules'),
                      onClick: () => modulesDialog(t, refresh) }),
-      el('button', { class: 'btn btn--sm', text: 'Credits',
+      el('button', { class: 'btn btn--sm', text: tr('Credits'),
                      onClick: () => creditsDialog(t, refresh) }),
-      el('button', { class: 'btn btn--sm', text: 'Status badliye',
+      el('button', { class: 'btn btn--sm', text: tr('Change status'),
                      onClick: () => statusDialog(t, refresh) }),
-      el('button', { class: 'btn btn--sm', text: 'Backup lijiye',
+      el('button', { class: 'btn btn--sm', text: tr('Take backup'),
                      onClick: () => backupTenant(t) }),
-      el('button', { class: 'btn btn--sm btn--primary', text: 'Support View kholiye',
+      el('button', { class: 'btn btn--sm btn--primary', text: tr('Open Support View'),
                      onClick: () => supportView(t, dialog) })
     ]),
     el('p', { class: 'faint mt-3',
-              text: 'Support View read-only hai: wajah likhni padegi, audit log mein entry '
-                  + 'jayegi, aur andar se kuch badla nahi ja sakta.' })
+              text: tr('Support View is read-only: you must give a reason, it is written to the audit log, and nothing can be changed from inside.') })
   );
 
   async function refresh() {
@@ -420,13 +420,13 @@ function extendDialog(t, onDone) {
     title: `Validity badhaiye \u00B7 ${t.business_name}`, width: '400px',
     body: el('div', {}, [field('Kitne din', days)]),
     actions: [
-      { label: 'Cancel', class: 'btn--ghost' },
-      { label: 'Badhaiye', class: 'btn--primary', onClick: async (close) => {
+      { label: tr('Cancel'), class: 'btn--ghost' },
+      { label: tr('Extend'), class: 'btn--primary', onClick: async (close) => {
           try {
             await api.request('admin_tenant_extend', {
               tenant_id: t.tenant_id, days: Number(days.value) || 0
             });
-            toastOk('Validity badh gayi.');
+            toastOk(tr('Validity extended.'));
             close(true); onDone();
           } catch (err) { toastErr(err.message); }
         } }
@@ -443,22 +443,22 @@ function modulesDialog(t, onDone) {
     boxes[key] = cb;
     return el('label', { class: 'check' }, [cb, el('span', { text: MODULE_LABEL[key] })]);
   });
-  const reason = input({ placeholder: 'Wajah (audit ke liye)' });
+  const reason = input({ placeholder: tr('Reason (for the audit log)') });
 
   modal({
     title: `Modules \u00B7 ${t.business_name}`, width: '440px',
     body: el('div', {}, [...rows, el('div', { class: 'mt-3' }, [field('Reason', reason)])]),
     actions: [
-      { label: 'Cancel', class: 'btn--ghost' },
-      { label: 'Save', class: 'btn--primary', onClick: async (close) => {
-          if (reason.value.trim().length < 3) { toastErr('Wajah likhiye.'); return; }
+      { label: tr('Cancel'), class: 'btn--ghost' },
+      { label: tr('Save'), class: 'btn--primary', onClick: async (close) => {
+          if (reason.value.trim().length < 3) { toastErr(tr('Please write a reason.')); return; }
           const modules = {};
           for (const key of MODULE_KEYS) modules[key] = boxes[key].checked;
           try {
             await api.request('admin_tenant_modules', {
               tenant_id: t.tenant_id, modules, reason: reason.value.trim()
             });
-            toastOk('Modules update ho gaye.');
+            toastOk(tr('Modules updated.'));
             close(true); onDone();
           } catch (err) { toastErr(err.message); }
         } }
@@ -474,19 +474,19 @@ function creditsDialog(t, onDone) {
   modal({
     title: `Credits \u00B7 ${t.business_name}`, width: '440px',
     body: el('div', {}, [
-      field('Bill credits', bills, { hint: '-1 = unlimited' }),
+      field('Bill credits', bills, { hint: tr('-1 = unlimited') }),
       field('WhatsApp credits', wa)
     ]),
     actions: [
-      { label: 'Cancel', class: 'btn--ghost' },
-      { label: 'Save', class: 'btn--primary', onClick: async (close) => {
+      { label: tr('Cancel'), class: 'btn--ghost' },
+      { label: tr('Save'), class: 'btn--primary', onClick: async (close) => {
           try {
             await api.request('admin_tenant_credits', {
               tenant_id: t.tenant_id,
               bill_credits: Number(bills.value) || 0,
               wa_credits: Number(wa.value) || 0
             });
-            toastOk('Credits update ho gaye.');
+            toastOk(tr('Credits updated.'));
             close(true); onDone();
           } catch (err) { toastErr(err.message); }
         } }
@@ -496,27 +496,26 @@ function creditsDialog(t, onDone) {
 
 function statusDialog(t, onDone) {
   const status = select([
-    { value: 'TRIAL', label: 'Trial' },
-    { value: 'ACTIVE', label: 'Active' },
-    { value: 'EXPIRED', label: 'Expired' },
-    { value: 'SUSPENDED', label: 'Suspended' }
+    { value: 'TRIAL', label: tr('Trial') },
+    { value: 'ACTIVE', label: tr('Active') },
+    { value: 'EXPIRED', label: tr('Expired') },
+    { value: 'SUSPENDED', label: tr('Suspended') }
   ], { value: t.status });
   modal({
     title: `Status \u00B7 ${t.business_name}`, width: '400px',
     body: el('div', {}, [
       field('Status', status),
       el('p', { class: 'faint',
-                text: 'Suspend karne par writes band ho jaate hain, lekin data padhna aur '
-                    + 'export karna chalu rehta hai.' })
+                text: tr('Suspending stops writes, but reading and exporting data keeps working.') })
     ]),
     actions: [
-      { label: 'Cancel', class: 'btn--ghost' },
-      { label: 'Badliye', class: 'btn--primary', onClick: async (close) => {
+      { label: tr('Cancel'), class: 'btn--ghost' },
+      { label: tr('Change'), class: 'btn--primary', onClick: async (close) => {
           try {
             await api.request('admin_tenant_status', {
               tenant_id: t.tenant_id, status: status.value
             });
-            toastOk('Status badal gaya.');
+            toastOk(tr('Status changed.'));
             close(true); onDone();
           } catch (err) { toastErr(err.message); }
         } }
@@ -528,31 +527,30 @@ async function backupTenant(t) {
   const reason = 'Super Admin ne manual backup liya';
   try {
     const data = await api.request('admin_backup', { tenant_id: t.tenant_id, reason });
-    toastOk(data && data.file_name ? `Backup: ${data.file_name}` : 'Backup ban gaya.');
+    toastOk(data && data.file_name ? `Backup: ${data.file_name}` : tr('Backup created.'));
   } catch (err) { toastErr(err.message); }
 }
 
 function supportView(t, parentDialog) {
   const reason = textarea({ rows: '3',
-    placeholder: 'Jaise: owner ne ticket #12 mein GST mismatch bataya hai' });
+    placeholder: tr('For example: the owner reported a GST mismatch in ticket #12') });
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
 
   modal({
-    title: 'Support View kholiye', width: '520px',
+    title: tr('Open Support View'), width: '520px',
     body: el('div', {}, [
       error,
       el('div', { class: 'banner banner--warn' }, [
         el('span', { class: 'banner__text',
-                     text: 'Ye read-only access hai. Aap kuch badal nahi payenge, '
-                         + 'aur ye entry business ke audit log mein dikhegi.' })
+                     text: tr('This is read-only access. You will not be able to change anything, and this entry appears in the business\'s audit log.') })
       ]),
-      field('Wajah (zaroori)', reason)
+      field(tr('Reason (required)'), reason)
     ]),
     actions: [
-      { label: 'Cancel', class: 'btn--ghost' },
-      { label: 'Kholiye', class: 'btn--primary', onClick: async (close) => {
+      { label: tr('Cancel'), class: 'btn--ghost' },
+      { label: tr('Open'), class: 'btn--primary', onClick: async (close) => {
           if (reason.value.trim().length < 5) {
-            showErr(error, 'Thodi detail mein wajah likhiye.'); return;
+            showErr(error, tr('Please give the reason in a little detail.')); return;
           }
           try {
             const data = await api.request('admin_support_view', {
@@ -586,17 +584,17 @@ function tenantCreateDialog(onDone) {
   const ownerName = input({});
   const email = input({ type: 'email' });
   const mobile = input({ type: 'tel' });
-  const password = input({ type: 'password', placeholder: 'Owner ka pehla password' });
-  const stateCode = select([{ value: '', label: 'State' }].concat(STATE_OPTIONS));
+  const password = input({ type: 'password', placeholder: tr('Owner\'s first password') });
+  const stateCode = select([{ value: '', label: tr('State') }].concat(STATE_OPTIONS));
   const city = input({});
   const pincode = input({});
   const gstin = input({ style: 'text-transform:uppercase' });
   const address = input({});
-  const reason = input({ placeholder: 'Wajah (audit ke liye)' });
+  const reason = input({ placeholder: tr('Reason (for the audit log)') });
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
 
   modal({
-    title: 'Naya business banaiye', width: '680px',
+    title: tr('Create a business'), width: '680px',
     body: el('div', {}, [
       error,
       field('Business naam', businessName),
@@ -612,13 +610,13 @@ function tenantCreateDialog(onDone) {
       field('Reason', reason)
     ]),
     actions: [
-      { label: 'Cancel', class: 'btn--ghost' },
-      { label: 'Banaiye', class: 'btn--primary', onClick: async (close) => {
+      { label: tr('Cancel'), class: 'btn--ghost' },
+      { label: tr('Create'), class: 'btn--primary', onClick: async (close) => {
           const mob = normalizeMobile(mobile.value);
           if (!businessName.value.trim()) { showErr(error, 'Business naam daaliye.'); return; }
-          if (!email.value.trim()) { showErr(error, 'Email daaliye.'); return; }
-          if (password.value.length < 8) { showErr(error, 'Password 8+ characters ka ho.'); return; }
-          if (!mob) { showErr(error, 'Mobile sahi nahi lag raha.'); return; }
+          if (!email.value.trim()) { showErr(error, tr('Enter an email.')); return; }
+          if (password.value.length < 8) { showErr(error, tr('The password must be 8+ characters.')); return; }
+          if (!mob) { showErr(error, tr('That mobile does not look right.')); return; }
           if (!stateCode.value) { showErr(error, 'State chuniye.'); return; }
           try {
             await api.request('admin_tenant_create', {
@@ -631,7 +629,7 @@ function tenantCreateDialog(onDone) {
               pincode: pincode.value.trim(), gstin: gstin.value.trim().toUpperCase(),
               address: address.value.trim(), reason: reason.value.trim()
             });
-            toastOk('Business ban gaya.');
+            toastOk(tr('Business created.'));
             close(true); onDone();
           } catch (err) { showErr(error, err.message); }
         } }
@@ -645,27 +643,27 @@ function tenantCreateDialog(onDone) {
 
 function tokenGenerateDialog(onDone) {
   const type = select([
-    { value: 'PLAN', label: 'Plan token (validity deta hai)' },
-    { value: 'BILL_CREDIT', label: 'Bill credits' },
-    { value: 'WA_CREDIT', label: 'WhatsApp credits' },
-    { value: 'DAYS', label: 'Extra din' }
+    { value: 'PLAN', label: tr('Plan token (grants validity)') },
+    { value: 'BILL_CREDIT', label: tr('Bill credits') },
+    { value: 'WA_CREDIT', label: tr('WhatsApp credits') },
+    { value: 'DAYS', label: tr('Extra days') }
   ]);
-  const planCode = input({ placeholder: 'Jaise PRO_YEARLY' });
+  const planCode = input({ placeholder: tr('For example PRO_YEARLY') });
   const value = input({ type: 'number', class: 'input input--num', value: '' });
   const count = input({ type: 'number', class: 'input input--num', value: '10' });
   const shelfDays = input({ type: 'number', class: 'input input--num', value: '365' });
   const notes = input({});
-  const reason = input({ placeholder: 'Wajah' });
+  const reason = input({ placeholder: tr('Reason') });
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
 
   modal({
-    title: 'Tokens banaiye', width: '560px',
+    title: tr('Generate tokens'), width: '560px',
     body: el('div', {}, [
       error,
       field('Token type', type),
       el('div', { class: 'field-row' }, [
-        field('Plan code', planCode, { hint: 'Sirf PLAN type ke liye' }),
-        field('Value', value, { hint: 'Credits ya din ki ginti' })
+        field('Plan code', planCode, { hint: tr('Only for the PLAN type') }),
+        field('Value', value, { hint: tr('Number of credits or days') })
       ]),
       el('div', { class: 'field-row' }, [
         field('Kitne tokens', count), field('Shelf life (din)', shelfDays)
@@ -673,8 +671,8 @@ function tokenGenerateDialog(onDone) {
       el('div', { class: 'field-row' }, [field('Note', notes), field('Reason', reason)])
     ]),
     actions: [
-      { label: 'Cancel', class: 'btn--ghost' },
-      { label: 'Banaiye', class: 'btn--primary', onClick: async (close) => {
+      { label: tr('Cancel'), class: 'btn--ghost' },
+      { label: tr('Create'), class: 'btn--primary', onClick: async (close) => {
           try {
             const data = await api.request('admin_tokens_generate', {
               token_type: type.value, plan_code: planCode.value.trim().toUpperCase(),
@@ -702,8 +700,8 @@ function showGenerated(tokens, batchId) {
       el('textarea', { class: 'input input--area mono', rows: '10', readonly: true },
          codes),
       el('div', { class: 'btn-row mt-3' }, [
-        el('button', { class: 'btn btn--sm', text: 'Copy',
-                       onClick: async () => { await copyText(codes); toastOk('Copy ho gaya.'); } }),
+        el('button', { class: 'btn btn--sm', text: tr('Copy'),
+                       onClick: async () => { await copyText(codes); toastOk(tr('Copied.')); } }),
         el('button', { class: 'btn btn--sm',
                        onClick: () => download(`tokens-${batchId || todayStr()}.txt`,
                                                codes, 'text/plain') },
@@ -714,30 +712,30 @@ function showGenerated(tokens, batchId) {
 }
 
 function tokenDialog(t, onDone) {
-  const tenantId = input({ placeholder: 'TNT-10001', value: t.tenant_id || '' });
-  const actions = [{ label: 'Band', class: 'btn--ghost' }];
+  const tenantId = input({ placeholder: tr('TNT-10001'), value: t.tenant_id || '' });
+  const actions = [{ label: tr('Disable'), class: 'btn--ghost' }];
 
   if (String(t.status) !== 'USED' && String(t.status) !== 'REVOKED') {
     actions.push({
-      label: 'Assign kijiye', class: 'btn--primary',
+      label: tr('Assign'), class: 'btn--primary',
       onClick: async (close) => {
-        if (!tenantId.value.trim()) { toastErr('Tenant ID daaliye.'); return; }
+        if (!tenantId.value.trim()) { toastErr(tr('Enter a tenant ID.')); return; }
         try {
           await api.request('admin_token_assign', {
             token_code: t.token_code, tenant_id: tenantId.value.trim()
           });
-          toastOk('Token assign ho gaya.');
+          toastOk(tr('Token assigned.'));
           close(true); onDone();
         } catch (err) { toastErr(err.message); }
       }
     });
     actions.push({
-      label: 'Revoke', class: 'btn--danger',
+      label: tr('Revoke'), class: 'btn--danger',
       onClick: async (close) => {
-        if (!(await confirmBox('Ye token revoke kar dein?', { danger: true }))) return;
+        if (!(await confirmBox(tr('Revoke this token?'), { danger: true }))) return;
         try {
           await api.request('admin_token_revoke', { token_code: t.token_code });
-          toastOk('Token revoke ho gaya.');
+          toastOk(tr('Token revoked.'));
           close(true); onDone();
         } catch (err) { toastErr(err.message); }
       }
@@ -751,8 +749,8 @@ function tokenDialog(t, onDone) {
                 text: `${t.token_type || ''} \u00B7 ${t.plan_code || ''} \u00B7 ${t.status || ''}` }),
       field('Business ko assign kijiye', tenantId),
       el('div', { class: 'btn-row mt-3' }, [
-        el('button', { class: 'btn btn--sm', text: 'Token copy',
-                       onClick: async () => { await copyText(t.token_code); toastOk('Copy.'); } })
+        el('button', { class: 'btn btn--sm', text: tr('Copy token'),
+                       onClick: async () => { await copyText(t.token_code); toastOk(tr('Copied.')); } })
       ])
     ]),
     actions
@@ -778,7 +776,7 @@ function planDialog(existing, onDone) {
     : JSON.stringify(p.features || [], null, 0), rows: '2' });
   const isActive = el('input', { type: 'checkbox' });
   isActive.checked = !(p.is_active === false || p.is_active === 'false');
-  const reason = input({ placeholder: 'Wajah' });
+  const reason = input({ placeholder: tr('Reason') });
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
 
   const currentModules = typeof p.modules === 'string'
@@ -801,18 +799,18 @@ function planDialog(existing, onDone) {
         field('Price', price), field('Validity (din)', days), field('Sort order', sortOrder)
       ]),
       el('div', { class: 'field-row' }, [
-        field('Bill credits', billCredits, { hint: '-1 = unlimited' }),
+        field('Bill credits', billCredits, { hint: tr('-1 = unlimited') }),
         field('WhatsApp credits', waCredits)
       ]),
-      el('p', { class: 'field__label mt-3', text: 'Modules' }),
+      el('p', { class: 'field__label mt-3', text: tr('Modules') }),
       ...moduleRows,
       field('Features (JSON array)', features),
-      el('label', { class: 'check' }, [isActive, el('span', { text: 'Plan chalu hai' })]),
+      el('label', { class: 'check' }, [isActive, el('span', { text: tr('Plan is active') })]),
       field('Reason', reason)
     ]),
     actions: [
-      { label: 'Cancel', class: 'btn--ghost' },
-      { label: 'Save', class: 'btn--primary', onClick: async (close) => {
+      { label: tr('Cancel'), class: 'btn--ghost' },
+      { label: tr('Save'), class: 'btn--primary', onClick: async (close) => {
           if (!code.value.trim()) { showErr(error, 'Plan code daaliye.'); return; }
           let parsedFeatures;
           try { parsedFeatures = JSON.parse(features.value || '[]'); }
@@ -832,7 +830,7 @@ function planDialog(existing, onDone) {
               is_active: isActive.checked,
               reason: reason.value.trim()
             });
-            toastOk('Plan save ho gaya.');
+            toastOk(tr('Plan saved.'));
             close(true); onDone();
           } catch (err) { showErr(error, err.message); }
         } }
@@ -843,9 +841,9 @@ function planDialog(existing, onDone) {
 function ticketReplyDialog(t, onDone) {
   const reply = textarea({ rows: '5', value: t.reply || '' });
   const status = select([
-    { value: 'OPEN', label: 'Open' },
-    { value: 'IN_PROGRESS', label: 'Chal raha hai' },
-    { value: 'CLOSED', label: 'Closed' }
+    { value: 'OPEN', label: tr('Open') },
+    { value: 'IN_PROGRESS', label: tr('In progress') },
+    { value: 'CLOSED', label: tr('Closed') }
   ], { value: t.status || 'OPEN' });
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
 
@@ -861,14 +859,14 @@ function ticketReplyDialog(t, onDone) {
       field('Jawab', reply), field('Status', status)
     ]),
     actions: [
-      { label: 'Band', class: 'btn--ghost' },
-      { label: 'Bhejiye', class: 'btn--primary', onClick: async (close) => {
+      { label: tr('Disable'), class: 'btn--ghost' },
+      { label: tr('Send'), class: 'btn--primary', onClick: async (close) => {
           if (!reply.value.trim()) { showErr(error, 'Jawab likhiye.'); return; }
           try {
             await api.request('admin_ticket_reply', {
               ticket_id: t.ticket_id, reply: reply.value.trim(), status: status.value
             });
-            toastOk('Jawab bhej diya gaya.');
+            toastOk(tr('Reply sent.'));
             close(true); onDone();
           } catch (err) { showErr(error, err.message); }
         } }
@@ -882,7 +880,7 @@ function ticketReplyDialog(t, onDone) {
 
 export function install() {
   registerView('ADMIN', {
-    title: 'Super Admin', subtitle: 'Platform console',
+    title: tr('Super Admin'), subtitle: tr('Platform console'),
     guard: 'admin_overview', render: renderAdmin
   });
 }

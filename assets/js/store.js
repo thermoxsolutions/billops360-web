@@ -9,6 +9,7 @@
  *************************************************************************/
 
 import { CONFIG } from './config.js';
+import { t as tr } from './i18n.js';
 import { ls } from './core.js';
 import { ROUTES } from './routes.js';
 
@@ -208,24 +209,24 @@ export function can(action) {
 /** Jab action allowed nahi hai to kyun - saaf wajah. */
 export function whyNot(action) {
   const route = ROUTES[action];
-  if (!route) return 'Ye action maujood nahi hai.';
-  if (!isLoggedIn()) return 'Pehle login kijiye.';
-  if (route.auth === 'super' && !state.is_super_admin) return 'Sirf Super Admin ke liye.';
+  if (!route) return tr('That action does not exist.');
+  if (!isLoggedIn()) return tr('Please sign in first.');
+  if (route.auth === 'super' && !state.is_super_admin) return tr('Super Admin only.');
   if (route.module && !hasModule(route.module)) {
-    return `Ye module (${route.module}) aapke plan mein on nahi hai.`;
+    return tr('This module ({module}) is not enabled on your plan.', { module: route.module });
   }
   if (route.roles && route.roles.indexOf(store.role) === -1) {
-    return `Aapke role (${store.role}) ko iski permission nahi hai.`;
+    return tr('Your role ({role}) does not have permission for this.', { role: store.role });
   }
   if (state.is_super_admin && route.write) {
-    return 'Support View read-only hai - yahan se badlav nahi kar sakte.';
+    return tr('Support View is read-only - you cannot make changes from here.');
   }
   if (route.write && !canWrite()) {
     const access = state.access || {};
-    if (access.code === 'SUSPENDED') return 'Account suspend hai - billing team se baat kijiye.';
-    return 'Trial khatam ho gaya hai. Plan activate kijiye ya token redeem kijiye.';
+    if (access.code === 'SUSPENDED') return tr('The account is suspended - please talk to the billing team.');
+    return tr('Your trial has ended. Activate a plan or redeem a token.');
   }
-  return 'Ye action abhi available nahi hai.';
+  return tr('That action is not available right now.');
 }
 
 /** Kaunse main modules nav mein dikhane hain. */

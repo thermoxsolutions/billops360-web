@@ -11,6 +11,7 @@
  *************************************************************************/
 
 import { api, ApiError } from './api.js';
+import { t as tr } from './i18n.js';
 import { registerView, shortcut } from './app.js';
 import {
   can, canWrite, setting, settingBool, whyNot
@@ -126,7 +127,7 @@ async function renderPos(mount, params, api_) {
   let activeCat = '';
   let searchTerm = '';
 
-  const searchBox = input({ placeholder: 'Product dhundhiye ya barcode scan kijiye...',
+  const searchBox = input({ placeholder: tr('Search a product or scan a barcode...'),
                             autocomplete: 'off' });
   const grid = el('div', { class: 'pos__items' });
   const catsRow = el('div', { class: 'pos__cats' });
@@ -139,7 +140,7 @@ async function renderPos(mount, params, api_) {
 
   /* ---- product load ---- */
   async function loadProducts() {
-    clear(grid).appendChild(spinner('Products aa rahe hain...'));
+    clear(grid).appendChild(spinner(tr('Loading products...')));
     const data = await api.request('products_list', { limit: 500 });
     products = (data && data.products) || data || [];
     if (!Array.isArray(products)) products = [];
@@ -177,9 +178,9 @@ async function renderPos(mount, params, api_) {
     const list = visibleProducts();
     clear(grid);
     if (!list.length) {
-      grid.appendChild(emptyState('Koi product nahi mila.',
-        products.length ? 'Search ya category badal kar dekhiye.'
-                        : 'Pehle Products section mein stock add kijiye.'));
+      grid.appendChild(emptyState(tr('No products found.'),
+        products.length ? tr('Try a different search or category.')
+                        : tr('Add stock in the Products section first.')));
       return;
     }
     for (const p of list.slice(0, 300)) {
@@ -191,7 +192,7 @@ async function renderPos(mount, params, api_) {
         class: `prod${isOut ? ' is-out' : ''}${isLow ? ' is-low' : ''}`,
         onClick: () => {
           if (isOut && !settingBool('pos.allow_negative_stock', false)) {
-            toastWarn(`${p.name} ka stock khatam hai.`);
+            toastWarn(tr('{name} is out of stock.', { name: p.name }));
             return;
           }
           addToCart(p);
@@ -214,8 +215,8 @@ async function renderPos(mount, params, api_) {
   function drawCart() {
     clear(cartLines);
     if (!cart.lines.length) {
-      cartLines.appendChild(emptyState('Cart khali hai.',
-        'Left se product tap kijiye ya barcode scan kijiye.'));
+      cartLines.appendChild(emptyState(tr('The cart is empty.'),
+        tr('Tap a product on the left, or scan a barcode.')));
     }
 
     cart.lines.forEach((line, index) => {
@@ -239,23 +240,23 @@ async function renderPos(mount, params, api_) {
         el('div', { class: 'line__amt', text: money(round2(lineGross - disc)) }),
         el('div', { class: 'line__meta' }, [
           el('span', { class: 'qty-ctl' }, [
-            el('button', { type: 'button', text: '\u2212', 'aria-label': 'Kam',
+            el('button', { type: 'button', text: '\u2212', 'aria-label': tr('Less'),
                            onClick: () => {
                              line.qty = round2(line.qty - 1);
                              if (line.qty <= 0) cart.lines.splice(index, 1);
                              drawCart();
                            } }),
             qtyInput,
-            el('button', { type: 'button', text: '+', 'aria-label': 'Zyada',
+            el('button', { type: 'button', text: '+', 'aria-label': tr('More'),
                            onClick: () => { line.qty = round2(line.qty + 1); drawCart(); } })
           ]),
           el('span', { text: `\u00D7 ${money(line.rate)}` }),
           line.gst_rate ? el('span', { class: 'faint',
             text: `GST ${line.gst_rate}%${line.tax_inclusive ? ' incl' : ''}` }) : null,
           disc ? el('span', { class: 'badge badge--ok', text: `-${money(disc)}` }) : null,
-          el('button', { class: 'btn btn--quiet btn--sm', text: 'Discount',
+          el('button', { class: 'btn btn--quiet btn--sm', text: tr('Discount'),
                          onClick: () => lineDiscountDialog(line, drawCart) }),
-          el('button', { class: 'btn btn--quiet btn--sm', text: 'Hatao',
+          el('button', { class: 'btn btn--quiet btn--sm', text: tr('Remove'),
                          onClick: () => { cart.lines.splice(index, 1); drawCart(); } })
         ])
       ]));
@@ -284,7 +285,7 @@ async function renderPos(mount, params, api_) {
       row('Taxable', money(t.taxable)),
       row('GST', money(t.tax)),
       t.roundOff ? row('Round off', money(t.roundOff)) : el('span'),
-      row('Dena hai', money(t.net), 'total-row--grand')
+      row(tr('To pay'), money(t.net), 'total-row--grand')
     );
   }
 
@@ -300,17 +301,17 @@ async function renderPos(mount, params, api_) {
 
     actionsBox.append(
       el('div', { class: 'btn-row' }, [
-        el('button', { class: 'btn', text: 'Discount (F4)', disabled: !hasItems,
+        el('button', { class: 'btn', text: tr('Discount (F4)'), disabled: !hasItems,
                        onClick: () => billDiscountDialog(drawCart) }),
-        el('button', { class: 'btn', text: 'Hold (F6)', disabled: !hasItems || !writable,
+        el('button', { class: 'btn', text: tr('Hold (F6)'), disabled: !hasItems || !writable,
                        onClick: holdBill })
       ]),
       el('div', { class: 'btn-row' }, [
-        el('button', { class: 'btn', text: 'Resume (F7)', onClick: resumeDialog }),
-        el('button', { class: 'btn', text: 'Clear', disabled: !hasItems,
+        el('button', { class: 'btn', text: tr('Resume (F7)'), onClick: resumeDialog }),
+        el('button', { class: 'btn', text: tr('Clear'), disabled: !hasItems,
                        onClick: async () => {
-                         if (await confirmBox('Cart khali kar dein?', { danger: true,
-                                                                       okLabel: 'Haan, clear' })) {
+                         if (await confirmBox(tr('Empty the cart?'), { danger: true,
+                                                                       okLabel: tr('Yes, clear') })) {
                            resetCart(); drawCart();
                          }
                        } })
@@ -340,7 +341,7 @@ async function renderPos(mount, params, api_) {
         bill_discount_value: cart.billDiscountValue,
         notes: cart.notes
       });
-      toastOk('Bill hold kar diya gaya.');
+      toastOk(tr('Bill put on hold.'));
       resetCart();
       drawCart();
     } catch (err) {
@@ -353,14 +354,14 @@ async function renderPos(mount, params, api_) {
   async function resumeDialog() {
     const data = await api.request('bills_list', { status: 'HELD', limit: 50 });
     const held = (data && data.bills) || [];
-    if (!held.length) { toastWarn('Koi hold bill nahi hai.'); return; }
+    if (!held.length) { toastWarn(tr('There are no held bills.')); return; }
 
     const body = table([
-      { label: 'Bill', get: (b) => b.invoice_no || b.bill_no || b.bill_id },
-      { label: 'Customer', get: (b) => b.customer_name || 'Walk-in' },
-      { label: 'Items', get: (b) => b.item_count || '', align: 'right' },
-      { label: 'Amount', get: (b) => money(b.net_amount), align: 'right' },
-      { label: 'Time', get: (b) => fmtDateTime(b.created_at) }
+      { label: tr('Bill'), get: (b) => b.invoice_no || b.bill_no || b.bill_id },
+      { label: tr('Customer'), get: (b) => b.customer_name || 'Walk-in' },
+      { label: tr('Items'), get: (b) => b.item_count || '', align: 'right' },
+      { label: tr('Amount'), get: (b) => money(b.net_amount), align: 'right' },
+      { label: tr('Time'), get: (b) => fmtDateTime(b.created_at) }
     ], held, { rowClick: async (b) => {
       dialog.close(null);
       try {
@@ -384,11 +385,11 @@ async function renderPos(mount, params, api_) {
         cart.billDiscountValue = Number(bill.bill_discount_value) || 0;
         cart.heldId = bill.bill_id;
         drawCart();
-        toastOk('Hold bill wapas cart mein aa gaya.');
+        toastOk(tr('Held bill is back in the cart.'));
       } catch (err) { toastErr(err.message); }
     } });
 
-    const dialog = modal({ title: 'Hold bills', body, width: '720px' });
+    const dialog = modal({ title: tr('Held bills'), body, width: '720px' });
   }
 
   /* ---- events ---- */
@@ -406,7 +407,7 @@ async function renderPos(mount, params, api_) {
     const list = visibleProducts();
     if (hit) { addToCart(hit); drawCart(); searchBox.value = ''; searchTerm = ''; drawGrid(); }
     else if (list.length === 1) { addToCart(list[0]); drawCart(); searchBox.value = ''; searchTerm = ''; drawGrid(); }
-    else toastWarn('Ye barcode/SKU nahi mila.');
+    else toastWarn(tr('That barcode or SKU was not found.'));
   });
 
   customerBtn.addEventListener('click', () => customerDialog(drawCart));
@@ -426,7 +427,7 @@ async function renderPos(mount, params, api_) {
       el('div', { class: 'pos__search' }, [
         el('div', { class: 'pos__search-row' }, [
           searchBox,
-          el('button', { class: 'btn', title: 'Refresh', onClick: loadProducts },
+          el('button', { class: 'btn', title: tr('Refresh'), onClick: loadProducts },
              [icon('refresh', 16)])
         ])
       ]),
@@ -437,7 +438,7 @@ async function renderPos(mount, params, api_) {
       el('div', { class: 'cart__head' }, [
         customerBtn,
         el('div', { class: 'spacer' }),
-        el('span', { class: 'faint', text: 'F1 = shortcuts' })
+        el('span', { class: 'faint', text: tr('F1 = shortcuts') })
       ]),
       cartLines, totalsBox, actionsBox
     ])
@@ -454,9 +455,9 @@ async function renderPos(mount, params, api_) {
 
 function lineDiscountDialog(line, redraw) {
   const type = select([
-    { value: 'NONE', label: 'Koi discount nahi' },
-    { value: 'PCT', label: 'Percent (%)' },
-    { value: 'AMT', label: 'Rupaye (\u20B9)' }
+    { value: 'NONE', label: tr('No discount') },
+    { value: 'PCT', label: tr('Percent (%)') },
+    { value: 'AMT', label: tr('Rupees (\\u20B9)') }
   ], { value: line.discount_type });
   const value = input({ type: 'number', step: '0.01', min: '0', class: 'input input--num',
                         value: String(line.discount_value || '') });
@@ -466,8 +467,8 @@ function lineDiscountDialog(line, redraw) {
     body: el('div', {}, [field('Type', type), field('Value', value)]),
     width: '380px',
     actions: [
-      { label: 'Cancel', class: 'btn--ghost' },
-      { label: 'Lagaiye', class: 'btn--primary', onClick: (close) => {
+      { label: tr('Cancel'), class: 'btn--ghost' },
+      { label: tr('Apply'), class: 'btn--primary', onClick: (close) => {
           line.discount_type = type.value;
           line.discount_value = type.value === 'NONE' ? 0 : Number(value.value) || 0;
           close(true); redraw();
@@ -478,27 +479,27 @@ function lineDiscountDialog(line, redraw) {
 
 function billDiscountDialog(redraw) {
   const type = select([
-    { value: 'NONE', label: 'Koi discount nahi' },
-    { value: 'PCT', label: 'Percent (%)' },
-    { value: 'AMT', label: 'Rupaye (\u20B9)' }
+    { value: 'NONE', label: tr('No discount') },
+    { value: 'PCT', label: tr('Percent (%)') },
+    { value: 'AMT', label: tr('Rupees (\\u20B9)') }
   ], { value: cart.billDiscountType });
   const value = input({ type: 'number', step: '0.01', min: '0', class: 'input input--num',
                         value: String(cart.billDiscountValue || '') });
   const limit = Number(setting('pos.discount_needs_pin_above', 100));
 
   modal({
-    title: 'Bill discount',
+    title: tr('Bill discount'),
     body: el('div', {}, [
       field('Type', type),
       field('Value', value),
       limit > 0 && limit < 100
-        ? el('p', { class: 'faint', text: `${limit}% se zyada discount par manager PIN maanga jayega.` })
+        ? el('p', { class: 'faint', text: tr('A manager PIN is asked for discounts above {pct}%.', { pct: limit }) })
         : null
     ]),
     width: '380px',
     actions: [
-      { label: 'Cancel', class: 'btn--ghost' },
-      { label: 'Lagaiye', class: 'btn--primary', onClick: (close) => {
+      { label: tr('Cancel'), class: 'btn--ghost' },
+      { label: tr('Apply'), class: 'btn--primary', onClick: (close) => {
           cart.billDiscountType = type.value;
           cart.billDiscountValue = type.value === 'NONE' ? 0 : Number(value.value) || 0;
           close(true); redraw();
@@ -508,13 +509,13 @@ function billDiscountDialog(redraw) {
 }
 
 function customerDialog(redraw) {
-  const search = input({ placeholder: 'Naam ya mobile se dhundhiye' });
+  const search = input({ placeholder: tr('Search by name or mobile') });
   const results = el('div', { class: 'stack--tight mt-3' });
 
   const draw = (list) => {
     clear(results);
     if (!list.length) {
-      results.appendChild(el('p', { class: 'faint', text: 'Koi customer nahi mila.' }));
+      results.appendChild(el('p', { class: 'faint', text: tr('No customers found.') }));
       return;
     }
     for (const c of list.slice(0, 25)) {
@@ -541,31 +542,31 @@ function customerDialog(redraw) {
   }, 220);
   search.addEventListener('input', run);
 
-  const newName = input({ placeholder: 'Naya customer ka naam' });
+  const newName = input({ placeholder: tr('New customer\'s name') });
   const newMobile = input({ type: 'tel', placeholder: '98765 43210' });
 
   const body = el('div', {}, [
     field('Customer dhundhiye', search),
     results,
     el('hr', { style: 'border:0;border-top:1px solid var(--border);margin:16px 0' }),
-    el('p', { class: 'field__label', text: 'Ya bina save kiye naam lagaiye' }),
+    el('p', { class: 'field__label', text: tr('Or just use a name without saving') }),
     el('div', { class: 'field-row' }, [
       field('Naam', newName), field('Mobile', newMobile)
     ])
   ]);
 
   const dialog = modal({
-    title: 'Customer', body, width: '560px',
+    title: tr('Customer'), body, width: '560px',
     actions: [
-      { label: 'Walk-in rakhiye', class: 'btn--ghost', onClick: (close) => {
+      { label: tr('Keep as walk-in'), class: 'btn--ghost', onClick: (close) => {
           cart.customer = null; close(true); redraw();
         } },
-      { label: 'Lagaiye', class: 'btn--primary', onClick: (close) => {
+      { label: tr('Apply'), class: 'btn--primary', onClick: (close) => {
           const name = newName.value.trim();
           const mobile = normalizeMobile(newMobile.value);
           if (!name && !mobile) { close(null); return; }
           if (newMobile.value.trim() && !mobile) {
-            toastErr('Mobile number sahi nahi lag raha.'); return;
+            toastErr(tr('That mobile number does not look right.')); return;
           }
           cart.customer = { name: name || 'Walk-in', mobile };
           close(true); redraw();
@@ -582,7 +583,7 @@ function paymentDialog(totals, onDone) {
   const upi = input({ type: 'number', step: '0.01', class: 'input input--num', value: '' });
   const card = input({ type: 'number', step: '0.01', class: 'input input--num', value: '' });
   const credit = input({ type: 'number', step: '0.01', class: 'input input--num', value: '' });
-  const notes = input({ placeholder: 'Note (optional)' });
+  const notes = input({ placeholder: tr('Note (optional)') });
   const summary = el('div', { class: 'ticket-box' });
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
 
@@ -597,20 +598,20 @@ function paymentDialog(totals, onDone) {
     const change = round2(Math.max(0, paid - net));
     const short = round2(Math.max(0, net - paid));
     clear(summary).append(
-      el('div', { class: 'total-row' }, [el('span', { text: 'Bill' }),
+      el('div', { class: 'total-row' }, [el('span', { text: tr('Bill') }),
                                          el('span', { text: money(net) })]),
-      el('div', { class: 'total-row' }, [el('span', { text: 'Mila' }),
+      el('div', { class: 'total-row' }, [el('span', { text: tr('Received') }),
                                          el('span', { text: money(paid) })]),
       el('div', { class: 'total-row total-row--grand' }, [
-        el('span', { text: short > 0 ? 'Baaki' : 'Wapas dena' }),
+        el('span', { text: short > 0 ? tr('Remaining') : 'Wapas dena' }),
         el('span', { text: money(short > 0 ? short : change) })
       ])
     );
     if (digital > net + 0.01) {
-      error.textContent = 'UPI/Card/Udhaar ka total bill se zyada nahi ho sakta.';
+      error.textContent = tr('UPI, card and credit together cannot exceed the bill.');
       error.style.display = 'block';
     } else if (short > 0.01 && !num(credit) && !cart.customer) {
-      error.textContent = 'Paisa kam hai. Udhaar ke liye customer chunna zaroori hai.';
+      error.textContent = tr('The amount is short. Credit needs a customer to be chosen.');
       error.style.display = 'block';
     } else {
       error.style.display = 'none';
@@ -631,8 +632,8 @@ function paymentDialog(totals, onDone) {
     quick,
     el('div', { class: 'field-row mt-3' }, [
       field('UPI', upi), field('Card', card),
-      field('Udhaar (khata)', credit, {
-        hint: cart.customer ? `${cart.customer.name} ke khate mein` : 'Customer chunna hoga'
+      field(tr('Credit (on account)'), credit, {
+        hint: cart.customer ? tr('Into {name}\'s account', { name: cart.customer.name }) : tr('A customer must be chosen')
       })
     ]),
     field('Note', notes),
@@ -640,19 +641,19 @@ function paymentDialog(totals, onDone) {
   ]);
 
   const dialog = modal({
-    title: 'Payment', body, width: '560px',
+    title: tr('Payment'), body, width: '560px',
     actions: [
-      { label: 'Cancel', class: 'btn--ghost' },
-      { label: 'Bill banaiye', class: 'btn--primary', onClick: async (close) => {
+      { label: tr('Cancel'), class: 'btn--ghost' },
+      { label: tr('Create bill'), class: 'btn--primary', onClick: async (close) => {
           const payments = { cash: num(cash), upi: num(upi), card: num(card), credit: num(credit) };
           const paid = round2(payments.cash + payments.upi + payments.card + payments.credit);
           if (paid < net - 0.01) {
-            error.textContent = 'Poora paisa nahi hua. Udhaar daaliye ya amount theek kijiye.';
+            error.textContent = tr('The amount does not cover the bill. Add credit or correct the amount.');
             error.style.display = 'block';
             return;
           }
           if (payments.credit > 0 && !cart.customer) {
-            error.textContent = 'Udhaar ke liye customer chunna zaroori hai.';
+            error.textContent = tr('A customer must be chosen for credit.');
             error.style.display = 'block';
             return;
           }
@@ -669,18 +670,18 @@ function paymentDialog(totals, onDone) {
           try {
             const result = await api.request('bill_create', payload);
             close(true);
-            toastOk(`Bill ban gaya: ${(result.bill && (result.bill.invoice_no || result.bill.bill_no)) || ''}`);
+            toastOk(tr('Bill created: {no}', { no: (result.bill && (result.bill.invoice_no || result.bill.bill_no)) || '' }));
             onDone(result);
           } catch (err) {
             if (err instanceof ApiError && err.code === 'FORBIDDEN'
                 && /pin/i.test(err.message || '')) {
-              const pin = await pinBox('Is discount ke liye manager PIN chahiye');
+              const pin = await pinBox(tr('This discount needs a manager PIN'));
               if (!pin) return;
               try {
                 const result = await api.request('bill_create',
                   Object.assign({}, payload, { manager_pin: pin }));
                 close(true);
-                toastOk('Bill ban gaya.');
+                toastOk(tr('Bill created.'));
                 onDone(result);
               } catch (err2) {
                 error.textContent = err2.message; error.style.display = 'block';
@@ -711,18 +712,18 @@ async function renderBills(mount, params, ctx) {
   const from = input({ type: 'date', value: params.from || todayStr() });
   const to = input({ type: 'date', value: params.to || todayStr() });
   const status = select([
-    { value: '', label: 'Sab status' },
-    { value: 'COMPLETED', label: 'Completed' },
-    { value: 'HELD', label: 'Hold' },
-    { value: 'VOID', label: 'Void' }
+    { value: '', label: tr('All statuses') },
+    { value: 'COMPLETED', label: tr('Completed') },
+    { value: 'HELD', label: tr('Hold') },
+    { value: 'VOID', label: tr('Void') }
   ], { value: params.status || '' });
   const source = select([
-    { value: '', label: 'Sab counters' },
-    { value: 'RETAIL', label: 'Retail' },
-    { value: 'DINING', label: 'Dining' },
-    { value: 'PARKING', label: 'Parking' }
+    { value: '', label: tr('All counters') },
+    { value: 'RETAIL', label: tr('Retail') },
+    { value: 'DINING', label: tr('Dining') },
+    { value: 'PARKING', label: tr('Parking') }
   ], { value: params.source || '' });
-  const search = input({ placeholder: 'Bill no / customer / mobile' });
+  const search = input({ placeholder: tr('Bill no / customer / mobile') });
 
   const listBox = el('div', { class: 'mt-4' });
   const statsBox = el('div', { class: 'grid grid--stats mb-3' });
@@ -739,36 +740,36 @@ async function renderBills(mount, params, ctx) {
 
       clear(statsBox).append(
         el('div', { class: 'stat' }, [
-          el('p', { class: 'stat__label', text: 'Bills' }),
+          el('p', { class: 'stat__label', text: tr('Bills') }),
           el('p', { class: 'stat__value', text: String(bills.length) })
         ]),
         el('div', { class: 'stat' }, [
-          el('p', { class: 'stat__label', text: 'Net sale' }),
+          el('p', { class: 'stat__label', text: tr('Net sale') }),
           el('p', { class: 'stat__value',
                     text: money(totals.net || bills.reduce((s, b) =>
                       s + (String(b.bill_status) === 'COMPLETED' ? Number(b.net_amount) || 0 : 0), 0)) })
         ]),
         el('div', { class: 'stat' }, [
-          el('p', { class: 'stat__label', text: 'Void' }),
+          el('p', { class: 'stat__label', text: tr('Void') }),
           el('p', { class: 'stat__value',
                     text: String(bills.filter((b) => b.bill_status === 'VOID').length) })
         ])
       );
 
       clear(listBox).appendChild(table([
-        { label: 'Bill no', get: (b) => b.invoice_no || b.bill_no || b.bill_id, class: 'is-strong' },
-        { label: 'Date', get: (b) => fmtDateTime(b.created_at) },
-        { label: 'Customer', get: (b) => b.customer_name || 'Walk-in' },
-        { label: 'Source', get: (b) => badge(b.source || 'RETAIL', 'info') },
-        { label: 'Status', get: (b) => badge(b.bill_status,
+        { label: tr('Bill no'), get: (b) => b.invoice_no || b.bill_no || b.bill_id, class: 'is-strong' },
+        { label: tr('Date'), get: (b) => fmtDateTime(b.created_at) },
+        { label: tr('Customer'), get: (b) => b.customer_name || 'Walk-in' },
+        { label: tr('Source'), get: (b) => badge(b.source || 'RETAIL', 'info') },
+        { label: tr('Status'), get: (b) => badge(b.bill_status,
             b.bill_status === 'COMPLETED' ? 'ok' : (b.bill_status === 'VOID' ? 'err' : 'warn')) },
-        { label: 'Net', get: (b) => money(b.net_amount), align: 'right', class: 'is-strong' }
+        { label: tr('Net'), get: (b) => money(b.net_amount), align: 'right', class: 'is-strong' }
       ], bills, {
-        empty: 'Is range mein koi bill nahi.',
+        empty: tr('No bills in this range.'),
         rowClick: (b) => openBill(b.bill_id, load)
       }));
     } catch (err) {
-      clear(listBox).appendChild(emptyState('Bills load nahi hue.', err.message));
+      clear(listBox).appendChild(emptyState(tr('Could not load bills.'), err.message));
     }
   }
 
@@ -816,44 +817,44 @@ async function openBill(billId, onChange) {
     el('p', { class: 'mt-3 muted',
               text: `${bill.customer_name || 'Walk-in'}${bill.customer_mobile ? ' \u00B7 ' + prettyMobile(bill.customer_mobile) : ''}` }),
     el('div', { class: 'mt-3' }, [table([
-      { label: 'Item', key: 'name' },
-      { label: 'Qty', get: (i) => `${fmtQty(i.qty)} ${i.unit || ''}`, align: 'right' },
-      { label: 'Rate', get: (i) => money(i.rate), align: 'right' },
-      { label: 'GST', get: (i) => `${i.gst_rate || 0}%`, align: 'right' },
-      { label: 'Amount', get: (i) => money(i.line_total || i.net_amount), align: 'right' }
+      { label: tr('Item'), key: 'name' },
+      { label: tr('Qty'), get: (i) => `${fmtQty(i.qty)} ${i.unit || ''}`, align: 'right' },
+      { label: tr('Rate'), get: (i) => money(i.rate), align: 'right' },
+      { label: tr('GST'), get: (i) => `${i.gst_rate || 0}%`, align: 'right' },
+      { label: tr('Amount'), get: (i) => money(i.line_total || i.net_amount), align: 'right' }
     ], items)]),
     el('div', { class: 'cart__totals mt-3' }, [
-      el('div', { class: 'total-row' }, [el('span', { text: 'Taxable' }),
+      el('div', { class: 'total-row' }, [el('span', { text: tr('Taxable') }),
                                          el('span', { text: money(bill.taxable_amount) })]),
-      el('div', { class: 'total-row' }, [el('span', { text: 'CGST' }),
+      el('div', { class: 'total-row' }, [el('span', { text: tr('CGST') }),
                                          el('span', { text: money(bill.cgst_amount) })]),
-      el('div', { class: 'total-row' }, [el('span', { text: 'SGST' }),
+      el('div', { class: 'total-row' }, [el('span', { text: tr('SGST') }),
                                          el('span', { text: money(bill.sgst_amount) })]),
       Number(bill.igst_amount) ? el('div', { class: 'total-row' }, [
-        el('span', { text: 'IGST' }), el('span', { text: money(bill.igst_amount) })]) : el('span'),
+        el('span', { text: tr('IGST') }), el('span', { text: money(bill.igst_amount) })]) : el('span'),
       el('div', { class: 'total-row total-row--grand' }, [
-        el('span', { text: 'Net' }), el('span', { text: money(bill.net_amount) })])
+        el('span', { text: tr('Net') }), el('span', { text: money(bill.net_amount) })])
     ])
   ]);
 
-  const actions = [{ label: 'Band', class: 'btn--ghost' }];
+  const actions = [{ label: tr('Disable'), class: 'btn--ghost' }];
 
   if (data.print) {
-    actions.unshift({ label: 'Print', class: 'btn--ghost',
+    actions.unshift({ label: tr('Print'), class: 'btn--ghost',
                       onClick: (close) => { openPrint(data); close(null); } });
   }
 
   if (bill.bill_status === 'COMPLETED' && can('bill_void')) {
     actions.unshift({
-      label: 'Void', class: 'btn--danger',
+      label: tr('Void'), class: 'btn--danger',
       onClick: async (close) => {
         const reason = await promptReason();
         if (!reason) return;
-        const pin = await pinBox('Void karne ke liye manager PIN');
+        const pin = await pinBox(tr('Manager PIN to void this bill'));
         if (!pin) return;
         try {
           await api.request('bill_void', { bill_id: bill.bill_id, reason, manager_pin: pin });
-          toastOk('Bill void ho gaya.');
+          toastOk(tr('Bill voided.'));
           close(true);
           if (onChange) onChange();
         } catch (err) { toastErr(err.message); }
@@ -861,20 +862,20 @@ async function openBill(billId, onChange) {
     });
   }
 
-  modal({ title: 'Bill', body, width: '720px', actions });
+  modal({ title: tr('Bill'), body, width: '720px', actions });
 }
 
 function promptReason() {
   return new Promise((resolve) => {
-    const reason = input({ placeholder: 'Wajah likhiye (audit log mein jayegi)' });
+    const reason = input({ placeholder: tr('Write the reason (it goes into the audit log)') });
     modal({
-      title: 'Wajah', width: '420px',
+      title: tr('Reason'), width: '420px',
       body: el('div', {}, [field('Reason', reason)]),
       actions: [
-        { label: 'Cancel', class: 'btn--ghost', onClick: (c) => { c(null); resolve(''); } },
-        { label: 'Aage badhiye', class: 'btn--primary', onClick: (c) => {
+        { label: tr('Cancel'), class: 'btn--ghost', onClick: (c) => { c(null); resolve(''); } },
+        { label: tr('Continue'), class: 'btn--primary', onClick: (c) => {
             const v = reason.value.trim();
-            if (v.length < 3) { toastErr('Thodi detail likhiye.'); return; }
+            if (v.length < 3) { toastErr(tr('Please add a little detail.')); return; }
             c(true); resolve(v);
           } }
       ]
@@ -888,15 +889,15 @@ function promptReason() {
 
 export function install() {
   registerView('RETAIL', {
-    title: 'Billing (POS)',
-    subtitle: 'F1 dabaiye shortcuts ke liye',
+    title: tr('Billing (POS)'),
+    subtitle: tr('Press F1 for shortcuts'),
     guard: 'bill_create',
     flush: true,
     render: renderPos
   });
 
   registerView('BILLS', {
-    title: 'Bills',
+    title: tr('Bills'),
     guard: 'bills_list',
     render: renderBills
   });

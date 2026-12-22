@@ -1,7 +1,7 @@
 {
   "name": "BillOps360 - Billing & Operations",
   "short_name": "BillOps360",
-  "description": "Billing, GST, dining, parking aur reports - ek hi jagah.",
+  "description": "Billing, GST, dining, parking and reports in one place.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

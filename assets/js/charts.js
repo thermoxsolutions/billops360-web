@@ -7,6 +7,7 @@
  *************************************************************************/
 
 import { el, clear, money } from './core.js';
+import { t as tr } from './i18n.js';
 
 const CDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js';
 
@@ -20,7 +21,7 @@ function loadChartJs() {
     script.src = CDN;
     script.async = true;
     script.onload = () => resolve(window.Chart || null);
-    script.onerror = () => reject(new Error('Chart library load nahi hui'));
+    script.onerror = () => reject(new Error(tr('Could not load the chart library')));
     document.head.appendChild(script);
     setTimeout(() => reject(new Error('Chart library time out')), 12000);
   }).catch((err) => { loading = null; throw err; });

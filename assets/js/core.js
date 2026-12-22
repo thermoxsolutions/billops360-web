@@ -6,6 +6,7 @@
  *************************************************************************/
 
 import { CONFIG } from './config.js';
+import { t as tr } from './i18n.js';
 
 /* ======================================================================
  * 1. DOM helpers
@@ -285,7 +286,7 @@ export function modal({ title, body, actions = [], width = '520px', onClose = nu
 
   const head = el('div', { class: 'modal__head' }, [
     el('h2', { class: 'modal__title', text: title || '' }),
-    dismissable ? el('button', { class: 'icon-btn', 'aria-label': 'Band karein',
+    dismissable ? el('button', { class: 'icon-btn', 'aria-label': tr('Close'),
                                  onClick: () => close(null), html: '&times;' }) : null
   ]);
 
@@ -321,7 +322,7 @@ export function modal({ title, body, actions = [], width = '520px', onClose = nu
 }
 
 export function confirmBox(message, { title = 'Pakka?', okLabel = 'Haan',
-                                      cancelLabel = 'Nahi', danger = false } = {}) {
+                                      cancelLabel = tr('No'), danger = false } = {}) {
   return new Promise((resolve) => {
     modal({
       title,
@@ -348,10 +349,10 @@ export function promptBox(message, { title = 'Input', value = '', type = 'text',
       title, body,
       onClose: (v) => resolve(v === undefined ? null : v),
       actions: [
-        { label: 'Cancel', class: 'btn--ghost', onClick: (close) => close(null) },
+        { label: tr('Cancel'), class: 'btn--ghost', onClick: (close) => close(null) },
         { label: okLabel, class: 'btn--primary', onClick: (close) => {
             const v = input.value.trim();
-            if (required && !v) { err.textContent = 'Ye field zaroori hai.'; input.focus(); return; }
+            if (required && !v) { err.textContent = tr('This field is required.'); input.focus(); return; }
             close(v);
           } }
       ]
@@ -360,7 +361,7 @@ export function promptBox(message, { title = 'Input', value = '', type = 'text',
       if (ev.key === 'Enter') {
         ev.preventDefault();
         const v = input.value.trim();
-        if (required && !v) { err.textContent = 'Ye field zaroori hai.'; return; }
+        if (required && !v) { err.textContent = tr('This field is required.'); return; }
         dialog.close(v);
       }
     });
@@ -368,9 +369,9 @@ export function promptBox(message, { title = 'Input', value = '', type = 'text',
 }
 
 /* Manager PIN maangne ke liye - void / cancel jaise kaamon mein */
-export function pinBox(message = 'Manager PIN daaliye') {
-  return promptBox(message, { title: 'Manager PIN', type: 'password',
-                              placeholder: '4-6 digit', okLabel: 'Confirm' });
+export function pinBox(message = tr('Enter the manager PIN')) {
+  return promptBox(message, { title: tr('Manager PIN'), type: 'password',
+                              placeholder: tr('4-6 digits'), okLabel: tr('Confirm') });
 }
 
 /* ======================================================================
@@ -382,7 +383,7 @@ let dbPromise = null;
 function openDb() {
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve, reject) => {
-    if (!('indexedDB' in window)) { reject(new Error('IndexedDB available nahi hai')); return; }
+    if (!('indexedDB' in window)) { reject(new Error(tr('IndexedDB is not available'))); return; }
     const req = indexedDB.open(CONFIG.QUEUE_DB_NAME, CONFIG.QUEUE_DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
@@ -456,7 +457,7 @@ export const ls = {
  * 7. Chhote UI building blocks
  * ==================================================================== */
 
-export function spinner(label = 'Load ho raha hai...') {
+export function spinner(label = tr('Loading...')) {
   return el('div', { class: 'loading' }, [
     el('div', { class: 'spinner', 'aria-hidden': 'true' }),
     el('p', { class: 'loading__text', text: label })
@@ -484,7 +485,7 @@ export function statTile(label, value, sub = '') {
   ]);
 }
 
-export function table(columns, rows, { empty = 'Koi record nahi mila.',
+export function table(columns, rows, { empty = tr('No records found.'),
                                        rowClick = null } = {}) {
   if (!rows || !rows.length) return emptyState(empty);
   const thead = el('thead', {}, [

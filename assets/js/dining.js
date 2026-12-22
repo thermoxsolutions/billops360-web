@@ -8,6 +8,7 @@
  *************************************************************************/
 
 import { api, ApiError } from './api.js';
+import { t as tr } from './i18n.js';
 import { registerView } from './app.js';
 import { can, whyNot, settingBool, settingNum } from './store.js';
 import {
@@ -52,8 +53,8 @@ async function renderDining(mount, params, ctx) {
   function drawCounts(c) {
     clear(counts).append(
       statCard('Free', c.FREE || 0),
-      statCard('Baithe hain', c.OCCUPIED || 0),
-      statCard('KOT gaya', c.KOT_SENT || 0),
+      statCard(tr('Seated'), c.OCCUPIED || 0),
+      statCard(tr('KOT sent'), c.KOT_SENT || 0),
       statCard('Bill maanga', c.BILL_REQUESTED || 0)
     );
   }
@@ -79,8 +80,8 @@ async function renderDining(mount, params, ctx) {
     const visible = tables.filter((t) => !activeSection || t.section_name === activeSection);
     clear(grid);
     if (!visible.length) {
-      grid.appendChild(emptyState('Koi table nahi hai.',
-        can('table_save') ? 'Upar se "Naya table" add kijiye.' : ''));
+      grid.appendChild(emptyState(tr('There are no tables.'),
+        can('table_save') ? tr('Add one with "New table" above.') : ''));
       return;
     }
     for (const t of visible) {
@@ -119,16 +120,16 @@ async function renderDining(mount, params, ctx) {
   }
 
   ctx.setActions([
-    el('button', { class: 'btn btn--sm', title: 'Refresh', onClick: load },
+    el('button', { class: 'btn btn--sm', title: tr('Refresh'), onClick: load },
        [icon('refresh', 15)]),
     can('kot_create') ? el('button', {
-      class: 'btn btn--sm', text: 'Takeaway / Parcel',
+      class: 'btn btn--sm', text: tr('Takeaway / Parcel'),
       onClick: () => orderScreen({ table_id: '', table_name: 'Takeaway',
                                    order_type: 'TAKEAWAY' }, load)
     }) : null,
     can('table_save') ? el('button', {
       class: 'btn btn--sm btn--primary', onClick: () => tableDialog(null, load)
-    }, [icon('plus', 15), 'Naya table']) : null
+    }, [icon('plus', 15), tr('New table')]) : null
   ]);
 
   clear(mount).append(counts, sectionRow, grid);
@@ -147,8 +148,8 @@ function askGuests(t) {
       body: el('div', {}, [field('Guests', guests)]),
       onClose: (v) => { if (v !== true) resolve(null); },
       actions: [
-        { label: 'Cancel', class: 'btn--ghost', onClick: (c) => { c(null); resolve(null); } },
-        { label: 'Order shuru', class: 'btn--primary', onClick: (c) => {
+        { label: tr('Cancel'), class: 'btn--ghost', onClick: (c) => { c(null); resolve(null); } },
+        { label: tr('Start order'), class: 'btn--primary', onClick: (c) => {
             c(true); resolve(Number(guests.value) || 1);
           } }
       ]
@@ -169,7 +170,7 @@ async function orderScreen(t, onClose) {
   let kots = [];
   const draft = [];
 
-  const search = input({ placeholder: 'Menu dhundhiye...' });
+  const search = input({ placeholder: tr('Search the menu...') });
   const catsRow = el('div', { class: 'pos__cats' });
   const grid = el('div', { class: 'pos__items' });
   const draftBox = el('div', { class: 'cart__lines' });
@@ -187,13 +188,13 @@ async function orderScreen(t, onClose) {
       ]),
       el('aside', { class: 'cart' }, [
         el('div', { class: 'cart__head' }, [
-          el('strong', { text: 'Naya KOT' }),
+          el('strong', { text: tr('New KOT') }),
           el('div', { class: 'spacer' }),
           el('span', { class: 'faint', id: 'kot-count' })
         ]),
         draftBox,
         el('div', { class: 'cart__head', style: 'border-top:1px solid var(--border)' }, [
-          el('strong', { text: 'Table par chal raha hai' })
+          el('strong', { text: tr('Running on this table') })
         ]),
         runningBox,
         totalsBox,
@@ -204,7 +205,7 @@ async function orderScreen(t, onClose) {
   });
 
   async function loadMenu() {
-    clear(grid).appendChild(spinner('Menu aa raha hai...'));
+    clear(grid).appendChild(spinner(tr('Loading the menu...')));
     const data = await api.request('menu_list', {});
     menu = list(data, 'items').length ? list(data, 'items') : list(data, 'menu');
     const set = new Set();
@@ -245,21 +246,21 @@ async function orderScreen(t, onClose) {
 
     clear(grid);
     if (!visible.length) {
-      grid.appendChild(emptyState('Koi item nahi mila.'));
+      grid.appendChild(emptyState(tr('No items found.')));
       return;
     }
     for (const m of visible.slice(0, 300)) {
       const soldOut = m.is_sold_out === true || m.is_sold_out === 'true';
       grid.appendChild(el('button', {
         class: `prod${soldOut ? ' is-out' : ''}`,
-        onClick: () => { if (soldOut) { toastWarn(`${m.name} sold out hai.`); return; }
+        onClick: () => { if (soldOut) { toastWarn(tr('{name} is sold out.', { name: m.name })); return; }
                          addDraft(m); }
       }, [
         el('div', { class: 'prod__name', text: m.name }),
         el('div', { class: 'prod__meta',
                     text: [m.food_type, m.station].filter(Boolean).join(' \u00B7 ') }),
         el('div', { class: 'prod__price', text: money(m.price) }),
-        soldOut ? el('div', { class: 'prod__stock', text: 'Sold out' }) : null
+        soldOut ? el('div', { class: 'prod__stock', text: tr('Sold out') }) : null
       ]));
     }
   }
@@ -282,8 +283,8 @@ async function orderScreen(t, onClose) {
   function drawDraft() {
     clear(draftBox);
     if (!draft.length) {
-      draftBox.appendChild(emptyState('Naye item yahan aayenge.',
-                                      'Menu se tap kijiye, phir KOT bhejiye.'));
+      draftBox.appendChild(emptyState(tr('New items will show up here.'),
+                                      tr('Tap from the menu, then send the KOT.')));
     }
     draft.forEach((line, index) => {
       draftBox.appendChild(el('div', { class: 'line' }, [
@@ -309,7 +310,7 @@ async function orderScreen(t, onClose) {
           ]),
           el('button', { class: 'btn btn--quiet btn--sm', text: line.notes ? 'Note \u2713' : 'Note',
                          onClick: () => noteDialog(line, drawDraft) }),
-          el('button', { class: 'btn btn--quiet btn--sm', text: 'Hatao',
+          el('button', { class: 'btn btn--quiet btn--sm', text: tr('Remove'),
                          onClick: () => { draft.splice(index, 1); drawDraft(); } })
         ]),
         line.notes ? el('div', { class: 'line__meta kot-line__note', text: line.notes }) : null
@@ -322,7 +323,7 @@ async function orderScreen(t, onClose) {
     clear(runningBox);
     if (!openLines.length) {
       runningBox.appendChild(el('p', { class: 'faint', style: 'padding:12px 16px',
-                                       text: 'Abhi koi KOT nahi gaya.' }));
+                                       text: tr('No KOT sent yet.') }));
     }
     for (const line of openLines) {
       runningBox.appendChild(el('div', { class: 'line' }, [
@@ -361,13 +362,13 @@ async function orderScreen(t, onClose) {
     actionsBox.append(
       el('button', {
         class: 'btn btn--primary btn--lg', disabled: !hasDraft || !can('kot_create'),
-        text: hasDraft ? `KOT bhejiye (${draft.length} item)` : 'KOT bhejiye',
+        text: hasDraft ? tr('Send KOT ({n} items)', { n: draft.length }) : tr('Send KOT'),
         onClick: sendKot
       }),
       el('div', { class: 'btn-row' }, [
-        el('button', { class: 'btn', text: 'KOT list', disabled: !kots.length,
+        el('button', { class: 'btn', text: tr('KOT list'), disabled: !kots.length,
                        onClick: () => kotListDialog(kots, loadOrder) }),
-        el('button', { class: 'btn btn--primary', text: 'Settle / Bill',
+        el('button', { class: 'btn btn--primary', text: tr('Settle / Bill'),
                        disabled: !hasOrder || !can('dining_settle'),
                        onClick: () => settleDialog(orderId, t, openLines, () => {
                          dialog.close(true);
@@ -431,8 +432,8 @@ function variantDialog(m, variants, onPick) {
 }
 
 function noteDialog(line, redraw) {
-  const note = input({ value: line.notes || '', placeholder: 'Jaise: kam mirchi, jain' });
-  const quick = ['Kam mirchi', 'Zyada mirchi', 'Jain', 'Bina pyaaz', 'Extra garam', 'Parcel'];
+  const note = input({ value: line.notes || '', placeholder: tr('For example: less spicy, Jain') });
+  const quick = ['Kam mirchi', tr('More spicy'), 'Jain', 'Bina pyaaz', 'Extra garam', 'Parcel'];
   modal({
     title: `Note \u00B7 ${line.name}`, width: '420px',
     body: el('div', {}, [
@@ -442,8 +443,8 @@ function noteDialog(line, redraw) {
                        onClick: () => { note.value = note.value ? `${note.value}, ${q}` : q; } })))
     ]),
     actions: [
-      { label: 'Cancel', class: 'btn--ghost' },
-      { label: 'Save', class: 'btn--primary', onClick: (close) => {
+      { label: tr('Cancel'), class: 'btn--ghost' },
+      { label: tr('Save'), class: 'btn--primary', onClick: (close) => {
           line.notes = note.value.trim(); close(true); redraw();
         } }
     ]
@@ -464,23 +465,23 @@ function kotListDialog(kots, onChange) {
         i.notes ? el('span', { class: 'kot-line__note', text: i.notes }) : null
       ]))),
     el('div', { class: 'btn-row mt-3' }, [
-      el('button', { class: 'btn btn--sm', text: 'Print', onClick: () => printKot(k) }),
+      el('button', { class: 'btn btn--sm', text: tr('Print'), onClick: () => printKot(k) }),
       can('kot_cancel') && k.status !== 'CANCELLED' ? el('button', {
-        class: 'btn btn--sm btn--danger', text: 'Cancel KOT',
+        class: 'btn btn--sm btn--danger', text: tr('Cancel KOT'),
         onClick: async () => {
-          const pin = await pinBox('KOT cancel karne ke liye manager PIN');
+          const pin = await pinBox(tr('Manager PIN to cancel this KOT'));
           if (!pin) return;
           try {
             await api.request('kot_cancel', { kot_id: k.kot_id, manager_pin: pin,
-                                              reason: 'Floor se cancel' });
-            toastOk('KOT cancel ho gaya.');
+                                              reason: tr('Cancelled from the floor') });
+            toastOk(tr('KOT cancelled.'));
             dialog.close(true); onChange();
           } catch (err) { toastErr(err.message); }
         }
       }) : null
     ])
   ])));
-  const dialog = modal({ title: 'KOT history', body, width: '620px' });
+  const dialog = modal({ title: tr('KOT history'), body, width: '620px' });
 }
 
 /* ======================================================================
@@ -489,9 +490,9 @@ function kotListDialog(kots, onChange) {
 
 function settleDialog(orderId, t, openLines, onDone) {
   const mode = select([
-    { value: 'FULL', label: 'Poora bill' },
-    { value: 'ITEMS', label: 'Item ke hisaab se split' },
-    { value: 'EQUAL', label: 'Barabar split' }
+    { value: 'FULL', label: tr('Whole bill') },
+    { value: 'ITEMS', label: tr('Split by item') },
+    { value: 'EQUAL', label: tr('Split equally') }
   ]);
   const equalParts = input({ type: 'number', min: '2', class: 'input input--num', value: '2' });
   const scEnabled = el('input', { type: 'checkbox' });
@@ -504,8 +505,8 @@ function settleDialog(orderId, t, openLines, onDone) {
   const cash = input({ type: 'number', step: '0.01', class: 'input input--num' });
   const upi = input({ type: 'number', step: '0.01', class: 'input input--num' });
   const card = input({ type: 'number', step: '0.01', class: 'input input--num' });
-  const custName = input({ placeholder: 'Naam (optional)' });
-  const custMobile = input({ type: 'tel', placeholder: 'Mobile (optional)' });
+  const custName = input({ placeholder: tr('Name (optional)') });
+  const custMobile = input({ type: 'tel', placeholder: tr('Mobile (optional)') });
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
 
   const itemsBox = el('div', { class: 'stack--tight' });
@@ -526,10 +527,10 @@ function settleDialog(orderId, t, openLines, onDone) {
   }
 
   const itemsWrap = el('div', { style: 'display:none' }, [
-    el('p', { class: 'field__label', text: 'Kaunse item is bill mein?' }), itemsBox
+    el('p', { class: 'field__label', text: tr('Which items go on this bill?') }), itemsBox
   ]);
   const equalWrap = el('div', { style: 'display:none' }, [
-    field('Kitne hisse', equalParts, { hint: 'Bill ko barabar baant dega' })
+    field('Kitne hisse', equalParts, { hint: tr('Splits the bill into equal parts') })
   ]);
 
   mode.addEventListener('change', () => {
@@ -545,13 +546,13 @@ function settleDialog(orderId, t, openLines, onDone) {
       field('Packaging', packaging), field('Tip', tip)
     ]),
     el('label', { class: 'check' }, [
-      scEnabled, el('span', { text: 'Service charge lagaiye' })
+      scEnabled, el('span', { text: tr('Apply service charge') })
     ]),
     field('Service charge %', scPct),
     el('div', { class: 'field-row mt-3' }, [
       field('Customer naam', custName), field('Mobile', custMobile)
     ]),
-    el('p', { class: 'field__label mt-3', text: 'Payment' }),
+    el('p', { class: 'field__label mt-3', text: tr('Payment') }),
     el('div', { class: 'field-row' }, [
       field('Cash', cash), field('UPI', upi), field('Card', card)
     ])
@@ -560,8 +561,8 @@ function settleDialog(orderId, t, openLines, onDone) {
   modal({
     title: `Settle \u00B7 ${t.table_name}`, body, width: '640px',
     actions: [
-      { label: 'Cancel', class: 'btn--ghost' },
-      { label: 'Bill banaiye', class: 'btn--primary', onClick: async (close) => {
+      { label: tr('Cancel'), class: 'btn--ghost' },
+      { label: tr('Create bill'), class: 'btn--primary', onClick: async (close) => {
           const payload = {
             order_id: orderId,
             service_charge_enabled: scEnabled.checked,
@@ -586,18 +587,18 @@ function settleDialog(orderId, t, openLines, onDone) {
               const q = Number(node.value) || 0;
               if (q > 0) items.push({ line_id: line.line_id, item_id: line.item_id, qty: q });
             }
-            if (!items.length) { showErr(error, 'Kam se kam ek item chuniye.'); return; }
+            if (!items.length) { showErr(error, tr('Choose at least one item.')); return; }
             payload.items = items;
           } else if (mode.value === 'EQUAL') {
             const parts = Number(equalParts.value) || 0;
-            if (parts < 2) { showErr(error, 'Kam se kam 2 hisse chahiye.'); return; }
+            if (parts < 2) { showErr(error, tr('At least 2 parts are needed.')); return; }
             payload.equal_split = parts;
           }
 
           try {
             const result = await api.request('dining_settle', payload);
             close(true);
-            toastOk(`Bill ban gaya: ${(result.bill && result.bill.invoice_no) || ''}`);
+            toastOk(tr('Bill created: {no}', { no: (result.bill && result.bill.invoice_no) || '' }));
             openPrint(result);
             onDone();
           } catch (err) {
@@ -631,20 +632,20 @@ function tableDialog(existing, onSave) {
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
 
   modal({
-    title: existing ? 'Table edit' : 'Naya table', width: '480px',
+    title: existing ? 'Table edit' : tr('New table'), width: '480px',
     body: el('div', {}, [
       error,
       field('Table naam / number', name),
       el('div', { class: 'field-row' }, [
-        field('Section', section, { hint: 'Jaise: AC, Garden, Terrace' }),
+        field('Section', section, { hint: tr('For example: AC, Garden, Terrace') }),
         field('Capacity', capacity)
       ]),
       el('div', { class: 'field-row' }, [field('Sort order', sortOrder), field('Note', notes)])
     ]),
     actions: [
-      { label: 'Cancel', class: 'btn--ghost' },
-      { label: 'Save', class: 'btn--primary', onClick: async (close) => {
-          if (!name.value.trim()) { showErr(error, 'Table ka naam daaliye.'); return; }
+      { label: tr('Cancel'), class: 'btn--ghost' },
+      { label: tr('Save'), class: 'btn--primary', onClick: async (close) => {
+          if (!name.value.trim()) { showErr(error, tr('Enter the table name.')); return; }
           try {
             await api.request('table_save', {
               table_id: t.table_id || '',
@@ -655,7 +656,7 @@ function tableDialog(existing, onSave) {
               notes: notes.value.trim(),
               is_active: true
             });
-            toastOk('Table save ho gaya.');
+            toastOk(tr('Table saved.'));
             close(true); onSave();
           } catch (err) { showErr(error, err.message); }
         } }
@@ -681,7 +682,7 @@ async function renderKds(mount, params, ctx) {
       class: `chip${station === value ? ' is-on' : ''}`, text: label,
       onClick: () => { station = value; drawStations(); load(); }
     });
-    stationRow.appendChild(mk('Sab stations', ''));
+    stationRow.appendChild(mk(tr('All stations'), ''));
     for (const s of STATION_OPTIONS) stationRow.appendChild(mk(s.label, s.value));
   }
 
@@ -694,20 +695,20 @@ async function renderKds(mount, params, ctx) {
 
       clear(counts).append(
         statTile('Naye', c.NEW || 0),
-        statTile('Ban rahe', c.PREPARING || 0),
+        statTile(tr('Being made'), c.PREPARING || 0),
         statTile('Ready', c.READY || 0),
         statTile('Late (20 min+)', tickets.filter((t) => t.is_late).length)
       );
 
       clear(board);
       if (!tickets.length) {
-        board.appendChild(emptyState('Abhi koi order nahi.',
-                                     'Naya KOT aate hi yahan dikh jayega.'));
+        board.appendChild(emptyState(tr('No orders right now.'),
+                                     tr('A new KOT will appear here immediately.')));
         return;
       }
       for (const k of tickets) board.appendChild(ticketCard(k, load));
     } catch (err) {
-      clear(board).appendChild(emptyState('KDS load nahi hua.', err.message));
+      clear(board).appendChild(emptyState(tr('Could not load the KDS.'), err.message));
     }
   }
 
@@ -734,7 +735,7 @@ function ticketCard(k, onChange) {
   const status = String(k.status || 'NEW');
   const next = status === 'NEW' ? 'PREPARING' : (status === 'PREPARING' ? 'READY' : '');
   const nextLabel = status === 'NEW' ? 'Banana shuru'
-                  : (status === 'PREPARING' ? 'Ready hai' : 'Serve ho gaya');
+                  : (status === 'PREPARING' ? tr('Mark ready') : tr('Served'));
 
   return el('div', { class: `kot-card is-${status}${k.is_late ? ' is-late' : ''}` }, [
     el('div', { class: 'kot-card__head' }, [
@@ -760,8 +761,8 @@ function ticketCard(k, onChange) {
             onChange();
           } catch (err) { toastErr(err.message); }
         }
-      }) : el('span', { class: 'faint', text: 'Ready' }),
-      el('button', { class: 'btn btn--sm', title: 'Print', onClick: () => printKot(k) },
+      }) : el('span', { class: 'faint', text: tr('Ready') }),
+      el('button', { class: 'btn btn--sm', title: tr('Print'), onClick: () => printKot(k) },
          [icon('print', 14)])
     ])
   ]);
@@ -773,10 +774,10 @@ function ticketCard(k, onChange) {
 
 export function install() {
   registerView('DINING', {
-    title: 'Dining', subtitle: 'Table map', guard: 'tables_list', render: renderDining
+    title: tr('Dining'), subtitle: tr('Table map'), guard: 'tables_list', render: renderDining
   });
   registerView('KDS', {
-    title: 'Kitchen display', guard: 'kds_feed', render: renderKds
+    title: tr('Kitchen display'), guard: 'kds_feed', render: renderKds
   });
 }
 

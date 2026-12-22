@@ -10,6 +10,7 @@
  *************************************************************************/
 
 import { api } from './api.js';
+import { t as tr } from './i18n.js';
 import { registerView, go } from './app.js';
 import { can } from './store.js';
 import {
@@ -30,11 +31,11 @@ function list(data, key) {
 
 function rangeControls(onChange, initial = 'TODAY') {
   const preset = select([
-    { value: 'TODAY', label: 'Aaj' },
-    { value: '7D', label: 'Pichhle 7 din' },
-    { value: '30D', label: 'Pichhle 30 din' },
-    { value: 'FY', label: 'Is financial year' },
-    { value: 'CUSTOM', label: 'Custom' }
+    { value: 'TODAY', label: tr('Today') },
+    { value: '7D', label: tr('Last 7 days') },
+    { value: '30D', label: tr('Last 30 days') },
+    { value: 'FY', label: tr('This financial year') },
+    { value: 'CUSTOM', label: tr('Custom') }
   ], { value: initial });
   const from = input({ type: 'date', value: todayStr() });
   const to = input({ type: 'date', value: todayStr() });
@@ -82,7 +83,7 @@ async function renderDashboard(mount, params, ctx) {
     try {
       data = await api.request('dashboard_summary', payload || { from: todayStr(), to: todayStr() });
     } catch (err) {
-      clear(stats).appendChild(emptyState('Dashboard load nahi hua.', err.message));
+      clear(stats).appendChild(emptyState(tr('Could not load the dashboard.'), err.message));
       return;
     }
 
@@ -91,12 +92,12 @@ async function renderDashboard(mount, params, ctx) {
 
     clear(stats).append(
       stat('Net sale', d.net || money(t.net), `${t.bills || 0} bills`),
-      stat('Taxable', d.taxable || money(t.taxable), 'GST se pehle'),
+      stat('Taxable', d.taxable || money(t.taxable), tr('Before GST')),
       stat('GST liability', d.gst || money(t.gst_liability), 'Sarkar ko dena'),
       stat('Average bill', d.average || money(t.average),
            t.discount ? `Discount ${money(t.discount)}` : ''),
       stat('Udhaar baaki', d.khata_due || money((data.alerts || {}).khata_due),
-           'Customers par'),
+           tr('Owed by customers')),
       stat('Void bills', String(t.voids || 0),
            (data.alerts || {}).low_stock ? `${data.alerts.low_stock} low stock` : '')
     );
@@ -109,7 +110,7 @@ async function renderDashboard(mount, params, ctx) {
       cleanups.push(await drawChart(box.body, {
         type: 'line',
         labels: trend.map((p) => fmtDate(p.date || p.label).replace(/ \d{4}$/, '')),
-        datasets: [{ label: 'Net sale', data: trend.map((p) => Number(p.net || p.value) || 0) }]
+        datasets: [{ label: tr('Net sale'), data: trend.map((p) => Number(p.net || p.value) || 0) }]
       }));
     }
 
@@ -122,7 +123,7 @@ async function renderDashboard(mount, params, ctx) {
       cleanups.push(await drawChart(box.body, {
         type: 'doughnut',
         labels: mixLabels.map((k) => k.toUpperCase()),
-        datasets: [{ label: 'Amount', data: mixLabels.map((k) => Number(mix[k]) || 0) }]
+        datasets: [{ label: tr('Amount'), data: mixLabels.map((k) => Number(mix[k]) || 0) }]
       }));
     }
 
@@ -135,19 +136,19 @@ async function renderDashboard(mount, params, ctx) {
       cleanups.push(await drawChart(box.body, {
         type: 'bar',
         labels: srcLabels,
-        datasets: [{ label: 'Net', data: srcLabels.map((k) => Number(bySource[k]) || 0) }]
+        datasets: [{ label: tr('Net'), data: srcLabels.map((k) => Number(bySource[k]) || 0) }]
       }));
     }
 
     /* Parking hourly */
     const hourly = (data.parking || {}).hourly_entries;
     if (hourly && hourly.length) {
-      const box = chartCard('Parking - ghante ke hisaab se entry', 'chart-box chart-box--sm');
+      const box = chartCard(tr('Parking - check-ins by hour'), 'chart-box chart-box--sm');
       charts.appendChild(box.card);
       cleanups.push(await drawChart(box.body, {
         type: 'bar',
         labels: hourly.map((h) => `${h.hour !== undefined ? h.hour : h.label}:00`),
-        datasets: [{ label: 'Gaadiyan', data: hourly.map((h) => Number(h.count) || 0) }],
+        datasets: [{ label: tr('Vehicles'), data: hourly.map((h) => Number(h.count) || 0) }],
         formatter: (v) => String(Math.round(v))
       }));
     }
@@ -157,12 +158,12 @@ async function renderDashboard(mount, params, ctx) {
     if (top.length) {
       extra.appendChild(el('div', { class: 'card' }, [
         el('div', { class: 'card__head' }, [
-          el('span', { class: 'card__title', text: 'Sabse zyada bikne wale' })
+          el('span', { class: 'card__title', text: tr('Best sellers') })
         ]),
         table([
-          { label: 'Item', get: (i) => i.name },
-          { label: 'Qty', get: (i) => fmtQty(i.qty), align: 'right' },
-          { label: 'Sale', get: (i) => money(i.amount || i.net), align: 'right',
+          { label: tr('Item'), get: (i) => i.name },
+          { label: tr('Qty'), get: (i) => fmtQty(i.qty), align: 'right' },
+          { label: tr('Sale'), get: (i) => money(i.amount || i.net), align: 'right',
             class: 'is-strong' }
         ], top)
       ]));
@@ -173,15 +174,15 @@ async function renderDashboard(mount, params, ctx) {
     if (Number(alerts.low_stock)) {
       extra.insertBefore(el('div', { class: 'banner banner--warn' }, [
         el('span', { class: 'banner__text',
-                     text: `${alerts.low_stock} product low stock par hain.` }),
-        el('button', { class: 'btn btn--sm', text: 'Dekhiye',
+                     text: tr('{n} products are low on stock.', { n: alerts.low_stock }) }),
+        el('button', { class: 'btn btn--sm', text: tr('View'),
                        onClick: () => go('PRODUCTS', { tab: 'lowstock' }) })
       ]), extra.firstChild);
     }
 
     const parkedNow = (data.parking || {}).parked_now;
     if (Number(parkedNow)) {
-      ctx.setSubtitle(`${parkedNow} gaadiyan abhi andar hain`);
+      ctx.setSubtitle(tr('{n} vehicles are inside right now', { n: parkedNow }));
     }
   }
 
@@ -254,7 +255,7 @@ async function renderReports(mount, params, ctx) {
       else if (tab === 'audit') await drawAudit();
       else drawExport();
     } catch (err) {
-      clear(body).appendChild(emptyState('Load nahi ho paaya.', err.message));
+      clear(body).appendChild(emptyState(tr('Could not load.'), err.message));
     }
   }
 
@@ -283,29 +284,29 @@ async function renderReports(mount, params, ctx) {
                         + `${biz.state_name ? ' \u00B7 ' + biz.state_name : ''}` }),
         data.hsn_summary && data.hsn_summary.length ? el('div', { class: 'card' }, [
           el('div', { class: 'card__head' }, [
-            el('span', { class: 'card__title', text: 'HSN / SAC summary' })
+            el('span', { class: 'card__title', text: tr('HSN / SAC summary') })
           ]),
           table([
-            { label: 'HSN', get: (h) => h.hsn_code || '\u2014' },
-            { label: 'Rate', get: (h) => `${Number(h.rate) || 0}%`, align: 'right' },
-            { label: 'Qty', get: (h) => fmtQty(h.qty), align: 'right' },
-            { label: 'Taxable', get: (h) => money(h.taxable), align: 'right' },
-            { label: 'CGST', get: (h) => money(h.cgst), align: 'right' },
-            { label: 'SGST', get: (h) => money(h.sgst), align: 'right' },
-            { label: 'IGST', get: (h) => money(h.igst), align: 'right' }
+            { label: tr('HSN'), get: (h) => h.hsn_code || '\u2014' },
+            { label: tr('Rate'), get: (h) => `${Number(h.rate) || 0}%`, align: 'right' },
+            { label: tr('Qty'), get: (h) => fmtQty(h.qty), align: 'right' },
+            { label: tr('Taxable'), get: (h) => money(h.taxable), align: 'right' },
+            { label: tr('CGST'), get: (h) => money(h.cgst), align: 'right' },
+            { label: tr('SGST'), get: (h) => money(h.sgst), align: 'right' },
+            { label: tr('IGST'), get: (h) => money(h.igst), align: 'right' }
           ], data.hsn_summary)
         ]) : null,
         data.b2b || data.b2c ? el('div', { class: 'card mt-4' }, [
           el('div', { class: 'card__head' }, [
-            el('span', { class: 'card__title', text: 'B2B vs B2C' })
+            el('span', { class: 'card__title', text: tr('B2B vs B2C') })
           ]),
           table([
-            { label: 'Type', get: (r) => r.type },
-            { label: 'Bills', get: (r) => r.count, align: 'right' },
-            { label: 'Taxable', get: (r) => money(r.taxable), align: 'right' },
-            { label: 'Tax', get: (r) => money(r.tax), align: 'right' }
+            { label: tr('Type'), get: (r) => r.type },
+            { label: tr('Bills'), get: (r) => r.count, align: 'right' },
+            { label: tr('Taxable'), get: (r) => money(r.taxable), align: 'right' },
+            { label: tr('Tax'), get: (r) => money(r.tax), align: 'right' }
           ], [
-            Object.assign({ type: 'B2B (GSTIN wale)' }, data.b2b || {}),
+            Object.assign({ type: tr('B2B (with GSTIN)') }, data.b2b || {}),
             Object.assign({ type: 'B2C' }, data.b2c || {})
           ])
         ]) : null,
@@ -313,7 +314,7 @@ async function renderReports(mount, params, ctx) {
           el('button', { class: 'btn btn--sm', onClick: () => printNode(out, 'GST Summary') },
              [icon('print', 15), 'Print']),
           can('export_csv') ? el('button', {
-            class: 'btn btn--sm', text: 'Bills CSV',
+            class: 'btn btn--sm', text: tr('Bills CSV'),
             onClick: () => exportCsv('bills', controls.payload())
           }) : null
         ])
@@ -337,7 +338,7 @@ async function renderReports(mount, params, ctx) {
     const out = el('div', { class: 'mt-3' });
 
     async function run() {
-      clear(out).appendChild(spinner('Pack ban raha hai...'));
+      clear(out).appendChild(spinner(tr('Building the pack...')));
       const data = await api.request('report_pack', controls.payload());
       const markdown = data.markdown || '';
       const prompt = data.claude_prompt || '';
@@ -349,20 +350,20 @@ async function renderReports(mount, params, ctx) {
       clear(out).append(
         el('div', { class: 'banner banner--ok' }, [
           el('span', { class: 'banner__text',
-                       text: 'Ye pack anonymized hai - ' + (excluded.length
+                       text: tr('This pack is anonymised -') + (excluded.length
                          ? excluded.join(', ') + ' isme nahi jaate.'
-                         : 'personal details isme nahi jaate.') })
+                         : tr('personal details are not included.')) })
         ]),
         el('div', { class: 'btn-row mb-3' }, [
-          el('button', { class: 'btn btn--primary btn--sm', text: 'Markdown copy',
+          el('button', { class: 'btn btn--primary btn--sm', text: tr('Copy markdown'),
                          onClick: async () => {
                            await copyText(markdown);
-                           toastOk('Copy ho gaya - ab Claude mein paste kijiye.');
+                           toastOk(tr('Copied - now paste it into Claude.'));
                          } }),
-          el('button', { class: 'btn btn--sm', text: 'CFO prompt copy',
+          el('button', { class: 'btn btn--sm', text: tr('Copy CFO prompt'),
                          onClick: async () => {
                            await copyText(prompt + '\n\n' + markdown);
-                           toastOk('Prompt + data copy ho gaya.');
+                           toastOk(tr('Prompt and data copied.'));
                          } }),
           el('button', { class: 'btn btn--sm',
                          onClick: () => download(data.filename || 'report-pack.json',
@@ -377,7 +378,7 @@ async function renderReports(mount, params, ctx) {
         ]),
         el('div', { class: 'card' }, [
           el('div', { class: 'card__head' }, [
-            el('span', { class: 'card__title', text: 'Preview' })
+            el('span', { class: 'card__title', text: tr('Preview') })
           ]),
           preview
         ])
@@ -391,24 +392,24 @@ async function renderReports(mount, params, ctx) {
   /* ---- AI analyst (Mode 2) ---- */
   function drawAi() {
     const question = textarea({ rows: '3',
-      placeholder: 'Jaise: Is mahine sabse zyada munafa kis cheez par hua?' });
+      placeholder: tr('For example: what made the most profit this month?') });
     const answer = el('div', { class: 'mt-3' });
     const samples = [
-      'Pichhle 30 din mein sale ka trend kaisa raha?',
-      'Kaunse items sabse zyada profit de rahe hain?',
-      'Udhaar kam karne ke liye kya karun?',
-      'Kis din aur kis time sabse zyada bhid hoti hai?'
+      tr('How has the sales trend been over the last 30 days?'),
+      tr('Which items are making the most profit?'),
+      tr('What should I do to reduce outstanding credit?'),
+      tr('Which day and time is the busiest?')
     ];
 
     async function ask() {
       const q = question.value.trim();
-      if (!q) { toastErr('Sawaal likhiye.'); return; }
-      clear(answer).appendChild(spinner('Soch rahe hain...'));
+      if (!q) { toastErr(tr('Please write a question.')); return; }
+      clear(answer).appendChild(spinner(tr('Thinking...')));
       try {
         const data = await api.request('ask_ai_analyst', { question: q }, { retries: 0 });
         clear(answer).appendChild(el('div', { class: 'card' }, [
           el('div', { class: 'card__head' }, [
-            el('span', { class: 'card__title', text: 'Jawab' }),
+            el('span', { class: 'card__title', text: tr('Answer') }),
             el('span', { class: 'card__hint', text: data.model || '' })
           ]),
           el('div', { style: 'white-space:pre-wrap;line-height:1.6',
@@ -424,13 +425,12 @@ async function renderReports(mount, params, ctx) {
     clear(body).append(
       el('div', { class: 'card' }, [
         el('p', { class: 'muted mb-3',
-                  text: 'Ye aapke anonymized aggregate data par chalta hai. '
-                      + 'Customer ke naam, mobile ya GSTIN kabhi nahi bheje jaate.' }),
-        field('Aapka sawaal', question),
+                  text: tr('This runs on your anonymised, aggregated data. Customer names, mobiles and GSTINs are never sent.') }),
+        field(tr('Your question'), question),
         el('div', { class: 'btn-row' }, samples.map((s) =>
           el('button', { class: 'chip', type: 'button', text: s,
                          onClick: () => { question.value = s; } }))),
-        el('button', { class: 'btn btn--primary mt-3', text: 'Poochhiye', onClick: ask })
+        el('button', { class: 'btn btn--primary mt-3', text: tr('Ask'), onClick: ask })
       ]),
       answer
     );
@@ -439,11 +439,11 @@ async function renderReports(mount, params, ctx) {
   /* ---- Audit log ---- */
   async function drawAudit() {
     const moduleSel = select([
-      { value: '', label: 'Sab modules' },
-      { value: 'AUTH', label: 'Auth' }, { value: 'POS', label: 'POS' },
-      { value: 'DINING', label: 'Dining' }, { value: 'PARKING', label: 'Parking' },
-      { value: 'STOCK', label: 'Stock' }, { value: 'SETTINGS', label: 'Settings' },
-      { value: 'STAFF', label: 'Staff' }
+      { value: '', label: tr('All modules') },
+      { value: 'AUTH', label: tr('Auth') }, { value: 'POS', label: tr('POS') },
+      { value: 'DINING', label: tr('Dining') }, { value: 'PARKING', label: tr('Parking') },
+      { value: 'STOCK', label: tr('Stock') }, { value: 'SETTINGS', label: tr('Settings') },
+      { value: 'STAFF', label: tr('Staff') }
     ]);
     const out = el('div', { class: 'mt-3' });
 
@@ -452,13 +452,13 @@ async function renderReports(mount, params, ctx) {
       const data = await api.request('audit_logs_list',
                                      { module: moduleSel.value, limit: 300 });
       clear(out).appendChild(table([
-        { label: 'Time', get: (r) => fmtDateTime(r.created_at) },
-        { label: 'User', get: (r) => r.user_name || r.user_id || '\u2014' },
-        { label: 'Module', get: (r) => badge(r.module || '', 'info') },
-        { label: 'Action', get: (r) => r.action || '' },
-        { label: 'Entity', get: (r) => `${r.entity || ''} ${r.entity_id || ''}`.trim() },
-        { label: 'Detail', get: (r) => r.new_value || r.reason || '' }
-      ], list(data, 'logs'), { empty: 'Koi audit entry nahi.' }));
+        { label: tr('Time'), get: (r) => fmtDateTime(r.created_at) },
+        { label: tr('User'), get: (r) => r.user_name || r.user_id || '\u2014' },
+        { label: tr('Module'), get: (r) => badge(r.module || '', 'info') },
+        { label: tr('Action'), get: (r) => r.action || '' },
+        { label: tr('Entity'), get: (r) => `${r.entity || ''} ${r.entity_id || ''}`.trim() },
+        { label: tr('Detail'), get: (r) => r.new_value || r.reason || '' }
+      ], list(data, 'logs'), { empty: tr('No audit entries.') }));
     }
 
     moduleSel.addEventListener('change', run);
@@ -469,14 +469,14 @@ async function renderReports(mount, params, ctx) {
   /* ---- Export ---- */
   function drawExport() {
     const tableSel = select([
-      { value: 'bills', label: 'Bills' },
-      { value: 'bill_items', label: 'Bill items' },
-      { value: 'products', label: 'Products' },
-      { value: 'customers', label: 'Customers' },
-      { value: 'stock_ledger', label: 'Stock ledger' },
-      { value: 'khata', label: 'Khata' },
-      { value: 'parking_tickets', label: 'Parking tickets' },
-      { value: 'audit_logs', label: 'Audit logs' }
+      { value: 'bills', label: tr('Bills') },
+      { value: 'bill_items', label: tr('Bill items') },
+      { value: 'products', label: tr('Products') },
+      { value: 'customers', label: tr('Customers') },
+      { value: 'stock_ledger', label: tr('Stock ledger') },
+      { value: 'khata', label: tr('Credit book') },
+      { value: 'parking_tickets', label: tr('Parking tickets') },
+      { value: 'audit_logs', label: tr('Audit logs') }
     ]);
     const from = input({ type: 'date', value: addDays(todayStr(), -30) });
     const to = input({ type: 'date', value: todayStr() });
@@ -484,7 +484,7 @@ async function renderReports(mount, params, ctx) {
     clear(body).append(
       el('div', { class: 'card' }, [
         el('div', { class: 'card__head' }, [
-          el('span', { class: 'card__title', text: 'CSV export' })
+          el('span', { class: 'card__title', text: tr('CSV export') })
         ]),
         el('div', { class: 'field-row' }, [
           field('Table', tableSel), field('From', from), field('To', to)
@@ -496,22 +496,21 @@ async function renderReports(mount, params, ctx) {
       ]),
       el('div', { class: 'card mt-4' }, [
         el('div', { class: 'card__head' }, [
-          el('span', { class: 'card__title', text: 'Poora data (JSON)' })
+          el('span', { class: 'card__title', text: tr('Full data (JSON)') })
         ]),
         el('p', { class: 'muted mb-3',
-                  text: 'Aapka saara business data ek JSON file mein. Ye aapka data hai - '
-                      + 'jab chahe le jaiye, koi lock-in nahi.' }),
+                  text: tr('All your business data in one JSON file. It is your data - take it whenever you like, no lock-in.') }),
         el('div', { class: 'btn-row' }, [
           can('export_tenant_json') ? el('button', {
             class: 'btn btn--primary', onClick: exportJson
           }, [icon('download', 15), 'Full JSON export']) : null,
           can('backup_now') ? el('button', {
-            class: 'btn', text: 'Abhi backup lijiye', onClick: async () => {
+            class: 'btn', text: tr('Back up now'), onClick: async () => {
               try {
                 const data = await api.request('backup_now', {});
                 toastOk(data && data.file_name
-                  ? `Backup ban gaya: ${data.file_name}`
-                  : 'Backup ban gaya.');
+                  ? tr('Backup created: {file}', { file: data.file_name })
+                  : tr('Backup created.'));
               } catch (err) { toastErr(err.message); }
             }
           }) : null
@@ -525,19 +524,19 @@ async function renderReports(mount, params, ctx) {
       const data = await api.request('export_csv',
         Object.assign({ table: tableName }, range || {}));
       const csv = data.csv || data.content || '';
-      if (!csv) { toastErr('Is range mein koi data nahi.'); return; }
+      if (!csv) { toastErr(tr('No data in this range.')); return; }
       download(data.filename || `${tableName}.csv`, csv, 'text/csv;charset=utf-8');
-      toastOk('CSV download ho gaya.');
+      toastOk(tr('CSV downloaded.'));
     } catch (err) { toastErr(err.message); }
   }
 
   async function exportJson() {
-    toastOk('Export ban raha hai, thoda waqt lag sakta hai...');
+    toastOk(tr('Building the export, this can take a moment...'));
     try {
       const data = await api.request('export_tenant_json', {}, { retries: 0 });
       download(data.filename || `billops360-export-${todayStr()}.json`,
                JSON.stringify(data.export || data, null, 2), 'application/json');
-      toastOk('Export download ho gaya.');
+      toastOk(tr('Export downloaded.'));
     } catch (err) { toastErr(err.message); }
   }
 
@@ -559,7 +558,7 @@ async function renderShift(mount, params, ctx) {
     try {
       current = await api.request('shift_current', {});
     } catch (err) {
-      clear(body).appendChild(emptyState('Shift load nahi hua.', err.message));
+      clear(body).appendChild(emptyState(tr('Could not load the shift.'), err.message));
       return;
     }
 
@@ -568,12 +567,11 @@ async function renderShift(mount, params, ctx) {
     if (!shift || !shift.shift_id || String(shift.status) === 'CLOSED') {
       clear(body).append(
         el('div', { class: 'card' }, [
-          el('h3', { text: 'Koi shift khuli nahi hai' }),
+          el('h3', { text: tr('No shift is open') }),
           el('p', { class: 'muted mt-3',
-                    text: 'Din shuru karne ke liye opening cash daal kar shift kholiye. '
-                        + 'Isse X/Z report aur cash variance theek se nikalta hai.' }),
+                    text: tr('To start the day, enter the opening cash and open a shift. That is what makes the X/Z report and cash variance come out right.') }),
           can('shift_open') ? el('button', {
-            class: 'btn btn--primary mt-3', text: 'Shift kholiye',
+            class: 'btn btn--primary mt-3', text: tr('Open shift'),
             onClick: openShiftDialog
           }) : null
         ]),
@@ -590,8 +588,8 @@ async function renderShift(mount, params, ctx) {
       el('div', { class: 'card mb-3' }, [
         el('div', { class: 'row', style: 'justify-content:space-between' }, [
           el('div', {}, [
-            el('h3', { text: `Shift khuli hai \u00B7 ${shift.counter_id || 'Counter'}` }),
-            el('p', { class: 'faint', text: `Khuli: ${fmtDateTime(shift.opened_at)}` })
+            el('h3', { text: tr('Shift is open \u00B7 {counter}', { counter: shift.counter_id || tr('Counter') }) }),
+            el('p', { class: 'faint', text: tr('Opened: {time}', { time: fmtDateTime(shift.opened_at) }) })
           ]),
           badge('OPEN', 'ok')
         ])
@@ -603,17 +601,17 @@ async function renderShift(mount, params, ctx) {
         statTile('Card', d.card || money(t.card)),
         statTile('Udhaar', d.credit || money(t.credit)),
         statTile('Kharcha', d.expenses || money(t.expense_total)),
-        statTile('Drawer mein hona chahiye', d.expected || money(x && x.expected_cash)),
+        statTile(tr('Should be in the drawer'), d.expected || money(x && x.expected_cash)),
         statTile('Net sale', d.net || money(t.net))
       ]),
       el('div', { class: 'btn-row mb-3' }, [
         can('shift_expense') ? el('button', {
-          class: 'btn', text: 'Kharcha / cash entry', onClick: () => expenseDialog(shift, draw)
+          class: 'btn', text: tr('Expense / cash entry'), onClick: () => expenseDialog(shift, draw)
         }) : null,
         el('button', { class: 'btn', onClick: () => printNode(body, 'X Report') },
            [icon('print', 15), 'X report print']),
         can('shift_close') ? el('button', {
-          class: 'btn btn--danger', text: 'Shift band kijiye (Z report)',
+          class: 'btn btn--danger', text: tr('Close shift (Z report)'),
           onClick: () => closeShiftDialog(shift, x, draw)
         }) : null
       ]),
@@ -633,20 +631,20 @@ async function renderShift(mount, params, ctx) {
                                       { from: addDays(todayStr(), -30), to: todayStr() });
     return el('div', { class: 'card' }, [
       el('div', { class: 'card__head' }, [
-        el('span', { class: 'card__title', text: 'Pichhli Z reports' })
+        el('span', { class: 'card__title', text: tr('Past Z reports') })
       ]),
       table([
-        { label: 'Date', get: (z) => fmtDate(z.shift_date) },
-        { label: 'Counter', get: (z) => z.counter_id || '\u2014' },
-        { label: 'Bills', get: (z) => z.bill_count || z.bills, align: 'right' },
-        { label: 'Net', get: (z) => money(z.net_amount || z.net), align: 'right' },
-        { label: 'Expected cash', get: (z) => money(z.expected_cash), align: 'right' },
-        { label: 'Actual cash', get: (z) => money(z.physical_cash), align: 'right' },
-        { label: 'Variance', align: 'right', get: (z) => {
+        { label: tr('Date'), get: (z) => fmtDate(z.shift_date) },
+        { label: tr('Counter'), get: (z) => z.counter_id || '\u2014' },
+        { label: tr('Bills'), get: (z) => z.bill_count || z.bills, align: 'right' },
+        { label: tr('Net'), get: (z) => money(z.net_amount || z.net), align: 'right' },
+        { label: tr('Expected cash'), get: (z) => money(z.expected_cash), align: 'right' },
+        { label: tr('Actual cash'), get: (z) => money(z.physical_cash), align: 'right' },
+        { label: tr('Variance'), align: 'right', get: (z) => {
             const v = Number(z.variance) || 0;
             return v === 0 ? money(0) : badge(money(v), v < 0 ? 'err' : 'warn');
           } }
-      ], list(data, 'reports'), { empty: 'Abhi koi Z report nahi.' })
+      ], list(data, 'reports'), { empty: tr('No Z reports yet.') })
     ]);
   }
 
@@ -654,23 +652,23 @@ async function renderShift(mount, params, ctx) {
     const cash = input({ type: 'number', step: '0.01', class: 'input input--num input--big',
                          value: '0' });
     const counter = input({ value: 'COUNTER-1' });
-    const notes = input({ placeholder: 'Note (optional)' });
+    const notes = input({ placeholder: tr('Note (optional)') });
     modal({
-      title: 'Shift kholiye', width: '420px',
+      title: tr('Open shift'), width: '420px',
       body: el('div', {}, [
-        field('Opening cash (drawer mein)', cash),
+        field(tr('Opening cash (in the drawer)'), cash),
         field('Counter', counter), field('Note', notes)
       ]),
       actions: [
-        { label: 'Cancel', class: 'btn--ghost' },
-        { label: 'Kholiye', class: 'btn--primary', onClick: async (close) => {
+        { label: tr('Cancel'), class: 'btn--ghost' },
+        { label: tr('Open'), class: 'btn--primary', onClick: async (close) => {
             try {
               await api.request('shift_open', {
                 opening_cash: Number(cash.value) || 0,
                 counter_id: counter.value.trim(),
                 notes: notes.value.trim()
               });
-              toastOk('Shift khul gayi.');
+              toastOk(tr('Shift opened.'));
               close(true); draw();
             } catch (err) { toastErr(err.message); }
           } }
@@ -680,23 +678,23 @@ async function renderShift(mount, params, ctx) {
 
   function expenseDialog(shift, onDone) {
     const type = select([
-      { value: 'EXPENSE', label: 'Kharcha (cash bahar)' },
-      { value: 'CASH_IN', label: 'Cash andar daala' },
-      { value: 'CASH_OUT', label: 'Cash nikala' }
+      { value: 'EXPENSE', label: tr('Expense (cash out)') },
+      { value: 'CASH_IN', label: tr('Cash put in') },
+      { value: 'CASH_OUT', label: tr('Cash taken out') }
     ]);
-    const head = input({ placeholder: 'Jaise: chai, auto, bijli' });
+    const head = input({ placeholder: tr('For example: tea, auto, electricity') });
     const amount = input({ type: 'number', step: '0.01', class: 'input input--num' });
-    const note = input({ placeholder: 'Note' });
+    const note = input({ placeholder: tr('Note') });
     modal({
-      title: 'Cash entry', width: '460px',
+      title: tr('Cash entry'), width: '460px',
       body: el('div', {}, [
         field('Type', type), field('Head', head),
         field('Amount', amount), field('Note', note)
       ]),
       actions: [
-        { label: 'Cancel', class: 'btn--ghost' },
-        { label: 'Save', class: 'btn--primary', onClick: async (close) => {
-            if (!(Number(amount.value) > 0)) { toastErr('Amount daaliye.'); return; }
+        { label: tr('Cancel'), class: 'btn--ghost' },
+        { label: tr('Save'), class: 'btn--primary', onClick: async (close) => {
+            if (!(Number(amount.value) > 0)) { toastErr(tr('Enter an amount.')); return; }
             try {
               await api.request('shift_expense', {
                 entry_type: type.value,
@@ -704,7 +702,7 @@ async function renderShift(mount, params, ctx) {
                 expense_amount: Number(amount.value),
                 expense_note: note.value.trim()
               });
-              toastOk('Entry save ho gayi.');
+              toastOk(tr('Entry saved.'));
               close(true); onDone();
             } catch (err) { toastErr(err.message); }
           } }
@@ -716,35 +714,35 @@ async function renderShift(mount, params, ctx) {
     const expected = Number((x && x.expected_cash) || 0);
     const physical = input({ type: 'number', step: '0.01',
                              class: 'input input--num input--big', value: String(expected) });
-    const reason = input({ placeholder: 'Variance ki wajah (zaroori agar farak hai)' });
-    const notes = input({ placeholder: 'Note' });
+    const reason = input({ placeholder: tr('Reason for the difference (required if there is one)') });
+    const notes = input({ placeholder: tr('Note') });
     const varianceBox = el('p', { class: 'faint' });
 
     function recalc() {
       const v = round2((Number(physical.value) || 0) - expected);
       varianceBox.textContent = v === 0
-        ? 'Cash bilkul theek hai.'
-        : (v < 0 ? `${money(Math.abs(v))} kam hai.` : `${money(v)} zyada hai.`);
+        ? tr('The cash matches exactly.')
+        : (v < 0 ? tr('{amount} short.', { amount: money(Math.abs(v)) }) : tr('{amount} over.', { amount: money(v) }));
     }
     physical.addEventListener('input', recalc);
     recalc();
 
     modal({
-      title: 'Shift band kijiye', width: '480px',
+      title: tr('Close shift'), width: '480px',
       body: el('div', {}, [
         el('p', { class: 'modal__text',
-                  text: `Drawer mein hona chahiye: ${money(expected)}` }),
-        field('Ginti ke baad actual cash', physical),
+                  text: tr('Should be in the drawer: {amount}', { amount: money(expected) }) }),
+        field(tr('Actual cash after counting'), physical),
         varianceBox,
         field('Variance reason', reason),
         field('Note', notes)
       ]),
       actions: [
-        { label: 'Cancel', class: 'btn--ghost' },
-        { label: 'Band karke Z report', class: 'btn--danger', onClick: async (close) => {
+        { label: tr('Cancel'), class: 'btn--ghost' },
+        { label: tr('Close and make Z report'), class: 'btn--danger', onClick: async (close) => {
             const v = round2((Number(physical.value) || 0) - expected);
             if (v !== 0 && !reason.value.trim()) {
-              toastErr('Farak hai to wajah likhni zaroori hai.'); return;
+              toastErr(tr('If there is a difference, a reason is required.')); return;
             }
             try {
               await api.request('shift_close', {
@@ -753,7 +751,7 @@ async function renderShift(mount, params, ctx) {
                 variance_reason: reason.value.trim(),
                 notes: notes.value.trim()
               });
-              toastOk('Shift band ho gayi, Z report ban gayi.');
+              toastOk(tr('Shift closed, Z report created.'));
               close(true); onDone();
             } catch (err) { toastErr(err.message); }
           } }
@@ -771,13 +769,13 @@ async function renderShift(mount, params, ctx) {
 
 export function install() {
   registerView('DASHBOARD', {
-    title: 'Dashboard', guard: 'dashboard_summary', render: renderDashboard
+    title: tr('Dashboard'), guard: 'dashboard_summary', render: renderDashboard
   });
   registerView('REPORTS', {
-    title: 'Reports', guard: 'gst_summary', render: renderReports
+    title: tr('Reports'), guard: 'gst_summary', render: renderReports
   });
   registerView('SHIFT', {
-    title: 'Shift / Day close', guard: 'shift_current', render: renderShift
+    title: tr('Shift / Day close'), guard: 'shift_current', render: renderShift
   });
 }
 

@@ -6,6 +6,7 @@
  *************************************************************************/
 
 import { api } from './api.js';
+import { t as tr, LANGS, getLang, setLang } from './i18n.js';
 import { registerView, go, applyTheme } from './app.js';
 import {
   store, can, setting, setSettings, prefs, setPref, setAccess
@@ -45,27 +46,27 @@ async function renderStaff(mount, params, ctx) {
       const data = await api.request('staff_list', {});
       const rows = list(data, 'staff').length ? list(data, 'staff') : list(data, 'users');
       clear(body).appendChild(table([
-        { label: 'Naam', get: (u) => u.full_name || u.email, class: 'is-strong' },
-        { label: 'Email', get: (u) => u.email },
-        { label: 'Mobile', get: (u) => prettyMobile(u.mobile) },
-        { label: 'Role', get: (u) => badge(ROLE_LABEL[u.role] || u.role, 'info') },
-        { label: 'PIN', get: (u) => u.has_pin ? badge('Set', 'ok') : badge('Nahi', 'warn') },
-        { label: 'Last login', get: (u) => u.last_login_at ? fmtDateTime(u.last_login_at) : '\u2014' },
-        { label: 'Status', get: (u) => badge(u.status || 'ACTIVE',
+        { label: tr('Name'), get: (u) => u.full_name || u.email, class: 'is-strong' },
+        { label: tr('Email'), get: (u) => u.email },
+        { label: tr('Mobile'), get: (u) => prettyMobile(u.mobile) },
+        { label: tr('Role'), get: (u) => badge(ROLE_LABEL[u.role] || u.role, 'info') },
+        { label: tr('PIN'), get: (u) => u.has_pin ? badge('Set', 'ok') : badge(tr('No'), 'warn') },
+        { label: tr('Last login'), get: (u) => u.last_login_at ? fmtDateTime(u.last_login_at) : '\u2014' },
+        { label: tr('Status'), get: (u) => badge(u.status || 'ACTIVE',
             String(u.status) === 'ACTIVE' || !u.status ? 'ok' : 'err') }
-      ], rows, { empty: 'Abhi koi staff nahi.', rowClick: (u) => staffDialog(u, draw) }));
+      ], rows, { empty: tr('No staff yet.'), rowClick: (u) => staffDialog(u, draw) }));
     } catch (err) {
-      clear(body).appendChild(emptyState('Staff load nahi hua.', err.message));
+      clear(body).appendChild(emptyState(tr('Could not load staff.'), err.message));
     }
   }
 
   ctx.setActions([
     can('set_manager_pin') ? el('button', {
-      class: 'btn btn--sm', text: 'Mera manager PIN', onClick: pinDialog
+      class: 'btn btn--sm', text: tr('My manager PIN'), onClick: pinDialog
     }) : null,
     can('staff_create') ? el('button', {
       class: 'btn btn--sm btn--primary', onClick: () => staffDialog(null, draw)
-    }, [icon('plus', 15), 'Naya staff']) : null
+    }, [icon('plus', 15), tr('New staff member')]) : null
   ]);
 
   clear(mount).appendChild(body);
@@ -81,7 +82,7 @@ function staffDialog(existing, onSave) {
   const roles = ['MANAGER', 'CASHIER', 'WAITER', 'KITCHEN', 'PARKING_OP', 'ACCOUNTANT'];
   const role = select(roles.map((r) => ({ value: r, label: ROLE_LABEL[r] || r })),
                       { value: u.role || 'CASHIER' });
-  const password = input({ type: 'password', placeholder: 'Kam se kam 8 characters' });
+  const password = input({ type: 'password', placeholder: tr('At least 8 characters') });
   const mustReset = el('input', { type: 'checkbox' });
   mustReset.checked = true;
   const notes = input({ value: u.notes || '' });
@@ -91,19 +92,19 @@ function staffDialog(existing, onSave) {
     error,
     field('Poora naam', name),
     el('div', { class: 'field-row' }, [field('Email', email), field('Mobile', mobile)]),
-    field('Role', role, { hint: 'Role tay karta hai ki kaun kya kar sakta hai' }),
+    field('Role', role, { hint: tr('The role decides what someone can do') }),
     isNew ? field('Password', password) : null,
     isNew ? el('label', { class: 'check' }, [
-      mustReset, el('span', { text: 'Pehli baar login par password badalna zaroori' })
+      mustReset, el('span', { text: tr('Must change password on first sign-in') })
     ]) : null,
     field('Note', notes)
   ]);
 
-  const actions = [{ label: 'Cancel', class: 'btn--ghost' }];
+  const actions = [{ label: tr('Cancel'), class: 'btn--ghost' }];
 
   if (existing && can('staff_reset_password')) {
     actions.push({
-      label: 'Password reset', class: 'btn--ghost',
+      label: tr('Reset password'), class: 'btn--ghost',
       onClick: async (close) => {
         const np = await promptPassword();
         if (!np) return;
@@ -111,7 +112,7 @@ function staffDialog(existing, onSave) {
           await api.request('staff_reset_password', {
             user_id: u.user_id, new_password: np, reason: 'Manager ne reset kiya'
           });
-          toastOk('Password reset ho gaya.');
+          toastOk(tr('Password reset.'));
           close(true);
         } catch (err) { showErr(error, err.message); }
       }
@@ -121,7 +122,7 @@ function staffDialog(existing, onSave) {
   if (existing && can('staff_set_status')) {
     const active = String(u.status || 'ACTIVE') === 'ACTIVE';
     actions.push({
-      label: active ? 'Band kijiye' : 'Chalu kijiye',
+      label: active ? tr('Disable') : tr('Enable'),
       class: active ? 'btn--danger' : 'btn--ghost',
       onClick: async (close) => {
         try {
@@ -129,7 +130,7 @@ function staffDialog(existing, onSave) {
             user_id: u.user_id, status: active ? 'DISABLED' : 'ACTIVE',
             reason: active ? 'Manager ne band kiya' : 'Manager ne chalu kiya'
           });
-          toastOk(active ? 'Staff band ho gaya.' : 'Staff chalu ho gaya.');
+          toastOk(active ? tr('Staff member disabled.') : tr('Staff member enabled.'));
           close(true); onSave();
         } catch (err) { showErr(error, err.message); }
       }
@@ -137,49 +138,49 @@ function staffDialog(existing, onSave) {
   }
 
   actions.push({
-    label: 'Save', class: 'btn--primary',
+    label: tr('Save'), class: 'btn--primary',
     onClick: async (close) => {
-      if (!name.value.trim()) { showErr(error, 'Naam daaliye.'); return; }
+      if (!name.value.trim()) { showErr(error, tr('Enter a name.')); return; }
       const mob = mobile.value.trim() ? normalizeMobile(mobile.value) : '';
-      if (mobile.value.trim() && !mob) { showErr(error, 'Mobile sahi nahi lag raha.'); return; }
+      if (mobile.value.trim() && !mob) { showErr(error, tr('That mobile does not look right.')); return; }
       try {
         if (isNew) {
-          if (!email.value.trim()) { showErr(error, 'Email daaliye.'); return; }
-          if (password.value.length < 8) { showErr(error, 'Password 8+ characters ka ho.'); return; }
+          if (!email.value.trim()) { showErr(error, tr('Enter an email.')); return; }
+          if (password.value.length < 8) { showErr(error, tr('The password must be 8+ characters.')); return; }
           await api.request('staff_create', {
             full_name: name.value.trim(), email: email.value.trim().toLowerCase(),
             mobile: mob, role: role.value, password: password.value,
             must_reset: mustReset.checked, notes: notes.value.trim()
           });
-          toastOk('Staff add ho gaya.');
+          toastOk(tr('Staff member added.'));
         } else {
           await api.request('staff_update', {
             user_id: u.user_id, full_name: name.value.trim(), mobile: mob,
             role: role.value, notes: notes.value.trim(), reason: 'Profile update'
           });
-          toastOk('Staff update ho gaya.');
+          toastOk(tr('Staff member updated.'));
         }
         close(true); onSave();
       } catch (err) { showErr(error, err.message); }
     }
   });
 
-  modal({ title: isNew ? 'Naya staff' : 'Staff edit', body, width: '560px', actions });
+  modal({ title: isNew ? tr('New staff member') : 'Staff edit', body, width: '560px', actions });
 }
 
 function promptPassword() {
   return new Promise((resolve) => {
-    const p1 = input({ type: 'password', placeholder: 'Naya password' });
-    const p2 = input({ type: 'password', placeholder: 'Dobara' });
+    const p1 = input({ type: 'password', placeholder: tr('New password') });
+    const p2 = input({ type: 'password', placeholder: tr('Again') });
     const err = el('p', { class: 'field__err' });
     modal({
-      title: 'Naya password', width: '400px',
+      title: tr('New password'), width: '400px',
       body: el('div', {}, [field('Password', p1), field('Dobara', p2), err]),
       actions: [
-        { label: 'Cancel', class: 'btn--ghost', onClick: (c) => { c(null); resolve(''); } },
-        { label: 'Set', class: 'btn--primary', onClick: (c) => {
-            if (p1.value.length < 8) { err.textContent = 'Kam se kam 8 characters.'; return; }
-            if (p1.value !== p2.value) { err.textContent = 'Dono alag hain.'; return; }
+        { label: tr('Cancel'), class: 'btn--ghost', onClick: (c) => { c(null); resolve(''); } },
+        { label: tr('Set'), class: 'btn--primary', onClick: (c) => {
+            if (p1.value.length < 8) { err.textContent = tr('At least 8 characters.'); return; }
+            if (p1.value !== p2.value) { err.textContent = tr('The two do not match.'); return; }
             c(true); resolve(p1.value);
           } }
       ]
@@ -192,20 +193,19 @@ function pinDialog() {
                       class: 'input input--big otp-input', placeholder: '____' });
   const err = el('p', { class: 'field__err' });
   modal({
-    title: 'Manager PIN set kijiye', width: '400px',
+    title: tr('Set a manager PIN'), width: '400px',
     body: el('div', {}, [
       el('p', { class: 'modal__text',
-                text: 'Ye PIN void, KOT cancel aur bade discount ke waqt maanga jata hai. '
-                    + 'Password se alag rakhiye.' }),
+                text: tr('This PIN is asked for on voids, KOT cancels and large discounts. Keep it different from your password.') }),
       field('4-6 digit PIN', pin), err
     ]),
     actions: [
-      { label: 'Cancel', class: 'btn--ghost' },
-      { label: 'Set kijiye', class: 'btn--primary', onClick: async (close) => {
-          if (!/^\d{4,6}$/.test(pin.value)) { err.textContent = '4 se 6 digit ka PIN daaliye.'; return; }
+      { label: tr('Cancel'), class: 'btn--ghost' },
+      { label: tr('Set'), class: 'btn--primary', onClick: async (close) => {
+          if (!/^\d{4,6}$/.test(pin.value)) { err.textContent = tr('Enter a 4 to 6 digit PIN.'); return; }
           try {
             await api.request('set_manager_pin', { pin: pin.value });
-            toastOk('Manager PIN set ho gaya.');
+            toastOk(tr('Manager PIN set.'));
             close(true);
           } catch (e) { err.textContent = e.message; }
         } }
@@ -267,7 +267,7 @@ async function renderSettings(mount, params, ctx) {
       await api.request('settings_update', { settings: patch });
       Object.assign(settings, patch);
       setSettings(settings);
-      toastOk('Settings save ho gayi.');
+      toastOk(tr('Settings saved.'));
     } catch (err) { toastErr(err.message); }
   }
 
@@ -285,7 +285,7 @@ async function renderSettings(mount, params, ctx) {
       else if (tab === 'support') await drawSupport();
       else drawApp();
     } catch (err) {
-      clear(body).appendChild(emptyState('Settings load nahi hui.', err.message));
+      clear(body).appendChild(emptyState(tr('Could not load settings.'), err.message));
     }
   }
 
@@ -297,11 +297,11 @@ async function renderSettings(mount, params, ctx) {
       ...fields,
       el('div', { class: 'btn-row mt-4' }, [
         el('button', {
-          class: 'btn btn--primary', text: 'Save kijiye',
+          class: 'btn btn--primary', text: tr('Save'),
           disabled: !can('settings_update'),
           onClick: async () => {
             const patch = collect();
-            if (patch === null) { showErr(error, 'Kuch field theek nahi hai.'); return; }
+            if (patch === null) { showErr(error, tr('Something in the form is not right.')); return; }
             showErr(error, '');
             await save(patch);
           }
@@ -315,7 +315,7 @@ async function renderSettings(mount, params, ctx) {
     const name = input({ value: val('biz.name', store.businessName) });
     const legal = input({ value: val('biz.legal_name') });
     const gstin = input({ value: val('biz.gstin'), style: 'text-transform:uppercase' });
-    const stateCode = select([{ value: '', label: 'State' }].concat(STATE_OPTIONS),
+    const stateCode = select([{ value: '', label: tr('State') }].concat(STATE_OPTIONS),
                              { value: val('biz.state_code') });
     const address = input({ value: val('biz.address') });
     const city = input({ value: val('biz.city') });
@@ -327,11 +327,11 @@ async function renderSettings(mount, params, ctx) {
 
     form('Business details', [
       el('div', { class: 'field-row' }, [
-        field('Dikhne wala naam', name), field('Legal naam', legal)
+        field(tr('Display name'), name), field('Legal naam', legal)
       ]),
       el('div', { class: 'field-row' }, [
-        field('GSTIN', gstin, { hint: 'Khali chhodenge to Bill of Supply chhapega' }),
-        field('State', stateCode, { hint: 'Yahi tay karta hai CGST+SGST ya IGST' })
+        field('GSTIN', gstin, { hint: tr('Leave it blank and a Bill of Supply is printed') }),
+        field('State', stateCode, { hint: tr('This decides CGST+SGST or IGST') })
       ]),
       field('Address', address),
       el('div', { class: 'field-row' }, [
@@ -339,7 +339,7 @@ async function renderSettings(mount, params, ctx) {
       ]),
       el('div', { class: 'field-row' }, [field('Mobile', mobile), field('Email', email)]),
       el('div', { class: 'field-row' }, [
-        field('FSSAI no', fssai, { hint: 'Restaurant ke liye' }),
+        field('FSSAI no', fssai, { hint: tr('For restaurants') }),
         field('Logo URL', logo)
       ])
     ], () => {
@@ -379,21 +379,21 @@ async function renderSettings(mount, params, ctx) {
     form('Tax & invoice', [
       field('Default GST rate', defaultGst),
       el('label', { class: 'check' }, [
-        inclusive, el('span', { text: 'Naye products default tax-inclusive honge' })
+        inclusive, el('span', { text: tr('New products default to tax-inclusive') })
       ]),
       el('label', { class: 'check' }, [
-        roundOff, el('span', { text: 'Bill total ko nearest rupaye par round kijiye' })
+        roundOff, el('span', { text: tr('Round the bill total to the nearest rupee') })
       ]),
       el('label', { class: 'check' }, [
-        cess, el('span', { text: 'Cess field dikhaiye (tambaku, luxury items)' })
+        cess, el('span', { text: tr('Show the cess field (tobacco, luxury items)') })
       ]),
       el('div', { class: 'field-row mt-3' }, [
-        field('Invoice prefix', prefix, { hint: 'Jaise INV/26-27/0001' })
+        field('Invoice prefix', prefix, { hint: tr('For example INV/26-27/0001') })
       ]),
       el('label', { class: 'check' }, [
-        fyReset, el('span', { text: 'Har financial year par number 1 se shuru' })
+        fyReset, el('span', { text: tr('Restart numbering at 1 each financial year') })
       ]),
-      field('Invoice terms', terms, { hint: 'Receipt ke neeche chhapega' })
+      field('Invoice terms', terms, { hint: tr('Printed at the bottom of the receipt') })
     ], () => ({
       'tax.default_gst_rate': Number(defaultGst.value) || 0,
       'tax.inclusive_default': inclusive.checked,
@@ -407,8 +407,8 @@ async function renderSettings(mount, params, ctx) {
 
   function drawPos() {
     const printSize = select([
-      { value: '80MM', label: '80mm (normal thermal)' },
-      { value: '58MM', label: '58mm (chhota)' }
+      { value: '80MM', label: tr('80mm (standard thermal)') },
+      { value: '58MM', label: tr('58mm (small)') }
     ], { value: val('pos.print_size', '80MM') });
     const counter = input({ value: val('pos.counter_id', 'COUNTER-1') });
     const maxDiscount = input({ type: 'number', step: '0.01', class: 'input input--num',
@@ -423,11 +423,11 @@ async function renderSettings(mount, params, ctx) {
         field('Receipt size', printSize), field('Counter ID', counter)
       ]),
       el('div', { class: 'field-row' }, [
-        field('Max discount %', maxDiscount, { hint: 'Isse zyada bilkul nahi' }),
-        field('PIN chahiye % se upar', pinAbove, { hint: 'Manager PIN maanga jayega' })
+        field('Max discount %', maxDiscount, { hint: tr('Never more than this') }),
+        field(tr('PIN needed above %'), pinAbove, { hint: tr('A manager PIN will be asked for') })
       ]),
       el('label', { class: 'check' }, [
-        negative, el('span', { text: 'Stock khatam hone par bhi bill banne dijiye' })
+        negative, el('span', { text: tr('Allow billing even when stock runs out') })
       ])
     ], () => ({
       'pos.print_size': printSize.value,
@@ -451,15 +451,15 @@ async function renderSettings(mount, params, ctx) {
 
     form('Dining settings', [
       el('label', { class: 'check' }, [
-        scEnabled, el('span', { text: 'Service charge by default lagaiye' })
+        scEnabled, el('span', { text: tr('Apply service charge by default') })
       ]),
       el('div', { class: 'field-row' }, [
         field('Service charge %', scPct),
-        field('Packaging charge', packaging, { hint: 'Parcel par default' })
+        field('Packaging charge', packaging, { hint: tr('Default for parcels') })
       ]),
       el('div', { class: 'field-row' }, [
         field('KOT prefix', kotPrefix),
-        field('Stations', stations, { hint: 'Comma se alag: KITCHEN,TANDOOR,BAR' })
+        field('Stations', stations, { hint: tr('Comma separated: KITCHEN,TANDOOR,BAR') })
       ])
     ], () => ({
       'dining.service_charge_enabled': scEnabled.checked,
@@ -480,12 +480,12 @@ async function renderSettings(mount, params, ctx) {
     form('Parking settings', [
       el('div', { class: 'field-row' }, [
         field('Ticket prefix', ticketPrefix),
-        field('Parking par GST', gstRate),
-        field('Overstay ke baad (ghante)', overstay,
-              { hint: 'Itne ghante se zyada khadi gaadi alert mein aayegi' })
+        field(tr('GST on parking'), gstRate),
+        field(tr('Overstay after (hours)'), overstay,
+              { hint: tr('Vehicles parked longer than this are flagged') })
       ]),
       el('p', { class: 'faint',
-                text: 'Rate slabs, slots aur pass rates Parking section ke "Rates" tab mein hain.' })
+                text: tr('Rate slabs, slots and pass rates live in the Parking section\'s "Rates" tab.') })
     ], () => ({
       'parking.ticket_prefix': ticketPrefix.value.trim() || 'PKG',
       'parking.gst_rate': Number(gstRate.value) || 0,
@@ -495,8 +495,8 @@ async function renderSettings(mount, params, ctx) {
 
   function drawWhatsapp() {
     const mode = select([
-      { value: 'LINK', label: 'Mode A - wa.me link (free)' },
-      { value: 'CLOUD', label: 'Mode B - WhatsApp Cloud API (automatic)' }
+      { value: 'LINK', label: tr('Mode A - wa.me link (free)') },
+      { value: 'CLOUD', label: tr('Mode B - WhatsApp Cloud API (automatic)') }
     ], { value: val('wa.mode', 'LINK') });
     const ownerMobile = input({ type: 'tel', value: val('wa.owner_mobile') });
     const dailyLimit = input({ type: 'number', class: 'input input--num',
@@ -504,18 +504,15 @@ async function renderSettings(mount, params, ctx) {
 
     form('WhatsApp', [
       field('Mode', mode, {
-        hint: 'Mode A mein WhatsApp khulta hai aur aap Send dabate hain - bilkul free. '
-            + 'Mode B mein message apne aap chala jaata hai, lekin Cloud API token chahiye.'
+        hint: tr('In Mode A, WhatsApp opens and you press Send - completely free. In Mode B the message goes out by itself, but it needs a Cloud API token.')
       }),
       el('div', { class: 'field-row' }, [
-        field('Owner mobile', ownerMobile, { hint: 'Daily summary yahan aayegi' }),
+        field('Owner mobile', ownerMobile, { hint: tr('The daily summary goes here') }),
         field('Daily limit', dailyLimit)
       ]),
       el('div', { class: 'banner banner--info mt-3' }, [
         el('span', { class: 'banner__text',
-                     text: 'Cloud API token aur phone ID server ke Script Properties mein '
-                         + 'rakhe jaate hain (WHATSAPP_CLOUD_TOKEN, WHATSAPP_PHONE_ID). '
-                         + 'Wo yahan se set nahi hote - taaki key kabhi browser mein na aaye.' })
+                     text: tr('The Cloud API token and phone ID live in the server\'s Script Properties (WHATSAPP_CLOUD_TOKEN, WHATSAPP_PHONE_ID). They are not set from here, so the key never reaches the browser.') })
       ])
     ], () => ({
       'wa.mode': mode.value,
@@ -531,7 +528,7 @@ async function renderSettings(mount, params, ctx) {
     const plans = list(data, 'plans');
     if (data.access) setAccess(data.access);
 
-    const token = input({ placeholder: 'TOKEN-XXXX-XXXX',
+    const token = input({ placeholder: tr('TOKEN-XXXX-XXXX'),
                           style: 'text-transform:uppercase' });
     const tokenErr = el('div', { class: 'banner banner--err', style: 'display:none' });
 
@@ -546,23 +543,23 @@ async function renderSettings(mount, params, ctx) {
       ]),
       el('div', { class: 'card mb-3' }, [
         el('div', { class: 'card__head' }, [
-          el('span', { class: 'card__title', text: 'Token redeem kijiye' })
+          el('span', { class: 'card__title', text: tr('Redeem a token') })
         ]),
         el('p', { class: 'muted mb-3',
-                  text: 'Aapko jo token diya gaya hai wo yahan daaliye - plan turant chalu ho jayega.' }),
+                  text: tr('Enter the token you were given - your plan starts immediately.') }),
         tokenErr,
         field('Token code', token),
         el('button', {
-          class: 'btn btn--primary', text: 'Redeem kijiye',
+          class: 'btn btn--primary', text: tr('Redeem'),
           disabled: !can('token_redeem'),
           onClick: async () => {
             const code = token.value.trim().toUpperCase();
-            if (!code) { showErr(tokenErr, 'Token daaliye.'); return; }
+            if (!code) { showErr(tokenErr, tr('Enter a token.')); return; }
             try {
               const result = await api.request('token_redeem', { token_code: code },
                                                { retries: 0 });
               if (result && result.access) setAccess(result.access);
-              toastOk('Token lag gaya! Plan chalu ho gaya.');
+              toastOk(tr('Token applied! Your plan is active.'));
               token.value = '';
               draw();
             } catch (err) { showErr(tokenErr, err.message); }
@@ -571,16 +568,16 @@ async function renderSettings(mount, params, ctx) {
       ]),
       plans.length ? el('div', { class: 'card' }, [
         el('div', { class: 'card__head' }, [
-          el('span', { class: 'card__title', text: 'Plans' })
+          el('span', { class: 'card__title', text: tr('Plans') })
         ]),
         table([
-          { label: 'Plan', get: (p) => p.plan_name || p.plan_code, class: 'is-strong' },
-          { label: 'Price', get: (p) => money(p.price_inr), align: 'right' },
-          { label: 'Validity', get: (p) => `${p.duration_days || 0} din`, align: 'right' },
-          { label: 'Bill credits', get: (p) => Number(p.bill_credits) < 0
+          { label: tr('Plan'), get: (p) => p.plan_name || p.plan_code, class: 'is-strong' },
+          { label: tr('Price'), get: (p) => money(p.price_inr), align: 'right' },
+          { label: tr('Validity'), get: (p) => `${p.duration_days || 0} din`, align: 'right' },
+          { label: tr('Bill credits'), get: (p) => Number(p.bill_credits) < 0
               ? 'Unlimited' : p.bill_credits, align: 'right' },
-          { label: 'WhatsApp', get: (p) => p.wa_credits, align: 'right' },
-          { label: 'Modules', get: (p) => {
+          { label: tr('WhatsApp'), get: (p) => p.wa_credits, align: 'right' },
+          { label: tr('Modules'), get: (p) => {
               const m = typeof p.modules === 'string' ? p.modules : JSON.stringify(p.modules || {});
               return m.replace(/[{}"]/g, '').replace(/:true/g, '').replace(/,/g, ', ');
             } }
@@ -602,22 +599,22 @@ async function renderSettings(mount, params, ctx) {
 
     clear(body).append(
       el('div', { class: 'row mb-3', style: 'justify-content:space-between' }, [
-        el('h3', { text: 'Support tickets' }),
+        el('h3', { text: tr('Support tickets') }),
         can('ticket_create') ? el('button', {
           class: 'btn btn--primary btn--sm', onClick: () => ticketDialog(draw)
-        }, [icon('plus', 15), 'Naya ticket']) : null
+        }, [icon('plus', 15), tr('New ticket')]) : null
       ]),
       table([
-        { label: 'Ticket', get: (t) => t.ticket_id, class: 'is-strong' },
-        { label: 'Subject', get: (t) => t.subject },
-        { label: 'Category', get: (t) => badge(t.category || '', 'info') },
-        { label: 'Priority', get: (t) => badge(t.priority || 'NORMAL',
+        { label: tr('Ticket'), get: (t) => t.ticket_id, class: 'is-strong' },
+        { label: tr('Subject'), get: (t) => t.subject },
+        { label: tr('Category'), get: (t) => badge(t.category || '', 'info') },
+        { label: tr('Priority'), get: (t) => badge(t.priority || 'NORMAL',
             String(t.priority) === 'HIGH' ? 'err' : 'neutral') },
-        { label: 'Status', get: (t) => badge(t.status || 'OPEN',
+        { label: tr('Status'), get: (t) => badge(t.status || 'OPEN',
             String(t.status) === 'CLOSED' ? 'ok' : 'warn') },
-        { label: 'Banaya', get: (t) => fmtDateTime(t.created_at) }
+        { label: tr('Created'), get: (t) => fmtDateTime(t.created_at) }
       ], tickets, {
-        empty: 'Koi ticket nahi.',
+        empty: tr('No tickets.'),
         rowClick: (t) => modal({
           title: t.subject, width: '560px',
           body: el('div', {}, [
@@ -626,7 +623,7 @@ async function renderSettings(mount, params, ctx) {
             el('p', { style: 'white-space:pre-wrap', text: t.message || '' }),
             t.reply ? el('div', { class: 'card mt-4' }, [
               el('div', { class: 'card__head' }, [
-                el('span', { class: 'card__title', text: 'Support ka jawab' })
+                el('span', { class: 'card__title', text: tr('Reply from support') })
               ]),
               el('p', { style: 'white-space:pre-wrap', text: t.reply })
             ]) : null
@@ -637,41 +634,41 @@ async function renderSettings(mount, params, ctx) {
   }
 
   function ticketDialog(onDone) {
-    const subject = input({ placeholder: 'Chhoti si heading' });
+    const subject = input({ placeholder: tr('A short heading') });
     const category = select([
-      { value: 'BILLING', label: 'Billing / payment' },
-      { value: 'BUG', label: 'Kuch kaam nahi kar raha' },
-      { value: 'FEATURE', label: 'Nayi cheez chahiye' },
-      { value: 'DATA', label: 'Data / report' },
-      { value: 'OTHER', label: 'Kuch aur' }
+      { value: 'BILLING', label: tr('Billing / payment') },
+      { value: 'BUG', label: tr('Something is not working') },
+      { value: 'FEATURE', label: tr('I need a new feature') },
+      { value: 'DATA', label: tr('Data / report') },
+      { value: 'OTHER', label: tr('Something else') }
     ]);
     const priority = select([
-      { value: 'LOW', label: 'Low' },
-      { value: 'NORMAL', label: 'Normal' },
-      { value: 'HIGH', label: 'High - kaam ruka hua hai' }
+      { value: 'LOW', label: tr('Low') },
+      { value: 'NORMAL', label: tr('Normal') },
+      { value: 'HIGH', label: tr('High - work is blocked') }
     ], { value: 'NORMAL' });
-    const message = textarea({ rows: '5', placeholder: 'Poori baat likhiye' });
+    const message = textarea({ rows: '5', placeholder: tr('Describe it fully') });
     const error = el('div', { class: 'banner banner--err', style: 'display:none' });
 
     modal({
-      title: 'Naya support ticket', width: '560px',
+      title: tr('New support ticket'), width: '560px',
       body: el('div', {}, [
         error, field('Subject', subject),
         el('div', { class: 'field-row' }, [field('Category', category), field('Priority', priority)]),
         field('Detail', message)
       ]),
       actions: [
-        { label: 'Cancel', class: 'btn--ghost' },
-        { label: 'Bhejiye', class: 'btn--primary', onClick: async (close) => {
+        { label: tr('Cancel'), class: 'btn--ghost' },
+        { label: tr('Send'), class: 'btn--primary', onClick: async (close) => {
             if (!subject.value.trim() || !message.value.trim()) {
-              showErr(error, 'Subject aur detail dono likhiye.'); return;
+              showErr(error, tr('Please write both a subject and the detail.')); return;
             }
             try {
               await api.request('ticket_create', {
                 subject: subject.value.trim(), category: category.value,
                 priority: priority.value, message: message.value.trim()
               });
-              toastOk('Ticket bhej diya gaya.');
+              toastOk(tr('Ticket submitted.'));
               close(true); onDone();
             } catch (err) { showErr(error, err.message); }
           } }
@@ -680,40 +677,46 @@ async function renderSettings(mount, params, ctx) {
   }
 
   function drawApp() {
+    const lang = select(LANGS.map((l) => ({ value: l.code, label: l.native })),
+                        { value: getLang() });
+    lang.addEventListener('change', () => setLang(lang.value));
+
     const theme = select([
-      { value: 'auto', label: 'Automatic (system ke hisaab se)' },
-      { value: 'light', label: 'Light' },
-      { value: 'dark', label: 'Dark' }
+      { value: 'auto', label: tr('Automatic (follow the system)') },
+      { value: 'light', label: tr('Light') },
+      { value: 'dark', label: tr('Dark') }
     ], { value: prefs().theme });
     const printWidth = select([
-      { value: '80mm', label: '80mm' }, { value: '58mm', label: '58mm' }
+      { value: '80mm', label: tr('80mm') }, { value: '58mm', label: tr('58mm') }
     ], { value: prefs().print_width });
 
     theme.addEventListener('change', () => { setPref('theme', theme.value); applyTheme(); });
     printWidth.addEventListener('change', () => {
       setPrintSize(printWidth.value);
-      toastOk('Print size save ho gaya.');
+      toastOk(tr('Print size saved.'));
     });
 
     clear(body).append(
       el('div', { class: 'card' }, [
         el('div', { class: 'card__head' }, [
-          el('span', { class: 'card__title', text: 'Is device ki settings' }),
-          el('span', { class: 'card__hint', text: 'Sirf is browser mein' })
+          el('span', { class: 'card__title', text: tr('Settings for this device') }),
+          el('span', { class: 'card__hint', text: tr('This browser only') })
         ]),
         el('div', { class: 'field-row' }, [
-          field('Theme', theme), field('Receipt size', printWidth)
+          field(tr('Language'), lang, { hint: tr('Applies to this browser only') }),
+          field(tr('Theme'), theme),
+          field(tr('Receipt size'), printWidth)
         ])
       ]),
       el('div', { class: 'card mt-4' }, [
         el('div', { class: 'card__head' }, [
-          el('span', { class: 'card__title', text: 'Account' })
+          el('span', { class: 'card__title', text: tr('Account') })
         ]),
         el('div', { class: 'btn-row' }, [
-          el('button', { class: 'btn', text: 'Password badliye',
+          el('button', { class: 'btn', text: tr('Change password'),
                          onClick: changePasswordDialog }),
           can('set_manager_pin') ? el('button', {
-            class: 'btn', text: 'Manager PIN', onClick: pinDialog
+            class: 'btn', text: tr('Manager PIN'), onClick: pinDialog
           }) : null
         ])
       ])
@@ -731,21 +734,21 @@ function changePasswordDialog() {
   const p2 = input({ type: 'password' });
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
   modal({
-    title: 'Password badliye', width: '420px',
+    title: tr('Change password'), width: '420px',
     body: el('div', {}, [
-      error, field('Abhi wala password', current),
-      field('Naya password', p1), field('Naya password dobara', p2)
+      error, field(tr('Current password'), current),
+      field(tr('New password'), p1), field(tr('New password again'), p2)
     ]),
     actions: [
-      { label: 'Cancel', class: 'btn--ghost' },
-      { label: 'Save', class: 'btn--primary', onClick: async (close) => {
-          if (p1.value.length < 8) { showErr(error, 'Kam se kam 8 characters.'); return; }
-          if (p1.value !== p2.value) { showErr(error, 'Dono alag hain.'); return; }
+      { label: tr('Cancel'), class: 'btn--ghost' },
+      { label: tr('Save'), class: 'btn--primary', onClick: async (close) => {
+          if (p1.value.length < 8) { showErr(error, tr('At least 8 characters.')); return; }
+          if (p1.value !== p2.value) { showErr(error, tr('The two do not match.')); return; }
           try {
             await api.request('change_password', {
               current_password: current.value, new_password: p1.value
             }, { retries: 0 });
-            toastOk('Password badal gaya.');
+            toastOk(tr('Password changed.'));
             close(true);
           } catch (err) { showErr(error, err.message); }
         } }
@@ -773,9 +776,8 @@ async function renderWhatsapp(mount, params, ctx) {
         el('div', { class: 'banner banner--info' }, [
           el('span', { class: 'banner__text',
                        text: mode === 'CLOUD'
-                         ? 'Mode B chalu hai - message apne aap chale jaate hain.'
-                         : 'Mode A chalu hai - link banta hai, WhatsApp khulta hai, '
-                           + 'aur Send aap dabate hain. Bilkul free.' })
+                         ? tr('Mode B is on - messages go out automatically.')
+                         : tr('Mode A is on - a link is built, WhatsApp opens, and you press Send. Completely free.') })
         ]),
         el('div', { class: 'grid grid--stats mb-3' }, [
           tile('Bheje gaye', String(logs.filter((l) => String(l.status) === 'SENT').length)),
@@ -783,10 +785,10 @@ async function renderWhatsapp(mount, params, ctx) {
           tile('Mode', mode === 'CLOUD' ? 'Cloud API' : 'wa.me link')
         ]),
         el('div', { class: 'btn-row mb-3' }, [
-          el('button', { class: 'btn btn--primary btn--sm', text: 'Message bhejiye',
+          el('button', { class: 'btn btn--primary btn--sm', text: tr('Send message'),
                          onClick: () => composeDialog(draw) }),
           pending && can('wa_retry_queue') ? el('button', {
-            class: 'btn btn--sm', text: 'Pending dobara bhejiye',
+            class: 'btn btn--sm', text: tr('Retry pending'),
             onClick: async () => {
               try {
                 const r = await api.request('wa_retry_queue', { limit: 50 });
@@ -798,18 +800,18 @@ async function renderWhatsapp(mount, params, ctx) {
           el('button', { class: 'btn btn--sm', onClick: draw }, [icon('refresh', 15)])
         ]),
         table([
-          { label: 'Time', get: (l) => fmtDateTime(l.created_at) },
-          { label: 'To', get: (l) => prettyMobile(l.to_mobile) },
-          { label: 'Template', get: (l) => badge(l.template_code || '', 'info') },
-          { label: 'Ref', get: (l) => l.ref_id || '\u2014' },
-          { label: 'Status', get: (l) => badge(l.status || '',
+          { label: tr('Time'), get: (l) => fmtDateTime(l.created_at) },
+          { label: tr('To'), get: (l) => prettyMobile(l.to_mobile) },
+          { label: tr('Template'), get: (l) => badge(l.template_code || '', 'info') },
+          { label: tr('Ref'), get: (l) => l.ref_id || '\u2014' },
+          { label: tr('Status'), get: (l) => badge(l.status || '',
               String(l.status) === 'SENT' ? 'ok'
                 : (String(l.status) === 'FAILED' ? 'err' : 'warn')) },
-          { label: 'Error', get: (l) => l.error_text || '' }
-        ], logs, { empty: 'Abhi koi WhatsApp message nahi.' })
+          { label: tr('Error'), get: (l) => l.error_text || '' }
+        ], logs, { empty: tr('No WhatsApp messages yet.') })
       );
     } catch (err) {
-      clear(body).appendChild(emptyState('WhatsApp log load nahi hua.', err.message));
+      clear(body).appendChild(emptyState(tr('Could not load the WhatsApp log.'), err.message));
     }
   }
 
@@ -823,25 +825,25 @@ async function renderWhatsapp(mount, params, ctx) {
   function composeDialog(onDone) {
     const mobile = input({ type: 'tel', placeholder: '98765 43210' });
     const templateSel = select([
-      { value: 'bill_receipt', label: 'Bill receipt' },
-      { value: 'payment_reminder', label: 'Udhaar reminder' },
-      { value: 'parking_ticket', label: 'Parking ticket' },
-      { value: 'parking_exit', label: 'Parking exit' },
-      { value: 'pass_expiry_alert', label: 'Pass expiry alert' }
+      { value: 'bill_receipt', label: tr('Bill receipt') },
+      { value: 'payment_reminder', label: tr('Credit reminder') },
+      { value: 'parking_ticket', label: tr('Parking ticket') },
+      { value: 'parking_exit', label: tr('Parking exit') },
+      { value: 'pass_expiry_alert', label: tr('Pass expiry alert') }
     ]);
-    const refId = input({ placeholder: 'Bill no / ticket no (optional)' });
+    const refId = input({ placeholder: tr('Bill no / ticket no (optional)') });
     const error = el('div', { class: 'banner banner--err', style: 'display:none' });
 
     modal({
-      title: 'WhatsApp message', width: '520px',
+      title: tr('WhatsApp message'), width: '520px',
       body: el('div', {}, [
         error,
         field('Mobile', mobile),
         field('Template', templateSel),
-        field('Reference', refId, { hint: 'Bill ya ticket ka number, agar hai' })
+        field('Reference', refId, { hint: tr('The bill or ticket number, if there is one') })
       ]),
       actions: [
-        { label: 'Cancel', class: 'btn--ghost' },
+        { label: tr('Cancel'), class: 'btn--ghost' },
         { label: mode === 'CLOUD' ? 'Bhejiye' : 'WhatsApp kholiye',
           class: 'btn--primary', onClick: async (close) => {
             const mob = normalizeMobile(mobile.value);
@@ -853,11 +855,11 @@ async function renderWhatsapp(mount, params, ctx) {
             try {
               if (mode === 'CLOUD' && can('wa_send')) {
                 await api.request('wa_send', payload);
-                toastOk('Message bhej diya gaya.');
+                toastOk(tr('Message sent.'));
               } else {
                 const data = await api.request('wa_build_link', payload);
                 if (data && data.url) window.open(data.url, '_blank', 'noopener');
-                toastOk('WhatsApp khul gaya - ab Send dabaiye.');
+                toastOk(tr('WhatsApp is open - now press Send.'));
               }
               close(true); onDone();
             } catch (err) { showErr(error, err.message); }
@@ -867,7 +869,7 @@ async function renderWhatsapp(mount, params, ctx) {
   }
 
   ctx.setActions([
-    el('button', { class: 'btn btn--sm', text: 'WhatsApp settings',
+    el('button', { class: 'btn btn--sm', text: tr('WhatsApp settings'),
                    onClick: () => go('SETTINGS', { tab: 'whatsapp' }) })
   ]);
 
@@ -880,9 +882,9 @@ async function renderWhatsapp(mount, params, ctx) {
  * ==================================================================== */
 
 export function install() {
-  registerView('STAFF', { title: 'Staff', guard: 'staff_list', render: renderStaff });
-  registerView('SETTINGS', { title: 'Settings', guard: 'settings_get', render: renderSettings });
-  registerView('WHATSAPP', { title: 'WhatsApp', guard: 'wa_logs_list', render: renderWhatsapp });
+  registerView('STAFF', { title: tr('Staff'), guard: 'staff_list', render: renderStaff });
+  registerView('SETTINGS', { title: tr('Settings'), guard: 'settings_get', render: renderSettings });
+  registerView('WHATSAPP', { title: tr('WhatsApp'), guard: 'wa_logs_list', render: renderWhatsapp });
 }
 
 export default { install };

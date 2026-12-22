@@ -6,6 +6,7 @@
  *************************************************************************/
 
 import { api, ApiError } from './api.js';
+import { t as tr } from './i18n.js';
 import { setSession, clearSession } from './store.js';
 import { CONFIG } from './config.js';
 import {
@@ -33,7 +34,7 @@ function authShell(title, sub, bodyNode, footNode) {
       logoMark(),
       el('div', {}, [
         el('div', { class: 'nav__biz-name', text: CONFIG.APP_NAME }),
-        el('div', { class: 'nav__biz-sub', text: 'Billing & Operations' })
+        el('div', { class: 'nav__biz-sub', text: tr('Billing & Operations') })
       ])
     ]),
     el('h1', { class: 'auth__title', text: title }),
@@ -62,7 +63,7 @@ function busy(button, isBusy, labelWhenBusy = 'Ruk jaiye...') {
 
 function errText(err) {
   if (err instanceof ApiError) return err.message;
-  return 'Kuch galat ho gaya. Dobara koshish kijiye.';
+  return tr('Something went wrong. Please try again.');
 }
 
 /* ======================================================================
@@ -70,13 +71,13 @@ function errText(err) {
  * ==================================================================== */
 
 export function renderLogin(mount) {
-  const email = input({ type: 'email', autocomplete: 'username', placeholder: 'aap@business.com',
+  const email = input({ type: 'email', autocomplete: 'username', placeholder: tr('you@business.com'),
                         required: true });
   const password = input({ type: 'password', autocomplete: 'current-password',
-                           placeholder: 'Password', required: true });
+                           placeholder: tr('Password'), required: true });
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
   const submit = el('button', { class: 'btn btn--primary btn--lg btn--block', type: 'submit',
-                                text: 'Sign in' });
+                                text: tr('Sign in') });
 
   const form = el('form', { class: 'stack' }, [
     error,
@@ -90,9 +91,9 @@ export function renderLogin(mount) {
     showError(error, '');
     const e = email.value.trim().toLowerCase();
     const p = password.value;
-    if (!e || !p) { showError(error, 'Email aur password dono daaliye.'); return; }
+    if (!e || !p) { showError(error, tr('Enter both email and password.')); return; }
 
-    busy(submit, true, 'Sign in ho raha hai...');
+    busy(submit, true, tr('Signing in...'));
     try {
       const data = await api.request('login', { email: e, password: p },
                                      { allowQueue: false, retries: 1 });
@@ -112,14 +113,14 @@ export function renderLogin(mount) {
   });
 
   const foot = el('div', { class: 'auth__foot' }, [
-    el('button', { class: 'auth__link', type: 'button', text: 'Password bhool gaye?',
+    el('button', { class: 'auth__link', type: 'button', text: tr('Forgot password?'),
                    onClick: () => renderForgot(mount) }),
-    el('button', { class: 'auth__link', type: 'button', text: 'Naya business? Sign up',
+    el('button', { class: 'auth__link', type: 'button', text: tr('New business? Sign up'),
                    onClick: () => renderSignup(mount) })
   ]);
 
   clear(mount).appendChild(
-    authShell('Welcome back', 'Apne business account mein sign in kijiye.', form, foot)
+    authShell('Welcome back', tr('Sign in to your business account.'), form, foot)
   );
   email.focus();
 }
@@ -129,24 +130,24 @@ export function renderLogin(mount) {
  * ==================================================================== */
 
 export function renderSignup(mount) {
-  const businessName = input({ placeholder: 'Sharma General Store', required: true });
+  const businessName = input({ placeholder: tr('Sharma General Store'), required: true });
   const businessType = select(BUSINESS_TYPE_OPTIONS, { value: 'RETAIL' });
-  const ownerName = input({ placeholder: 'Aapka poora naam', required: true });
-  const email = input({ type: 'email', autocomplete: 'username', placeholder: 'aap@business.com',
+  const ownerName = input({ placeholder: tr('Your full name'), required: true });
+  const email = input({ type: 'email', autocomplete: 'username', placeholder: tr('you@business.com'),
                         required: true });
   const mobile = input({ type: 'tel', placeholder: '98765 43210', required: true });
   const password = input({ type: 'password', autocomplete: 'new-password',
-                           placeholder: 'Kam se kam 8 characters', required: true });
-  const stateCode = select([{ value: '', label: 'State chuniye' }].concat(STATE_OPTIONS));
-  const city = input({ placeholder: 'Jaipur' });
+                           placeholder: tr('At least 8 characters'), required: true });
+  const stateCode = select([{ value: '', label: tr('Choose a state') }].concat(STATE_OPTIONS));
+  const city = input({ placeholder: tr('Jaipur') });
   const pincode = input({ placeholder: '302001', inputmode: 'numeric', maxlength: '6' });
-  const address = input({ placeholder: 'Shop no, street' });
-  const gstin = input({ placeholder: '08ABCDE1234F1Z5 (optional)', style: 'text-transform:uppercase' });
+  const address = input({ placeholder: tr('Shop no, street') });
+  const gstin = input({ placeholder: tr('08ABCDE1234F1Z5 (optional)'), style: 'text-transform:uppercase' });
 
   const terms = el('input', { type: 'checkbox' });
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
   const submit = el('button', { class: 'btn btn--primary btn--lg btn--block', type: 'submit',
-                                text: 'Account banaiye' });
+                                text: tr('Create account') });
 
   /* GSTIN ke pehle 2 digit state code hote hain - apne aap bhar dete hain */
   gstin.addEventListener('blur', () => {
@@ -161,16 +162,16 @@ export function renderSignup(mount) {
       el('span', { class: 'step-dot is-on' }),
       el('span', { class: 'step-dot' })
     ]),
-    field('Business ka naam', businessName),
+    field(tr('Business name'), businessName),
     field('Business type', businessType),
     el('div', { class: 'field-row' }, [
-      field('Aapka naam', ownerName),
-      field('Mobile', mobile, { hint: '+91 apne aap lag jayega' })
+      field(tr('Your name'), ownerName),
+      field('Mobile', mobile, { hint: tr('+91 is added automatically') })
     ]),
-    field('Email', email, { hint: 'Isi par 6-digit code aayega' }),
-    field('Password', password, { hint: 'Kam se kam 8 characters, ek letter aur ek digit' }),
+    field('Email', email, { hint: tr('The 6-digit code goes here') }),
+    field('Password', password, { hint: tr('At least 8 characters, one letter and one digit') }),
     el('div', { class: 'field-row' }, [
-      field('State', stateCode, { hint: 'GST CGST/SGST vs IGST isi se tay hota hai' }),
+      field('State', stateCode, { hint: tr('This decides CGST/SGST vs IGST') }),
       field('City', city)
     ]),
     el('div', { class: 'field-row' }, [
@@ -180,7 +181,7 @@ export function renderSignup(mount) {
     field('Address', address),
     el('label', { class: 'check' }, [
       terms,
-      el('span', { text: 'Main terms aur privacy policy se sehmat hoon.' })
+      el('span', { text: tr('I agree to the terms and privacy policy.') })
     ]),
     submit
   ]);
@@ -190,15 +191,15 @@ export function renderSignup(mount) {
     showError(error, '');
 
     const mob = normalizeMobile(mobile.value);
-    if (!businessName.value.trim()) { showError(error, 'Business ka naam daaliye.'); return; }
-    if (!ownerName.value.trim()) { showError(error, 'Apna naam daaliye.'); return; }
-    if (!mob) { showError(error, 'Mobile number sahi nahi lag raha (10 digit, 6-9 se shuru).'); return; }
-    if (!email.value.trim()) { showError(error, 'Email daaliye.'); return; }
-    if (password.value.length < 8) { showError(error, 'Password kam se kam 8 characters ka ho.'); return; }
-    if (!stateCode.value) { showError(error, 'State chuniye - GST isi par depend karta hai.'); return; }
-    if (!terms.checked) { showError(error, 'Terms accept kijiye.'); return; }
+    if (!businessName.value.trim()) { showError(error, tr('Enter the business name.')); return; }
+    if (!ownerName.value.trim()) { showError(error, tr('Enter your name.')); return; }
+    if (!mob) { showError(error, tr('That mobile number does not look right (10 digits, starting 6-9).')); return; }
+    if (!email.value.trim()) { showError(error, tr('Enter an email.')); return; }
+    if (password.value.length < 8) { showError(error, tr('The password must be at least 8 characters.')); return; }
+    if (!stateCode.value) { showError(error, tr('Choose a state - GST depends on it.')); return; }
+    if (!terms.checked) { showError(error, tr('Please accept the terms.')); return; }
 
-    busy(submit, true, 'Code bhej rahe hain...');
+    busy(submit, true, tr('Sending the code...'));
     try {
       const data = await api.request('signup_start', {
         business_name: businessName.value.trim(),
@@ -225,14 +226,14 @@ export function renderSignup(mount) {
   });
 
   const foot = el('div', { class: 'auth__foot' }, [
-    el('span', { text: '30 din free trial, card ki zaroorat nahi.' }),
-    el('button', { class: 'auth__link', type: 'button', text: 'Pehle se account hai? Sign in',
+    el('span', { text: tr('30-day free trial, no card needed.') }),
+    el('button', { class: 'auth__link', type: 'button', text: tr('Already have an account? Sign in'),
                    onClick: () => renderLogin(mount) })
   ]);
 
   clear(mount).appendChild(
-    authShell('Business shuru kijiye',
-              'Account banne ke baad seedha 30-din ka free trial milega.', form, foot)
+    authShell(tr('Start your business'),
+              tr('Once your account is created you get a 30-day free trial straight away.'), form, foot)
   );
   businessName.focus();
 }
@@ -249,8 +250,8 @@ function renderOtpStep(mount, startData, emailUsed) {
                       maxlength: '6', placeholder: '______', autocomplete: 'one-time-code' });
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
   const submit = el('button', { class: 'btn btn--primary btn--lg btn--block', type: 'submit',
-                                text: 'Verify karke shuru kijiye' });
-  const resend = el('button', { class: 'auth__link', type: 'button', text: 'Code dobara bhejiye' });
+                                text: tr('Verify and get started') });
+  const resend = el('button', { class: 'auth__link', type: 'button', text: tr('Resend code') });
 
   let cooldown = Number(startData.resend_after_seconds || 60);
   const tick = async () => {
@@ -260,7 +261,7 @@ function renderOtpStep(mount, startData, emailUsed) {
       await sleep(1000);
       cooldown -= 1;
     }
-    resend.textContent = 'Code dobara bhejiye';
+    resend.textContent = tr('Resend code');
     resend.disabled = false;
   };
   tick();
@@ -272,7 +273,7 @@ function renderOtpStep(mount, startData, emailUsed) {
       const data = await api.request('signup_resend_otp', { otp_id: otpId },
                                      { allowQueue: false, retries: 1 });
       if (data && data.otp_id) otpId = data.otp_id;
-      toastOk('Naya code bhej diya gaya.');
+      toastOk(tr('A new code has been sent.'));
       cooldown = Number((data && data.resend_after_seconds) || 60);
       tick();
     } catch (err) {
@@ -298,15 +299,15 @@ function renderOtpStep(mount, startData, emailUsed) {
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     showError(error, '');
-    if (otp.value.length !== 6) { showError(error, 'Poora 6-digit code daaliye.'); return; }
+    if (otp.value.length !== 6) { showError(error, tr('Enter the full 6-digit code.')); return; }
 
-    busy(submit, true, 'Verify ho raha hai...');
+    busy(submit, true, tr('Verifying...'));
     try {
       const data = await api.request('signup_verify_otp',
                                      { otp_id: otpId, otp: otp.value },
                                      { allowQueue: false, retries: 1 });
       setSession(data);
-      toastOk('Account ban gaya - 30 din ka trial shuru!');
+      toastOk(tr('Account created - your 30-day trial has started!'));
       onSignedIn(data);
     } catch (err) {
       showError(error, errText(err));
@@ -319,13 +320,13 @@ function renderOtpStep(mount, startData, emailUsed) {
 
   const foot = el('div', { class: 'auth__foot' }, [
     resend,
-    el('button', { class: 'auth__link', type: 'button', text: 'Email badalni hai?',
+    el('button', { class: 'auth__link', type: 'button', text: tr('Change email?'),
                    onClick: () => renderSignup(mount) })
   ]);
 
   clear(mount).appendChild(
-    authShell('Email verify kijiye',
-              `Humne ${masked} par 6-digit code bheja hai. Spam folder bhi dekh lijiye.`,
+    authShell(tr('Verify your email'),
+              tr('We sent a 6-digit code to {email}. Check your spam folder too.', { email: masked }),
               form, foot)
   );
   otp.focus();
@@ -336,19 +337,19 @@ function renderOtpStep(mount, startData, emailUsed) {
  * ==================================================================== */
 
 export function renderForgot(mount) {
-  const email = input({ type: 'email', placeholder: 'aap@business.com', required: true });
+  const email = input({ type: 'email', placeholder: tr('you@business.com'), required: true });
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
   const submit = el('button', { class: 'btn btn--primary btn--lg btn--block', type: 'submit',
-                                text: 'Reset code bhejiye' });
+                                text: tr('Send reset code') });
 
   const form = el('form', { class: 'stack' }, [error, field('Email', email), submit]);
 
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     showError(error, '');
-    if (!email.value.trim()) { showError(error, 'Email daaliye.'); return; }
+    if (!email.value.trim()) { showError(error, tr('Enter an email.')); return; }
 
-    busy(submit, true, 'Bhej rahe hain...');
+    busy(submit, true, tr('Sending...'));
     try {
       const data = await api.request('forgot_password_start',
                                      { email: email.value.trim().toLowerCase() },
@@ -362,13 +363,13 @@ export function renderForgot(mount) {
   });
 
   const foot = el('div', { class: 'auth__foot' }, [
-    el('button', { class: 'auth__link', type: 'button', text: 'Wapas sign in par',
+    el('button', { class: 'auth__link', type: 'button', text: tr('Back to sign in'),
                    onClick: () => renderLogin(mount) })
   ]);
 
   clear(mount).appendChild(
     authShell('Password reset',
-              'Email daaliye - agar account hai to reset code bhej denge.', form, foot)
+              tr('Enter your email - if an account exists we will send a reset code.'), form, foot)
   );
   email.focus();
 }
@@ -377,19 +378,19 @@ function renderResetStep(mount, startData, emailUsed) {
   const otp = input({ class: 'input input--big otp-input', inputmode: 'numeric',
                       maxlength: '6', placeholder: '______', autocomplete: 'one-time-code' });
   const pass1 = input({ type: 'password', autocomplete: 'new-password',
-                        placeholder: 'Naya password' });
+                        placeholder: tr('New password') });
   const pass2 = input({ type: 'password', autocomplete: 'new-password',
-                        placeholder: 'Dobara likhiye' });
+                        placeholder: tr('Type it again') });
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
   const submit = el('button', { class: 'btn btn--primary btn--lg btn--block', type: 'submit',
-                                text: 'Password badliye' });
+                                text: tr('Change password') });
 
   otp.addEventListener('input', () => { otp.value = otp.value.replace(/\D/g, '').slice(0, 6); });
 
   const form = el('form', { class: 'stack' }, [
     error,
     field('6-digit code', otp),
-    field('Naya password', pass1, { hint: 'Kam se kam 8 characters, ek letter aur ek digit' }),
+    field('Naya password', pass1, { hint: tr('At least 8 characters, one letter and one digit') }),
     field('Password dobara', pass2),
     submit
   ]);
@@ -397,16 +398,16 @@ function renderResetStep(mount, startData, emailUsed) {
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     showError(error, '');
-    if (otp.value.length !== 6) { showError(error, 'Poora 6-digit code daaliye.'); return; }
-    if (pass1.value.length < 8) { showError(error, 'Password kam se kam 8 characters ka ho.'); return; }
-    if (pass1.value !== pass2.value) { showError(error, 'Dono password alag hain.'); return; }
+    if (otp.value.length !== 6) { showError(error, tr('Enter the full 6-digit code.')); return; }
+    if (pass1.value.length < 8) { showError(error, tr('The password must be at least 8 characters.')); return; }
+    if (pass1.value !== pass2.value) { showError(error, tr('The two passwords do not match.')); return; }
 
-    busy(submit, true, 'Badal rahe hain...');
+    busy(submit, true, tr('Changing...'));
     try {
       await api.request('forgot_password_verify', {
         otp_id: startData.otp_id, otp: otp.value, new_password: pass1.value
       }, { allowQueue: false, retries: 1 });
-      toastOk('Password badal gaya. Ab naye password se sign in kijiye.');
+      toastOk(tr('Password changed. Sign in with your new password.'));
       renderLogin(mount);
     } catch (err) {
       showError(error, errText(err));
@@ -416,13 +417,13 @@ function renderResetStep(mount, startData, emailUsed) {
   });
 
   const foot = el('div', { class: 'auth__foot' }, [
-    el('button', { class: 'auth__link', type: 'button', text: 'Wapas sign in par',
+    el('button', { class: 'auth__link', type: 'button', text: tr('Back to sign in'),
                    onClick: () => renderLogin(mount) })
   ]);
 
   clear(mount).appendChild(
     authShell('Naya password',
-              `Code ${startData.masked_email || emailUsed} par bheja gaya hai.`, form, foot)
+              tr('The code was sent to {email}.', { email: startData.masked_email || emailUsed }), form, foot)
   );
   otp.focus();
 }
@@ -433,33 +434,33 @@ function renderResetStep(mount, startData, emailUsed) {
 
 export function forceChangePassword() {
   return new Promise((resolve) => {
-    const current = input({ type: 'password', placeholder: 'Jo password aapko diya gaya tha' });
-    const pass1 = input({ type: 'password', placeholder: 'Naya password' });
-    const pass2 = input({ type: 'password', placeholder: 'Dobara likhiye' });
+    const current = input({ type: 'password', placeholder: tr('The password you were given') });
+    const pass1 = input({ type: 'password', placeholder: tr('New password') });
+    const pass2 = input({ type: 'password', placeholder: tr('Type it again') });
     const error = el('div', { class: 'banner banner--err', style: 'display:none' });
 
     const body = el('div', { class: 'stack' }, [
       error,
       el('p', { class: 'modal__text',
-                text: 'Security ke liye pehli baar login par password badalna zaroori hai.' }),
-      field('Abhi wala password', current),
-      field('Naya password', pass1, { hint: 'Kam se kam 8 characters, ek letter aur ek digit' }),
-      field('Naya password dobara', pass2)
+                text: tr('For security, you must change your password on first sign-in.') }),
+      field(tr('Current password'), current),
+      field('Naya password', pass1, { hint: tr('At least 8 characters, one letter and one digit') }),
+      field(tr('New password again'), pass2)
     ]);
 
     const dialog = modal({
-      title: 'Password badliye', body, dismissable: false, width: '440px',
+      title: tr('Change password'), body, dismissable: false, width: '440px',
       actions: [{
-        label: 'Save kijiye', class: 'btn--primary',
+        label: tr('Save'), class: 'btn--primary',
         onClick: async (close) => {
           showError(error, '');
-          if (pass1.value.length < 8) { showError(error, 'Password kam se kam 8 characters ka ho.'); return; }
-          if (pass1.value !== pass2.value) { showError(error, 'Dono password alag hain.'); return; }
+          if (pass1.value.length < 8) { showError(error, tr('The password must be at least 8 characters.')); return; }
+          if (pass1.value !== pass2.value) { showError(error, tr('The two passwords do not match.')); return; }
           try {
             await api.request('change_password', {
               current_password: current.value, new_password: pass1.value
             }, { allowQueue: false, retries: 0 });
-            toastOk('Password badal gaya.');
+            toastOk(tr('Password changed.'));
             close(true);
             resolve(true);
           } catch (err) {
@@ -483,7 +484,7 @@ export async function logout({ silent = false } = {}) {
     /* Token pehle hi mar chuka ho sakta hai - local session to saaf karni hi hai */
   }
   clearSession();
-  if (!silent) toastOk('Sign out ho gaye.');
+  if (!silent) toastOk(tr('Signed out.'));
 }
 
 export default { renderLogin, renderSignup, renderForgot, logout, initAuth, forceChangePassword };

@@ -6,6 +6,7 @@
  *************************************************************************/
 
 import { CONFIG } from './config.js';
+import { t as tr, LANGS, getLang, setLang, onLangChange } from './i18n.js';
 import { api, onApi } from './api.js';
 import {
   store, loadSession, setSession, clearSession, isLoggedIn, setSettings,
@@ -58,13 +59,19 @@ function buildShell() {
 
   const themeBtn = el('button', {
     class: 'btn btn--ghost btn--sm', id: 'theme-btn',
-    title: 'Theme badlein', onClick: toggleTheme
+    title: tr('Change theme'), onClick: toggleTheme
   }, [icon(isDark() ? 'sun' : 'moon', 15)]);
 
+  /* Bhaasha / language: ek click mein badal jaati hai */
+  const langBtn = el('button', {
+    class: 'btn btn--ghost btn--sm', id: 'lang-btn',
+    title: tr('Language'), onClick: cycleLang
+  }, [langShort()]);
+
   const logoutBtn = el('button', {
-    class: 'btn btn--ghost btn--sm', title: 'Sign out',
+    class: 'btn btn--ghost btn--sm', title: tr('Sign out'),
     onClick: async () => {
-      if (await confirmBox('Sign out kar dein?', { okLabel: 'Sign out' })) {
+      if (await confirmBox(tr('Sign out?'), { okLabel: tr('Sign out') })) {
         await logout();   /* clearSession() notify karega, screen wahi se badlegi */
       }
     }
@@ -78,7 +85,7 @@ function buildShell() {
     navList,
     el('div', { class: 'nav__foot' }, [
       el('div', { class: 'nav__user' }, [avatar, el('div', {}, [userName, userRole])]),
-      el('div', { class: 'btn-row' }, [themeBtn, logoutBtn])
+      el('div', { class: 'btn-row' }, [langBtn, themeBtn, logoutBtn])
     ])
   ]);
 
@@ -129,6 +136,40 @@ export function applyTheme() {
   }
 }
 
+function langShort() {
+  const def = LANGS.find((l) => l.code === getLang()) || LANGS[0];
+  return def.code === 'hi' ? '\u0905' : 'A';
+}
+
+function cycleLang() {
+  const index = LANGS.findIndex((l) => l.code === getLang());
+  const next = LANGS[(index + 1) % LANGS.length];
+  setLang(next.code);
+  toast(next.native, 'info', 1400);
+}
+
+/**
+ * Bhaasha badalte hi poora shell dobara banta hai. Isse har label,
+ * har button aur khuli hui screen turant nayi bhaasha mein aa jaati hai.
+ */
+function paintStaticText() {
+  const pill = $('#offline-pill');
+  if (pill) pill.textContent = tr('No internet - entries are being saved');
+  document.title = tr('BillOps360 - Billing & Operations');
+}
+
+export function rerenderForLanguage() {
+  paintStaticText();
+  if (!shell) { if (!isLoggedIn()) showAuth(); return; }
+  const key = currentKey;
+  shell = null;
+  clear(root()).appendChild(buildShell().node);
+  renderNav();
+  applyTheme();
+  currentKey = key;
+  handleRoute();
+}
+
 function toggleTheme() {
   const order = ['auto', 'light', 'dark'];
   const next = order[(order.indexOf(prefs().theme) + 1) % order.length];
@@ -152,14 +193,14 @@ function navDefs() {
     return list;
   }
 
-  add('DASHBOARD', 'Dashboard', 'dashboard', can('dashboard_summary'), 'Roz ka kaam');
-  add('RETAIL', 'Billing (POS)', 'cart', hasModule('retail') && can('bills_list'), 'Roz ka kaam');
-  add('DINING', 'Dining', 'dining', hasModule('dining') && can('tables_list'), 'Roz ka kaam');
-  add('KDS', 'Kitchen (KDS)', 'fire', hasModule('dining') && can('kds_feed'), 'Roz ka kaam');
-  add('PARKING', 'Parking', 'parking', hasModule('parking') && can('parking_live_list'), 'Roz ka kaam');
+  add('DASHBOARD', 'Dashboard', 'dashboard', can('dashboard_summary'), tr('Daily work'));
+  add('RETAIL', 'Billing (POS)', 'cart', hasModule('retail') && can('bills_list'), tr('Daily work'));
+  add('DINING', 'Dining', 'dining', hasModule('dining') && can('tables_list'), tr('Daily work'));
+  add('KDS', 'Kitchen (KDS)', 'fire', hasModule('dining') && can('kds_feed'), tr('Daily work'));
+  add('PARKING', 'Parking', 'parking', hasModule('parking') && can('parking_live_list'), tr('Daily work'));
 
   add('PRODUCTS', 'Products & Stock', 'box', can('products_list'), 'Manage');
-  add('CUSTOMERS', 'Customers & Khata', 'people', can('customers_list'), 'Manage');
+  add('CUSTOMERS', tr('Customers & Credit'), 'people', can('customers_list'), 'Manage');
   add('BILLS', 'Bills', 'receipt', can('bills_list'), 'Manage');
   add('SHIFT', 'Shift / Day close', 'clock', can('shift_current'), 'Manage');
 
@@ -220,9 +261,9 @@ function accessBanner() {
   if (access.code === 'SUSPENDED') {
     return el('div', { class: 'banner banner--err' }, [
       el('span', { class: 'banner__text',
-                   text: access.message || 'Account suspend hai. Billing team se sampark kijiye.' }),
+                   text: access.message || tr('This account is suspended. Please contact the billing team.') }),
       can('ticket_create') ? el('button', {
-        class: 'btn btn--sm', text: 'Support ticket',
+        class: 'btn btn--sm', text: tr('Support ticket'),
         onClick: () => go('SETTINGS', { tab: 'support' })
       }) : null
     ]);
@@ -231,10 +272,9 @@ function accessBanner() {
   if (access.can_write === false) {
     return el('div', { class: 'banner banner--err' }, [
       el('span', { class: 'banner__text',
-                   text: access.message || 'Trial khatam ho gaya hai. Naye bill nahi ban sakte - '
-                         + 'purana data padhna aur export karna chalu hai.' }),
+                   text: access.message || tr('Your trial has ended. New bills cannot be created - reading and exporting your old data still works.') }),
       can('token_redeem') ? el('button', {
-        class: 'btn btn--sm btn--primary', text: 'Token redeem',
+        class: 'btn btn--sm btn--primary', text: tr('Redeem token'),
         onClick: () => go('SETTINGS', { tab: 'billing' })
       }) : null
     ]);
@@ -245,10 +285,10 @@ function accessBanner() {
     return el('div', { class: 'banner banner--warn' }, [
       el('span', { class: 'banner__text',
                    text: days <= 0
-                     ? 'Trial aaj khatam ho raha hai.'
-                     : `Trial mein ${days} din bache hain.` }),
+                     ? tr('Your trial ends today.')
+                     : tr('{n} days left in your trial.', { n: days }) }),
       can('token_redeem') ? el('button', {
-        class: 'btn btn--sm', text: 'Plan activate kijiye',
+        class: 'btn btn--sm', text: tr('Activate a plan'),
         onClick: () => go('SETTINGS', { tab: 'billing' })
       }) : null
     ]);
@@ -258,7 +298,7 @@ function accessBanner() {
   if (Number.isFinite(billCredits) && billCredits >= 0 && billCredits <= 25) {
     return el('div', { class: 'banner banner--warn' }, [
       el('span', { class: 'banner__text',
-                   text: `Sirf ${billCredits} bill credits bache hain.` })
+                   text: tr('Only {n} bill credits left.', { n: billCredits }) })
     ]);
   }
 
@@ -306,8 +346,8 @@ async function handleRoute() {
   const def = views.get(target);
   if (!def) {
     clear(shell.view).appendChild(
-      emptyState('Ye page abhi available nahi hai.',
-                 'Left menu se koi aur section chuniye.'));
+      emptyState(tr('This page is not available.'),
+                 tr('Pick another section from the menu.')));
     return;
   }
 
@@ -348,9 +388,9 @@ async function handleRoute() {
   } catch (err) {
     console.error('[view]', target, err);
     clear(mount).appendChild(
-      emptyState('Ye section load nahi ho paaya.',
-                 (err && err.message) || 'Net check karke refresh kijiye.',
-                 el('button', { class: 'btn btn--primary mt-3', text: 'Dobara koshish',
+      emptyState(tr('This section could not load.'),
+                 (err && err.message) || tr('Check your internet and refresh.'),
+                 el('button', { class: 'btn btn--primary mt-3', text: tr('Try again'),
                                 onClick: () => handleRoute() })));
   }
 }
@@ -396,7 +436,7 @@ function isTyping(target) {
 function registerGlobalShortcuts() {
   const defs = navDefs();
   defs.slice(0, 9).forEach((def, index) => {
-    shortcut(`alt+${index + 1}`, () => go(def.key), `${def.label} par jaiye`);
+    shortcut(`alt+${index + 1}`, () => go(def.key), tr('Go to {name}', { name: def.label }));
   });
   shortcut('f1', () => showShortcutHelp(), 'Shortcut list');
 }
@@ -421,8 +461,8 @@ function showShortcutHelp() {
           el('span', { text: s.label }),
           el('kbd', { text: s.combo.toUpperCase().replace(/\+/g, ' + ') })
         ])))
-    : el('p', { class: 'modal__text', text: 'Is screen par koi shortcut nahi hai.' });
-  modal({ title: 'Keyboard shortcuts', body, actions: [{ label: 'Theek hai', class: 'btn--primary' }] });
+    : el('p', { class: 'modal__text', text: tr('No shortcuts on this screen.') });
+  modal({ title: tr('Keyboard shortcuts'), body, actions: [{ label: tr('OK'), class: 'btn--primary' }] });
 }
 
 /* ======================================================================
@@ -506,7 +546,7 @@ async function boot() {
   });
 
   onApi('auth:expired', () => {
-    toastErr('Session khatam ho gaya. Dobara sign in kijiye.');
+    toastErr(tr('Your session has expired. Please sign in again.'));
     clearSession();   /* subscribe() handler login screen dikha dega */
   });
 
@@ -527,6 +567,9 @@ async function boot() {
 
   window.addEventListener('hashchange', handleRoute);
 
+  onLangChange(() => rerenderForLanguage());
+  paintStaticText();
+
   /* Session kahin se bhi khatam ho (button, expiry, dusra tab) - ek hi jagah
      se login screen par wapas aate hain. */
   subscribe((_, reason) => {
@@ -538,7 +581,7 @@ async function boot() {
   loadSession();
   if (!isLoggedIn()) { showAuth(); return; }
 
-  clear(root()).appendChild(spinner('Aapka business load ho raha hai...'));
+  clear(root()).appendChild(spinner(tr('Loading your business...')));
   try {
     const data = await refreshSession();
     await loadSettings();
@@ -549,7 +592,7 @@ async function boot() {
     clearSession();
     showAuth();
     if (err && err.code !== 'UNAUTHORIZED') {
-      toastErr(err.message || 'Server se connect nahi ho paaya.');
+      toastErr(err.message || tr('Could not connect to the server.'));
     }
   }
 }

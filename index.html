@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#14764f" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0b1512" media="(prefers-color-scheme: dark)">
-  <meta name="description" content="BillOps360 - Billing, GST, dining, parking aur reports, ek hi jagah.">
+  <meta name="description" content="BillOps360 - billing, GST, dining, parking and reports in one place.">
   <meta name="color-scheme" content="light dark">
   <title>BillOps360 - Billing &amp; Operations</title>
 
@@ -32,13 +32,13 @@
         </div>
         <div class="loading">
           <div class="spinner" aria-hidden="true"></div>
-          <p class="loading__text">App load ho raha hai...</p>
+          <p class="loading__text">Loading...</p>
         </div>
         <noscript>
           <div class="banner banner--err">
             <span class="banner__text">
-              Is app ke liye JavaScript on hona zaroori hai. Browser settings mein
-              JavaScript chalu kijiye aur page refresh kijiye.
+              This app needs JavaScript. Turn JavaScript on in your browser
+              settings and refresh the page.
             </span>
           </div>
         </noscript>
@@ -46,16 +46,16 @@
     </div>
   </div>
 
-  <div class="offline-pill">Net nahi hai - entries save ho rahi hain</div>
+  <div class="offline-pill" id="offline-pill">No internet - entries are being saved</div>
 
   <script type="module" src="assets/js/main.js"></script>
 
   <script nomodule>
     document.getElementById('root').innerHTML =
       '<div class="auth"><div class="auth__card">' +
-      '<h1 class="auth__title">Browser purana hai</h1>' +
-      '<p class="auth__sub">BillOps360 ke liye naya browser chahiye. ' +
-      'Chrome, Edge, Firefox ya Safari ka latest version use kijiye.</p>' +
+      '<h1 class="auth__title">Your browser is out of date</h1>' +
+      '<p class="auth__sub">BillOps360 needs a modern browser. Please use the ' +
+      'latest Chrome, Edge, Firefox or Safari.</p>' +
       '</div></div>';
   </script>
 </body>

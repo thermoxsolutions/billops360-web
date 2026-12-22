@@ -11,6 +11,7 @@
 import {
   qty as fmtQty, fmtDateTime, escapeHtml, prettyMobile, toastErr
 } from './core.js';
+import { t as tr } from './i18n.js';
 import { prefs, setPref } from './store.js';
 import { CONFIG } from './config.js';
 
@@ -236,7 +237,7 @@ function printHtml(html) {
       frame.contentWindow.focus();
       frame.contentWindow.print();
     } catch (err) {
-      toastErr('Print dialog nahi khul paaya. Browser ka print (Ctrl+P) use kijiye.');
+      toastErr(tr('Could not open the print dialog. Use the browser\'s print (Ctrl+P) instead.'));
     }
     /* Dialog band hone ka reliable event nahi hai, isliye thodi der baad hata dete hain */
     setTimeout(() => frame.remove(), 60000);

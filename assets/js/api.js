@@ -15,6 +15,7 @@
  *************************************************************************/
 
 import { CONFIG } from './config.js';
+import { t as tr } from './i18n.js';
 import { idb, ls, uuid, sleep, toast } from './core.js';
 
 /* ======================================================================
@@ -23,7 +24,7 @@ import { idb, ls, uuid, sleep, toast } from './core.js';
 
 export class ApiError extends Error {
   constructor(code, message, meta = {}) {
-    super(message || 'Kuch galat ho gaya.');
+    super(message || tr('Something went wrong.'));
     this.name = 'ApiError';
     this.code = code || 'SERVER_ERROR';
     this.meta = meta || {};
@@ -109,7 +110,7 @@ async function send(action, payload, { signal } = {}) {
   } catch (err) {
     /* Apps Script kabhi-kabhi HTML error page bhejta hai */
     throw new ApiError('SERVER_ERROR',
-      'Server ne theek jawab nahi diya. Thodi der baad dobara koshish kijiye.',
+      tr('The server did not answer properly. Please try again in a moment.'),
       { http_status: response.status, body_head: text.slice(0, 160) });
   }
   return envelope;
@@ -193,7 +194,7 @@ export async function flushQueue({ quiet = true } = {}) {
   }
   const pending = await queueSize();
   emit('queue', pending);
-  if (!quiet && sent) toast(`${sent} pending entry bhej di gayi.`, 'ok');
+  if (!quiet && sent) toast(tr('{n} pending entries sent.', { n: sent }), 'ok');
   return { sent, failed, pending };
 }
 
@@ -228,11 +229,11 @@ export const api = {
     if (!navigator.onLine && allowQueue && isQueueable(action)) {
       await enqueue(action, body);
       throw new ApiError('QUEUED',
-        'Net nahi hai - entry save kar li gayi, net aate hi bhej denge.',
+        tr('No internet - the entry is saved and will be sent as soon as you are back online.'),
         { action });
     }
     if (!navigator.onLine) {
-      throw new ApiError('OFFLINE', 'Net connection nahi hai.', { action });
+      throw new ApiError('OFFLINE', tr('There is no internet connection.'), { action });
     }
 
     setBusy(1);
@@ -272,12 +273,12 @@ export const api = {
       if (allowQueue && isQueueable(action)) {
         await enqueue(action, body);
         throw new ApiError('QUEUED',
-          'Server tak nahi pahunch paaye - entry save kar li, baad mein bhej denge.',
+          tr('Could not reach the server - the entry is saved and will be sent later.'),
           { action });
       }
       emit('offline', { action });
       throw new ApiError('OFFLINE',
-        'Server se connect nahi ho paaya. Net check kijiye.',
+        tr('Could not connect to the server. Please check your internet.'),
         { action, cause: String(lastErr && lastErr.message ? lastErr.message : lastErr) });
     } finally {
       setBusy(-1);
