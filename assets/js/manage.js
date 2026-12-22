@@ -14,7 +14,7 @@ import {
 import {
   el, clear, input, select, textarea, field, table, money, badge, toastOk,
   toastErr, modal, emptyState, spinner, normalizeMobile, prettyMobile,
-  fmtDateTime
+  fmtDateTime, debounce
 } from './core.js';
 import { icon } from './icons.js';
 import { STATE_OPTIONS, STATION_OPTIONS } from './consts.js';
@@ -222,310 +222,293 @@ function pinDialog() {
  * ==================================================================== */
 
 async function renderSettings(mount, params, ctx) {
-  let tab = params.tab || 'business';
-  const body = el('div', { class: 'mt-4' });
-  const tabsRow = el('div', { class: 'tabs' });
+  /* The whole screen is built from the schema the server sends. Adding a
+     setting on the server makes it appear here with no change in this file,
+     which is the only way a settings screen stays honest over time. */
+  let schema = [];
   let settings = {};
+  let section = params.section || 'business';
+  const pending = {};                       /* key -> new value, unsaved */
 
-  const TABS = [
-    ['business', tr('Business')],
-    ['tax', 'Tax & invoice'],
-    ['pos', tr('POS')],
-    ['dining', tr('Dining')],
-    ['parking', tr('Parking')],
-    ['whatsapp', tr('WhatsApp')],
-    ['billing', 'Plan & billing'],
-    ['support', 'Support'],
-    ['app', 'App & theme']
+  const listBox = el('aside', { class: 'set-list' });
+  const paneBox = el('section', { class: 'set-pane' });
+  const saveBar = el('div', { class: 'save-bar', style: 'display:none' });
+
+  /* Sections that are not plain key/value settings but belong here all the
+     same, because this is where an owner comes to run their own account. */
+  const EXTRA = [
+    { key: 'plan', name: 'Plan & modules', icon: 'card',
+      blurb: 'What you pay for, and what you can add.' },
+    { key: 'staff', name: 'Staff & roles', icon: 'people',
+      blurb: 'Who can sign in, and what each person may do.' },
+    { key: 'data', name: 'Data & backup', icon: 'download',
+      blurb: 'Take your data out whenever you want. It is yours.' },
+    { key: 'support', name: 'Support', icon: 'help',
+      blurb: 'Raise a ticket and see what you have already asked.' },
+    { key: 'account', name: 'Your account', icon: 'user',
+      blurb: 'Your own password, PIN and language.' }
   ];
 
-  function drawTabs() {
-    clear(tabsRow);
-    for (const [key, label] of TABS) {
-      tabsRow.appendChild(el('button', {
-        class: `tab${tab === key ? ' is-on' : ''}`, text: label,
-        onClick: () => { tab = key; drawTabs(); draw(); }
-      }));
+  function sections() {
+    return schema.map((g) => ({ key: g.key, name: g.name, icon: g.icon, blurb: g.blurb }))
+      .concat(EXTRA.filter((x) => x.key !== 'staff' || can('staff_list')));
+  }
+
+  function drawList(filter = '') {
+    clear(listBox);
+    const q = filter.trim().toLowerCase();
+    let shown = 0;
+    for (const sec of sections()) {
+      const group = schema.find((g) => g.key === sec.key);
+      const hits = q && group
+        ? group.settings.filter((x) => tr(x.label).toLowerCase().includes(q)
+                                       || x.key.toLowerCase().includes(q))
+        : [];
+      if (q && !tr(sec.name).toLowerCase().includes(q) && !hits.length) continue;
+      shown++;
+      listBox.appendChild(el('button', {
+        class: `set-item${sec.key === section ? ' is-active' : ''}`,
+        onClick: () => { section = sec.key; drawList(filter); draw(); }
+      }, [
+        icon(sec.icon || 'gear', 16),
+        el('span', { class: 'set-item__name', text: tr(sec.name) }),
+        q && hits.length ? el('span', { class: 'set-item__count', text: String(hits.length) }) : null
+      ]));
+    }
+    if (!shown) listBox.appendChild(el('p', { class: 'faint p-3', text: tr('Nothing matches.') }));
+  }
+
+  /* ---- one control per setting type ---- */
+  function controlFor(def) {
+    const current = (pending[def.key] !== undefined) ? pending[def.key] : def.value;
+    const mark = (v) => {
+      if (String(v) === String(def.value)) delete pending[def.key];
+      else pending[def.key] = v;
+      drawSaveBar();
+    };
+
+    if (def.type === 'BOOL') {
+      const box = el('input', { type: 'checkbox', class: 'switch__input' });
+      box.checked = current === true || current === 'true';
+      box.addEventListener('change', () => mark(box.checked));
+      return el('label', { class: 'switch' }, [box, el('span', { class: 'switch__track' })]);
+    }
+
+    if (def.type === 'SELECT') {
+      const node = select(def.options.map(([value, label]) => ({
+        value: String(value), label: tr(String(label))
+      })), {});
+      node.value = String(current);
+      node.addEventListener('change', () => {
+        const picked = def.options.find(([v]) => String(v) === node.value);
+        mark(picked ? picked[0] : node.value);
+      });
+      return node;
+    }
+
+    if (def.type === 'STATE') {
+      const node = select([{ value: '', label: tr('Select a state') }]
+        .concat(STATE_OPTIONS), {});
+      node.value = String(current || '');
+      node.addEventListener('change', () => mark(node.value));
+      return node;
+    }
+
+    if (def.type === 'TEXTAREA') {
+      const node = el('textarea', { class: 'input', rows: 3 });
+      node.value = String(current || '');
+      node.addEventListener('input', () => mark(node.value));
+      return node;
+    }
+
+    const attrs = { value: String(current === undefined || current === null ? '' : current) };
+    if (def.type === 'NUMBER') {
+      attrs.type = 'number';
+      if (def.min !== undefined) attrs.min = def.min;
+      if (def.max !== undefined) attrs.max = def.max;
+    }
+    if (def.type === 'EMAIL') attrs.type = 'email';
+    if (def.type === 'URL') attrs.placeholder = 'https://';
+    if (def.type === 'MOBILE') attrs.placeholder = '98765 43210';
+    const node = input(attrs);
+    node.addEventListener('input', () => {
+      mark(def.type === 'NUMBER' ? (node.value === '' ? '' : Number(node.value)) : node.value);
+    });
+    if (def.unit) {
+      return el('div', { class: 'input-unit' }, [node, el('span', { text: def.unit })]);
+    }
+    return node;
+  }
+
+  function drawSaveBar() {
+    const count = Object.keys(pending).length;
+    if (!count) { saveBar.style.display = 'none'; clear(saveBar); return; }
+    clear(saveBar).append(
+      el('span', { class: 'save-bar__text',
+                   text: count === 1 ? tr('1 unsaved change')
+                                     : tr('{n} unsaved changes', { n: count }) }),
+      el('button', { class: 'btn btn--ghost btn--sm', text: tr('Discard'),
+                     onClick: () => { for (const k in pending) delete pending[k];
+                                      drawSaveBar(); draw(); } }),
+      el('button', { class: 'btn btn--primary btn--sm', text: tr('Save changes'),
+                     onClick: saveNow })
+    );
+    saveBar.style.display = '';
+  }
+
+  async function saveNow() {
+    const payload = {};
+    for (const k in pending) payload[k] = pending[k];
+    try {
+      await api.request('settings_update', { settings: payload });
+      for (const k in pending) delete pending[k];
+      toastOk(tr('Settings saved.'));
+      await load();
+      drawSaveBar();
+      draw();
+      applyLocalPrefs();
+    } catch (err) {
+      toastErr(err.message);
     }
   }
 
-  async function loadSettings() {
+  /* A few settings also change this device straight away. */
+  function applyLocalPrefs() {
+    const size = settings['pos.print_size'];
+    if (size) setPrintSize(size);
+  }
+
+  function drawSettingsGroup(group) {
+    const rows = group.settings.map((def) => el('div', { class: 'set-row' }, [
+      el('div', { class: 'set-row__main' }, [
+        el('span', { class: 'set-row__label', text: tr(def.label) }),
+        def.help ? el('span', { class: 'set-row__help', text: tr(def.help) }) : null
+      ]),
+      el('div', { class: 'set-row__control' }, [controlFor(def)])
+    ]));
+    return el('div', {}, [
+      el('div', { class: 'set-head' }, [
+        el('h3', { text: tr(group.name) }),
+        el('p', { class: 'faint', text: tr(group.blurb) })
+      ]),
+      el('div', { class: 'set-rows' }, rows)
+    ]);
+  }
+
+  async function load() {
     const data = await api.request('settings_get', {});
     settings = (data && data.settings) || {};
+    schema = (data && data.schema) || [];
     setSettings(settings);
     return data;
   }
 
-  function val(key, fallback = '') {
-    const v = settings[key];
-    return v === undefined || v === null ? fallback : v;
-  }
-
-  function boolVal(key, fallback = false) {
-    const v = val(key, fallback ? 'true' : 'false');
-    return String(v).toLowerCase() === 'true' || v === true;
-  }
-
-  async function save(patch) {
-    try {
-      await api.request('settings_update', { settings: patch });
-      Object.assign(settings, patch);
-      setSettings(settings);
-      toastOk(tr('Settings saved.'));
-    } catch (err) { toastErr(err.message); }
-  }
-
   async function draw() {
-    clear(body).appendChild(spinner());
+    clear(paneBox).appendChild(spinner());
     try {
-      if (!Object.keys(settings).length) await loadSettings();
-      if (tab === 'business') drawBusiness();
-      else if (tab === 'tax') drawTax();
-      else if (tab === 'pos') drawPos();
-      else if (tab === 'dining') drawDining();
-      else if (tab === 'parking') drawParking();
-      else if (tab === 'whatsapp') drawWhatsapp();
-      else if (tab === 'billing') await drawBilling();
-      else if (tab === 'support') await drawSupport();
-      else drawApp();
+      const group = schema.find((g) => g.key === section);
+      if (group) {
+        clear(paneBox).appendChild(drawSettingsGroup(group));
+      } else if (section === 'plan') {
+        clear(paneBox);
+        await drawBilling(paneBox);
+      } else if (section === 'staff') {
+        clear(paneBox).append(
+          el('div', { class: 'set-head' }, [
+            el('h3', { text: tr('Staff & roles') }),
+            el('p', { class: 'faint', text: tr('Who can sign in, and what each person may do.') })
+          ]),
+          el('button', { class: 'btn btn--primary', text: tr('Open staff'),
+                         onClick: () => go('STAFF') })
+        );
+      } else if (section === 'data') {
+        clear(paneBox).appendChild(drawData());
+      } else if (section === 'support') {
+        clear(paneBox);
+        await drawSupport(paneBox);
+      } else {
+        clear(paneBox).appendChild(drawAccount());
+      }
     } catch (err) {
-      clear(body).appendChild(emptyState(tr('Could not load settings.'), err.message));
+      clear(paneBox).appendChild(emptyState(tr('Could not load.'), err.message));
     }
   }
 
-  function form(title, fields, collect) {
-    const error = el('div', { class: 'banner banner--err', style: 'display:none' });
-    const card = el('div', { class: 'card' }, [
-      el('div', { class: 'card__head' }, [el('span', { class: 'card__title', text: title })]),
-      error,
-      ...fields,
-      el('div', { class: 'btn-row mt-4' }, [
-        el('button', {
-          class: 'btn btn--primary', text: tr('Save'),
-          disabled: !can('settings_update'),
-          onClick: async () => {
-            const patch = collect();
-            if (patch === null) { showErr(error, tr('Something in the form is not right.')); return; }
-            showErr(error, '');
-            await save(patch);
-          }
-        })
+  function drawData() {
+    return el('div', {}, [
+      el('div', { class: 'set-head' }, [
+        el('h3', { text: tr('Data & backup') }),
+        el('p', { class: 'faint',
+                  text: tr('Take your data out whenever you want. It is yours.') })
+      ]),
+      el('div', { class: 'set-rows' }, [
+        el('div', { class: 'set-row' }, [
+          el('div', { class: 'set-row__main' }, [
+            el('span', { class: 'set-row__label', text: tr('Download everything as CSV') }),
+            el('span', { class: 'set-row__help',
+                         text: tr('Products, customers, bills and stock, in one zip of CSV files.') })
+          ]),
+          el('div', { class: 'set-row__control' }, [
+            el('button', { class: 'btn btn--sm', text: tr('Export'),
+                           onClick: () => go('REPORTS', { tab: 'export' }) })
+          ])
+        ]),
+        el('div', { class: 'set-row' }, [
+          el('div', { class: 'set-row__main' }, [
+            el('span', { class: 'set-row__label', text: tr('Your data lives in your own Google Sheet') }),
+            el('span', { class: 'set-row__help',
+                         text: tr('Nothing is shared with anyone else, and no link is public.') })
+          ]),
+          el('div', { class: 'set-row__control' }, [
+            el('span', { class: 'badge badge--ok', text: tr('Private') })
+          ])
+        ])
       ])
     ]);
-    clear(body).appendChild(card);
   }
 
-  function drawBusiness() {
-    const name = input({ value: val('biz.name', store.businessName) });
-    const legal = input({ value: val('biz.legal_name') });
-    const gstin = input({ value: val('biz.gstin'), style: 'text-transform:uppercase' });
-    const stateCode = select([{ value: '', label: tr('State') }].concat(STATE_OPTIONS),
-                             { value: val('biz.state_code') });
-    const address = input({ value: val('biz.address') });
-    const city = input({ value: val('biz.city') });
-    const pincode = input({ value: val('biz.pincode') });
-    const mobile = input({ type: 'tel', value: val('biz.mobile') });
-    const email = input({ type: 'email', value: val('biz.email') });
-    const fssai = input({ value: val('biz.fssai_no') });
-    const logo = input({ value: val('biz.logo_url') });
+  function drawAccount() {
+    const langNode = select(LANGS.map((l) => ({ value: l.code, label: l.name })), {});
+    langNode.value = getLang();
+    langNode.addEventListener('change', () => setLang(langNode.value));
 
-    form('Business details', [
-      el('div', { class: 'field-row' }, [
-        field(tr('Display name'), name), field(tr('Legal name'), legal)
+    return el('div', {}, [
+      el('div', { class: 'set-head' }, [
+        el('h3', { text: tr('Your account') }),
+        el('p', { class: 'faint', text: tr('Your own password, PIN and language.') })
       ]),
-      el('div', { class: 'field-row' }, [
-        field(tr('GSTIN'), gstin, { hint: tr('Leave it blank and a Bill of Supply is printed') }),
-        field(tr('State'), stateCode, { hint: tr('This decides CGST+SGST or IGST') })
-      ]),
-      field(tr('Address'), address),
-      el('div', { class: 'field-row' }, [
-        field(tr('City'), city), field(tr('Pincode'), pincode)
-      ]),
-      el('div', { class: 'field-row' }, [field(tr('Mobile'), mobile), field(tr('Email'), email)]),
-      el('div', { class: 'field-row' }, [
-        field(tr('FSSAI no'), fssai, { hint: tr('For restaurants') }),
-        field(tr('Logo URL'), logo)
+      el('div', { class: 'set-rows' }, [
+        el('div', { class: 'set-row' }, [
+          el('div', { class: 'set-row__main' }, [
+            el('span', { class: 'set-row__label', text: tr('Language on this device') })
+          ]),
+          el('div', { class: 'set-row__control' }, [langNode])
+        ]),
+        el('div', { class: 'set-row' }, [
+          el('div', { class: 'set-row__main' }, [
+            el('span', { class: 'set-row__label', text: tr('Password') })
+          ]),
+          el('div', { class: 'set-row__control' }, [
+            el('button', { class: 'btn btn--sm', text: tr('Change password'),
+                           onClick: changePasswordDialog })
+          ])
+        ]),
+        el('div', { class: 'set-row' }, [
+          el('div', { class: 'set-row__main' }, [
+            el('span', { class: 'set-row__label', text: tr('Manager PIN') }),
+            el('span', { class: 'set-row__help',
+                         text: tr('Asked for discounts and cancellations.') })
+          ]),
+          el('div', { class: 'set-row__control' }, [
+            el('button', { class: 'btn btn--sm', text: tr('Change PIN'),
+                           onClick: changePinDialog })
+          ])
+        ])
       ])
-    ], () => {
-      const stateName = (STATE_OPTIONS.find((s) => s.value === stateCode.value) || {})
-        .label || '';
-      return {
-        'biz.name': name.value.trim(),
-        'biz.legal_name': legal.value.trim(),
-        'biz.gstin': gstin.value.trim().toUpperCase(),
-        'biz.state_code': stateCode.value,
-        'biz.state_name': stateName.replace(/^\d+\s-\s/, ''),
-        'biz.address': address.value.trim(),
-        'biz.city': city.value.trim(),
-        'biz.pincode': pincode.value.trim(),
-        'biz.mobile': normalizeMobile(mobile.value) || mobile.value.trim(),
-        'biz.email': email.value.trim(),
-        'biz.fssai_no': fssai.value.trim(),
-        'biz.logo_url': logo.value.trim()
-      };
-    });
+    ]);
   }
 
-  function drawTax() {
-    const roundOff = el('input', { type: 'checkbox' });
-    roundOff.checked = boolVal('tax.round_off', true);
-    const inclusive = el('input', { type: 'checkbox' });
-    inclusive.checked = boolVal('tax.inclusive_default', false);
-    const cess = el('input', { type: 'checkbox' });
-    cess.checked = boolVal('tax.cess_enabled', false);
-    const defaultGst = select([0, 0.25, 3, 5, 12, 18, 28].map((r) => ({ value: r, label: `${r}%` })),
-                              { value: val('tax.default_gst_rate', 0) });
-    const prefix = input({ value: val('invoice.prefix', 'INV') });
-    const fyReset = el('input', { type: 'checkbox' });
-    fyReset.checked = boolVal('invoice.fy_reset', true);
-    const terms = textarea({ value: val('invoice.terms'), rows: '3' });
-
-    form('Tax & invoice', [
-      field(tr('Default GST rate'), defaultGst),
-      el('label', { class: 'check' }, [
-        inclusive, el('span', { text: tr('New products default to tax-inclusive') })
-      ]),
-      el('label', { class: 'check' }, [
-        roundOff, el('span', { text: tr('Round the bill total to the nearest rupee') })
-      ]),
-      el('label', { class: 'check' }, [
-        cess, el('span', { text: tr('Show the cess field (tobacco, luxury items)') })
-      ]),
-      el('div', { class: 'field-row mt-3' }, [
-        field(tr('Invoice prefix'), prefix, { hint: tr('For example INV/26-27/0001') })
-      ]),
-      el('label', { class: 'check' }, [
-        fyReset, el('span', { text: tr('Restart numbering at 1 each financial year') })
-      ]),
-      field(tr('Invoice terms'), terms, { hint: tr('Printed at the bottom of the receipt') })
-    ], () => ({
-      'tax.default_gst_rate': Number(defaultGst.value) || 0,
-      'tax.inclusive_default': inclusive.checked,
-      'tax.round_off': roundOff.checked,
-      'tax.cess_enabled': cess.checked,
-      'invoice.prefix': prefix.value.trim() || 'INV',
-      'invoice.fy_reset': fyReset.checked,
-      'invoice.terms': terms.value.trim()
-    }));
-  }
-
-  function drawPos() {
-    const printSize = select([
-      { value: '80MM', label: tr('80mm (standard thermal)') },
-      { value: '58MM', label: tr('58mm (small)') }
-    ], { value: val('pos.print_size', '80MM') });
-    const counter = input({ value: val('pos.counter_id', 'COUNTER-1') });
-    const maxDiscount = input({ type: 'number', step: '0.01', class: 'input input--num',
-                                value: val('pos.max_discount_pct', 100) });
-    const pinAbove = input({ type: 'number', step: '0.01', class: 'input input--num',
-                             value: val('pos.discount_needs_pin_above', 100) });
-    const negative = el('input', { type: 'checkbox' });
-    negative.checked = boolVal('pos.allow_negative_stock', false);
-
-    form('POS settings', [
-      el('div', { class: 'field-row' }, [
-        field(tr('Receipt size'), printSize), field(tr('Counter ID'), counter)
-      ]),
-      el('div', { class: 'field-row' }, [
-        field(tr('Max discount %'), maxDiscount, { hint: tr('Never more than this') }),
-        field(tr('PIN needed above %'), pinAbove, { hint: tr('A manager PIN will be asked for') })
-      ]),
-      el('label', { class: 'check' }, [
-        negative, el('span', { text: tr('Allow billing even when stock runs out') })
-      ])
-    ], () => ({
-      'pos.print_size': printSize.value,
-      'pos.counter_id': counter.value.trim(),
-      'pos.max_discount_pct': Number(maxDiscount.value) || 0,
-      'pos.discount_needs_pin_above': Number(pinAbove.value) || 0,
-      'pos.allow_negative_stock': negative.checked
-    }));
-  }
-
-  function drawDining() {
-    const scEnabled = el('input', { type: 'checkbox' });
-    scEnabled.checked = boolVal('dining.service_charge_enabled', false);
-    const scPct = input({ type: 'number', step: '0.01', class: 'input input--num',
-                          value: val('dining.service_charge_pct', 0) });
-    const packaging = input({ type: 'number', step: '0.01', class: 'input input--num',
-                              value: val('dining.packaging_charge', 0) });
-    const kotPrefix = input({ value: val('dining.kot_prefix', 'KOT') });
-    const stations = input({ value: val('dining.stations',
-                                        STATION_OPTIONS.map((s) => s.value).join(',')) });
-
-    form('Dining settings', [
-      el('label', { class: 'check' }, [
-        scEnabled, el('span', { text: tr('Apply service charge by default') })
-      ]),
-      el('div', { class: 'field-row' }, [
-        field(tr('Service charge %'), scPct),
-        field(tr('Packaging charge'), packaging, { hint: tr('Default for parcels') })
-      ]),
-      el('div', { class: 'field-row' }, [
-        field(tr('KOT prefix'), kotPrefix),
-        field(tr('Stations'), stations, { hint: tr('Comma separated: KITCHEN,TANDOOR,BAR') })
-      ])
-    ], () => ({
-      'dining.service_charge_enabled': scEnabled.checked,
-      'dining.service_charge_pct': Number(scPct.value) || 0,
-      'dining.packaging_charge': Number(packaging.value) || 0,
-      'dining.kot_prefix': kotPrefix.value.trim() || 'KOT',
-      'dining.stations': stations.value.trim()
-    }));
-  }
-
-  function drawParking() {
-    const ticketPrefix = input({ value: val('parking.ticket_prefix', 'PKG') });
-    const gstRate = select([0, 5, 12, 18].map((r) => ({ value: r, label: `${r}%` })),
-                           { value: val('parking.gst_rate', 0) });
-    const overstay = input({ type: 'number', class: 'input input--num',
-                             value: val('parking.overstay_hours', 24) });
-
-    form('Parking settings', [
-      el('div', { class: 'field-row' }, [
-        field(tr('Ticket prefix'), ticketPrefix),
-        field(tr('GST on parking'), gstRate),
-        field(tr('Overstay after (hours)'), overstay,
-              { hint: tr('Vehicles parked longer than this are flagged') })
-      ]),
-      el('p', { class: 'faint',
-                text: tr('Rate slabs, slots and pass rates live in the Parking section\'s "Rates" tab.') })
-    ], () => ({
-      'parking.ticket_prefix': ticketPrefix.value.trim() || 'PKG',
-      'parking.gst_rate': Number(gstRate.value) || 0,
-      'parking.overstay_hours': Number(overstay.value) || 24
-    }));
-  }
-
-  function drawWhatsapp() {
-    const mode = select([
-      { value: 'LINK', label: tr('Mode A - wa.me link (free)') },
-      { value: 'CLOUD', label: tr('Mode B - WhatsApp Cloud API (automatic)') }
-    ], { value: val('wa.mode', 'LINK') });
-    const ownerMobile = input({ type: 'tel', value: val('wa.owner_mobile') });
-    const dailyLimit = input({ type: 'number', class: 'input input--num',
-                               value: val('wa.daily_limit', 100) });
-
-    form(tr('WhatsApp'), [
-      field(tr('Mode'), mode, {
-        hint: tr('In Mode A, WhatsApp opens and you press Send - completely free. In Mode B the message goes out by itself, but it needs a Cloud API token.')
-      }),
-      el('div', { class: 'field-row' }, [
-        field(tr('Owner mobile'), ownerMobile, { hint: tr('The daily summary goes here') }),
-        field(tr('Daily limit'), dailyLimit)
-      ]),
-      el('div', { class: 'banner banner--info mt-3' }, [
-        el('span', { class: 'banner__text',
-                     text: tr('The Cloud API token and phone ID live in the server\'s Script Properties (WHATSAPP_CLOUD_TOKEN, WHATSAPP_PHONE_ID). They are not set from here, so the key never reaches the browser.') })
-      ])
-    ], () => ({
-      'wa.mode': mode.value,
-      'wa.owner_mobile': normalizeMobile(ownerMobile.value) || '',
-      'wa.daily_limit': Number(dailyLimit.value) || 100
-    }));
-  }
-
-  async function drawBilling() {
+  async function drawBilling(body) {
     const data = await api.request('billing_status', {});
     const access = data.access || store.access || {};
     const tenant = data.tenant || store.tenant || {};
@@ -590,108 +573,7 @@ async function renderSettings(mount, params, ctx) {
       ]) : null
     );
   }
-
-  function tile(label, value) {
-    return el('div', { class: 'stat' }, [
-      el('p', { class: 'stat__label', text: label }),
-      el('p', { class: 'stat__value', style: 'font-size:1.2rem', text: String(value) })
-    ]);
-  }
-
-  /**
-   * Jo module abhi nahi hai, wo yahan se khareeda ja sakta hai.
-   *
-   * Yahan paisa nahi liya jaata - order PENDING banta hai aur activate hone
-   * par hi module chalu hota hai. Kabhi ye dikhawa nahi karte ki payment ho
-   * gaya jab hua nahi.
-   */
-  function addonSection() {
-    const box = el('div', { class: 'card mb-3' }, [
-      el('div', { class: 'card__head' }, [
-        el('span', { class: 'card__title', text: tr('Add more modules') })
-      ]),
-      spinner()
-    ]);
-
-    (async () => {
-      let data;
-      try {
-        data = await api.request('addon_catalog', {});
-      } catch (err) {
-        clear(box).appendChild(el('div', { class: 'banner banner--err' },
-          [el('span', { class: 'banner__text', text: err.message })]));
-        return;
-      }
-
-      const owned = Object.keys(data.owned || {}).filter((k) => data.owned[k] === true);
-      const pending = data.pending_orders || [];
-
-      const head = el('div', { class: 'card__head' }, [
-        el('span', { class: 'card__title', text: tr('Add more modules') }),
-        el('span', { class: 'card__hint',
-                     text: tr('{n} active', { n: owned.length }) })
-      ]);
-
-      if (!data.available.length) {
-        clear(box).append(head, el('p', { class: 'muted',
-          text: tr('You already have every module. Nothing left to add.') }));
-        return;
-      }
-
-      const buy = el('button', {
-        class: 'btn btn--primary', type: 'button', disabled: true,
-        text: tr('Request these modules')
-      });
-      const note = el('p', { class: 'faint' });
-
-      let quote = null;
-      const picker = modulePicker({
-        catalog: data.available, quoteAction: 'addon_quote',
-        onQuote: (q) => {
-          quote = q;
-          buy.disabled = !q;
-          buy.textContent = q
-            ? tr('Request these modules \u00B7 {amount}', { amount: q.display.total })
-            : tr('Request these modules');
-        }
-      });
-
-      buy.addEventListener('click', async () => {
-        if (!quote) return;
-        buy.disabled = true;
-        try {
-          const res = await api.request('addon_purchase',
-            { modules: picker.selection, billing_cycle: picker.cycle });
-          toastOk(tr('Order {no} recorded.', { no: res.order_id }));
-          draw();
-        } catch (err) {
-          toastErr(err.message);
-          buy.disabled = false;
-        }
-      });
-
-      note.textContent = tr('Nothing is charged here. Your order is recorded and the '
-        + 'module turns on once it is activated.');
-
-      clear(box).append(
-        head,
-        pending.length ? el('div', { class: 'banner banner--warn mb-3' }, [
-          el('span', { class: 'banner__text',
-                       text: tr('{n} order(s) waiting to be activated.',
-                                { n: pending.length }) })
-        ]) : null,
-        el('div', { class: 'row mb-3' },
-           owned.map((k) => badge(k, 'ok'))),
-        picker.node,
-        el('div', { class: 'btn-row mt-3' }, [buy]),
-        note
-      );
-    })();
-
-    return box;
-  }
-
-  async function drawSupport() {
+  async function drawSupport(body) {
     const data = await api.tryRequest('ticket_list', {});
     const tickets = list(data, 'tickets');
 
@@ -731,99 +613,63 @@ async function renderSettings(mount, params, ctx) {
     );
   }
 
-  function ticketDialog(onDone) {
-    const subject = input({ placeholder: tr('A short heading') });
-    const category = select([
-      { value: 'BILLING', label: tr('Billing / payment') },
-      { value: 'BUG', label: tr('Something is not working') },
-      { value: 'FEATURE', label: tr('I need a new feature') },
-      { value: 'DATA', label: tr('Data / report') },
-      { value: 'OTHER', label: tr('Something else') }
-    ]);
-    const priority = select([
-      { value: 'LOW', label: tr('Low') },
-      { value: 'NORMAL', label: tr('Normal') },
-      { value: 'HIGH', label: tr('High - work is blocked') }
-    ], { value: 'NORMAL' });
-    const message = textarea({ rows: '5', placeholder: tr('Describe it fully') });
-    const error = el('div', { class: 'banner banner--err', style: 'display:none' });
+  const search = input({ placeholder: tr('Search settings'), type: 'search' });
+  search.addEventListener('input', debounce(() => drawList(search.value), 160));
 
-    modal({
-      title: tr('New support ticket'), width: '560px',
-      body: el('div', {}, [
-        error, field(tr('Subject'), subject),
-        el('div', { class: 'field-row' }, [field(tr('Category'), category), field(tr('Priority'), priority)]),
-        field(tr('Detail'), message)
-      ]),
-      actions: [
-        { label: tr('Cancel'), class: 'btn--ghost' },
-        { label: tr('Send'), class: 'btn--primary', onClick: async (close) => {
-            if (!subject.value.trim() || !message.value.trim()) {
-              showErr(error, tr('Please write both a subject and the detail.')); return;
-            }
-            try {
-              await api.request('ticket_create', {
-                subject: subject.value.trim(), category: category.value,
-                priority: priority.value, message: message.value.trim()
-              });
-              toastOk(tr('Ticket submitted.'));
-              close(true); onDone();
-            } catch (err) { showErr(error, err.message); }
-          } }
-      ]
-    });
-  }
+  clear(mount).append(
+    el('div', { class: 'set-layout' }, [
+      el('div', {}, [el('div', { class: 'set-search' }, [search]), listBox]),
+      paneBox
+    ]),
+    saveBar
+  );
 
-  function drawApp() {
-    const lang = select(LANGS.map((l) => ({ value: l.code, label: l.native })),
-                        { value: getLang() });
-    lang.addEventListener('change', () => setLang(lang.value));
-
-    const theme = select([
-      { value: 'auto', label: tr('Automatic (follow the system)') },
-      { value: 'light', label: tr('Light') },
-      { value: 'dark', label: tr('Dark') }
-    ], { value: prefs().theme });
-    const printWidth = select([
-      { value: '80mm', label: tr('80mm') }, { value: '58mm', label: tr('58mm') }
-    ], { value: prefs().print_width });
-
-    theme.addEventListener('change', () => { setPref('theme', theme.value); applyTheme(); });
-    printWidth.addEventListener('change', () => {
-      setPrintSize(printWidth.value);
-      toastOk(tr('Print size saved.'));
-    });
-
-    clear(body).append(
-      el('div', { class: 'card' }, [
-        el('div', { class: 'card__head' }, [
-          el('span', { class: 'card__title', text: tr('Settings for this device') }),
-          el('span', { class: 'card__hint', text: tr('This browser only') })
-        ]),
-        el('div', { class: 'field-row' }, [
-          field(tr('Language'), lang, { hint: tr('Applies to this browser only') }),
-          field(tr('Theme'), theme),
-          field(tr('Receipt size'), printWidth)
-        ])
-      ]),
-      el('div', { class: 'card mt-4' }, [
-        el('div', { class: 'card__head' }, [
-          el('span', { class: 'card__title', text: tr('Account') })
-        ]),
-        el('div', { class: 'btn-row' }, [
-          el('button', { class: 'btn', text: tr('Change password'),
-                         onClick: changePasswordDialog }),
-          can('set_manager_pin') ? el('button', {
-            class: 'btn', text: tr('Manager PIN'), onClick: pinDialog
-          }) : null
-        ])
-      ])
-    );
-  }
-
-  drawTabs();
-  clear(mount).append(tabsRow, body);
+  clear(paneBox).appendChild(spinner());
+  await load();
+  applyLocalPrefs();
+  drawList();
   await draw();
+}
+
+/**
+ * The PIN that approves a discount or a cancellation. It is separate from
+ * the password on purpose: it gets typed at the counter in front of people.
+ */
+function changePinDialog() {
+  const current = input({ type: 'password', inputmode: 'numeric',
+                          placeholder: tr('Leave blank if you have no PIN yet') });
+  const p1 = input({ type: 'password', inputmode: 'numeric', maxlength: 6 });
+  const p2 = input({ type: 'password', inputmode: 'numeric', maxlength: 6 });
+  const error = el('div', { class: 'banner banner--err', style: 'display:none' });
+  modal({
+    title: tr('Change PIN'), width: '420px',
+    body: el('div', {}, [
+      error,
+      field(tr('Current PIN'), current),
+      field(tr('New PIN'), p1, { hint: tr('4 to 6 digits.') }),
+      field(tr('New PIN again'), p2)
+    ]),
+    actions: [
+      { label: tr('Cancel'), class: 'btn--ghost', value: false },
+      {
+        label: tr('Save'), class: 'btn--primary',
+        onClick: async (close) => {
+          const show = (msg) => { error.textContent = msg; error.style.display = ''; };
+          if (!/^\d{4,6}$/.test(p1.value)) return show(tr('A PIN is 4 to 6 digits.'));
+          if (p1.value !== p2.value) return show(tr('The two PINs do not match.'));
+          try {
+            await api.request('set_manager_pin', {
+              current_pin: current.value, new_pin: p1.value
+            });
+            toastOk(tr('PIN updated.'));
+            close(true);
+          } catch (err) {
+            show(err.message);
+          }
+        }
+      }
+    ]
+  });
 }
 
 function changePasswordDialog() {

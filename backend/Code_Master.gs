@@ -221,10 +221,32 @@ function seedPlans_(repo) {
  * 2. SESSION ENGINE
  * ========================================================================== */
 
+/**
+ * The tenant's own sign-in length, read straight from its settings sheet.
+ * Falls back to the platform default for a super admin, who has no tenant,
+ * and for anything that cannot be read.
+ */
+function tenantSessionHours_(tenantId) {
+  if (!tenantId) return 0;
+  try {
+    var tenant = loadTenant_(tenantId);
+    if (!tenant || !str_(tenant.tenant_sheet_id)) return 0;
+    var repo = Repo_Tenant(str_(tenant.tenant_sheet_id));
+    var row = repo.findOne(TT.SETTINGS, 'setting_key', 'security.session_hours');
+    var hours = row ? num_(unsanitizeCell_(row.setting_value)) : 0;
+    if (!hours || hours < 1 || hours > 720) return 0;
+    return hours;
+  } catch (err) {
+    return 0;
+  }
+}
+
 function createSession_(user, opts) {
   var o = opts || {};
   var raw = randomToken_();
-  var hours = o.hours || APP.SESSION_HOURS;
+  /* How long a sign-in lasts is the tenant's call: a shared counter machine
+     wants a short one, an office laptop a long one. */
+  var hours = o.hours || tenantSessionHours_(str_(user.tenant_id)) || APP.SESSION_HOURS;
   var now = new Date();
   var session = {
     session_id: newId_('SES', 6),

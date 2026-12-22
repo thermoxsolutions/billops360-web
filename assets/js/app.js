@@ -184,8 +184,11 @@ function toggleTheme() {
 
 function navDefs() {
   const list = [];
-  const add = (key, label, iconName, visible, group) => {
-    if (visible) list.push({ key, label, icon: iconName, group });
+  /* `hidden` means: this user may open it, it just does not need a line in
+     the sidebar. Settings links to these. Keeping them in this list is what
+     makes the router allow them, so the two can never drift apart. */
+  const add = (key, label, iconName, visible, group, hidden) => {
+    if (visible) list.push({ key, label, icon: iconName, group, hidden: !!hidden });
   };
 
   if (store.state.is_super_admin && !store.tenant) {
@@ -193,21 +196,27 @@ function navDefs() {
     return list;
   }
 
-  add('DASHBOARD', tr('Dashboard'), 'dashboard', can('dashboard_summary'), tr('Daily work'));
-  add('RETAIL', tr('Billing (POS)'), 'cart', hasModule('retail') && can('bills_list'), tr('Daily work'));
-  add('DINING', tr('Dining'), 'dining', hasModule('dining') && can('tables_list'), tr('Daily work'));
-  add('KDS', tr('Kitchen (KDS)'), 'fire', hasModule('dining') && can('kds_feed'), tr('Daily work'));
-  add('PARKING', tr('Parking'), 'parking', hasModule('parking') && can('parking_live_list'), tr('Daily work'));
+  /* Today, then the records behind today, then the one door to everything
+     else. A counter person should never scroll the sidebar to take money,
+     and an owner should always know where the knobs are: Settings. */
+  add('DASHBOARD', tr('Dashboard'), 'dashboard', can('dashboard_summary'), tr('Today'));
+  add('RETAIL', tr('Billing'), 'cart', hasModule('retail') && can('bills_list'), tr('Today'));
+  add('DINING', tr('Dining'), 'dining', hasModule('dining') && can('tables_list'), tr('Today'));
+  add('KDS', tr('Kitchen'), 'fire', hasModule('dining') && can('kds_feed'), tr('Today'));
+  add('PARKING', tr('Parking'), 'parking', hasModule('parking') && can('parking_live_list'), tr('Today'));
+  add('SHIFT', tr('Day close'), 'clock', can('shift_current'), tr('Today'));
 
-  add('PRODUCTS', tr('Products & Stock'), 'box', can('products_list'), tr('Manage'));
-  add('CUSTOMERS', tr('Customers & Credit'), 'people', can('customers_list'), tr('Manage'));
-  add('BILLS', tr('Bills'), 'receipt', can('bills_list'), tr('Manage'));
-  add('SHIFT', tr('Shift / Day close'), 'clock', can('shift_current'), tr('Manage'));
+  add('PRODUCTS', tr('Products & Stock'), 'box', can('products_list'), tr('Records'));
+  add('CUSTOMERS', tr('Customers & Credit'), 'people', can('customers_list'), tr('Records'));
+  add('BILLS', tr('Bills'), 'receipt', can('bills_list'), tr('Records'));
+  add('REPORTS', tr('Reports'), 'chart', can('dashboard_summary'), tr('Records'));
 
-  add('REPORTS', tr('Reports'), 'chart', can('dashboard_summary'), tr('Business'));
-  add('WHATSAPP', tr('WhatsApp'), 'chat', can('wa_logs_list'), tr('Business'));
-  add('STAFF', tr('Staff'), 'people', can('staff_list'), tr('Business'));
-  add('SETTINGS', tr('Settings'), 'gear', can('settings_get'), tr('Business'));
+  add('SETTINGS', tr('Settings'), 'gear', can('settings_get'), '');
+
+  /* Staff and WhatsApp moved inside Settings. They keep their own routes so
+     a bookmark, a deep link and the keyboard shortcuts all still work. */
+  add('STAFF', tr('Staff'), 'people', can('staff_list'), '', true);
+  add('WHATSAPP', tr('WhatsApp'), 'chat', can('wa_logs_list'), '', true);
 
   add('ADMIN', tr('Super Admin'), 'shield', store.state.is_super_admin, 'Platform');
   return list;
@@ -215,14 +224,17 @@ function navDefs() {
 
 function renderNav() {
   if (!shell) return;
-  const defs = navDefs();
+  const defs = navDefs().filter((d) => !d.hidden);
   clear(shell.navList);
 
   let lastGroup = '';
   for (const def of defs) {
     if (def.group !== lastGroup) {
-      shell.navList.appendChild(
-        el('div', { class: 'nav__group-label', text: def.group }));
+      /* An empty group name means "no heading, just a gap" - Settings sits
+         on its own at the bottom without a label over it. */
+      shell.navList.appendChild(def.group
+        ? el('div', { class: 'nav__group-label', text: def.group })
+        : el('div', { class: 'nav__gap' }));
       lastGroup = def.group;
     }
     const btn = el('button', {
@@ -340,7 +352,7 @@ async function handleRoute() {
            : (available[0] || 'DASHBOARD');
   }
   if (!available.includes(target) && views.has(target)) {
-    /* View maujood hai lekin is user ko permission nahi */
+    /* The view exists, but this user may not open it. */
     toastErr(whyNot(views.get(target).guard || 'dashboard_summary'));
     target = available[0] || 'DASHBOARD';
   }

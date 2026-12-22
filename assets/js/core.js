@@ -349,7 +349,7 @@ export function modal({ title, body, actions = [], width = '520px', onClose = nu
   return { close, box, content };
 }
 
-export function confirmBox(message, { title = 'Pakka?', okLabel = 'Haan',
+export function confirmBox(message, { title = tr('Are you sure?'), okLabel = tr('Yes'),
                                       cancelLabel = tr('No'), danger = false } = {}) {
   return new Promise((resolve) => {
     modal({

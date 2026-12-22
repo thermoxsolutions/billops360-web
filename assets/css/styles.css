@@ -1012,3 +1012,127 @@ kbd {
   .report-item { width: auto; }
   .report-item__desc { display: none; }
 }
+
+/* ======================================================================
+ * 21. Settings - a control panel, not a form dump
+ * ==================================================================== */
+
+.set-layout {
+  display: grid;
+  grid-template-columns: 250px 1fr;
+  gap: var(--sp-4);
+  align-items: start;
+  padding-bottom: 72px;            /* room for the save bar */
+}
+
+.set-search { margin-bottom: var(--sp-2); }
+.set-search .input { height: 36px; font-size: 0.88rem; }
+
+.set-list {
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--sp-2);
+  position: sticky; top: calc(var(--topbar-h) + var(--sp-4));
+  max-height: calc(100dvh - var(--topbar-h) - var(--sp-6));
+  overflow-y: auto;
+}
+
+.set-item {
+  display: flex; align-items: center; gap: 10px;
+  width: 100%; text-align: left;
+  padding: 9px 11px; margin-bottom: 1px;
+  background: transparent; border: 0; border-radius: var(--radius-sm);
+  font: inherit; font-size: 0.9rem; color: var(--text-faint); cursor: pointer;
+}
+.set-item:hover { background: var(--bg-sunken); color: var(--text); }
+.set-item.is-active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+[data-theme='dark'] .set-item.is-active { color: var(--brand-500); }
+.set-item svg { flex: 0 0 auto; opacity: 0.8; }
+.set-item__name { flex: 1 1 auto; }
+.set-item__count {
+  flex: 0 0 auto; min-width: 20px; text-align: center;
+  font-size: 0.72rem; padding: 1px 6px; border-radius: 10px;
+  background: var(--accent-soft); color: var(--accent);
+}
+
+.set-pane {
+  min-width: 0;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--sp-4);
+}
+
+.set-head { margin-bottom: var(--sp-4); }
+.set-head h3 { margin: 0 0 4px; font-size: 1.05rem; }
+.set-head p { margin: 0; font-size: 0.86rem; }
+
+.set-rows { display: flex; flex-direction: column; }
+
+.set-row {
+  display: grid;
+  grid-template-columns: 1fr 260px;
+  gap: var(--sp-4);
+  align-items: center;
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+}
+.set-row:first-child { border-top: 0; padding-top: 0; }
+
+.set-row__main { min-width: 0; }
+.set-row__label { display: block; font-size: 0.92rem; font-weight: 500; }
+.set-row__help {
+  display: block; margin-top: 3px;
+  font-size: 0.79rem; color: var(--text-faint); line-height: 1.45;
+}
+.set-row__control { justify-self: end; width: 100%; max-width: 260px; }
+.set-row__control .input { width: 100%; }
+.set-row__control .switch { justify-self: end; }
+
+/* A switch reads faster than a checkbox for an on/off setting. */
+.switch { display: inline-flex; cursor: pointer; }
+.switch__input { position: absolute; opacity: 0; width: 0; height: 0; }
+.switch__track {
+  width: 42px; height: 24px; border-radius: 12px;
+  background: var(--border); position: relative;
+  transition: background 0.16s ease;
+}
+.switch__track::after {
+  content: ''; position: absolute; top: 3px; left: 3px;
+  width: 18px; height: 18px; border-radius: 50%;
+  background: #fff; transition: transform 0.16s ease;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+.switch__input:checked + .switch__track { background: var(--accent); }
+.switch__input:checked + .switch__track::after { transform: translateX(18px); }
+.switch__input:focus-visible + .switch__track { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.input-unit { display: flex; align-items: center; gap: 8px; }
+.input-unit .input { flex: 1 1 auto; }
+.input-unit span { flex: 0 0 auto; font-size: 0.85rem; color: var(--text-faint); }
+
+/* The save bar only exists while something is unsaved. */
+.save-bar {
+  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
+  z-index: 60;
+  display: flex; align-items: center; gap: var(--sp-3);
+  padding: 10px 14px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+.save-bar__text { font-size: 0.87rem; font-weight: 500; }
+
+@media (max-width: 920px) {
+  .set-layout { grid-template-columns: 1fr; }
+  .set-list { position: static; max-height: none; display: flex; flex-wrap: wrap; gap: 4px; }
+  .set-item { width: auto; }
+  .set-row { grid-template-columns: 1fr; gap: var(--sp-2); }
+  .set-row__control { justify-self: stretch; max-width: none; }
+  .set-row__control .switch { justify-self: start; }
+  .save-bar { left: var(--sp-3); right: var(--sp-3); transform: none; justify-content: space-between; }
+}
+
+.nav__gap { height: var(--sp-3); }

@@ -1,0 +1,376 @@
+/*************************************************************************
+ * BillOps360 - Code_Settings.gs
+ * -----------------------------------------------------------------------
+ * The settings registry: the single place that says what a business can
+ * configure for itself.
+ *
+ * Why a registry rather than a free-form key/value store:
+ *   - an unknown key is rejected instead of silently stored, so a typo in
+ *     a client cannot create a setting that nothing ever reads
+ *   - every value is validated and coerced here, so the rest of the code
+ *     can trust what it reads out of the settings map
+ *   - defaults live in one place instead of being repeated at each call site
+ *   - the frontend builds the whole Settings screen from this, so adding
+ *     an option here makes it appear in the UI with no frontend change
+ *
+ * Adding a setting means: add it here, and read it where it matters with
+ * setting_(map, key). Nothing else.
+ *************************************************************************/
+
+function SETTINGS_GROUPS_() {
+  return [
+    {
+      key: 'business', name: 'Business', icon: 'building',
+      blurb: 'Who you are. This is what prints on every bill.',
+      settings: [
+        { key: 'biz.name', label: 'Business name', type: 'TEXT', def: '', max: 120, required: true },
+        { key: 'biz.legal_name', label: 'Legal name', type: 'TEXT', def: '', max: 120,
+          help: 'Only if it differs from the trading name.' },
+        { key: 'biz.gstin', label: 'GSTIN', type: 'GSTIN', def: '',
+          help: 'Leave blank if you are not registered. Bills then print without tax lines.' },
+        { key: 'biz.fssai_no', label: 'FSSAI number', type: 'TEXT', def: '', max: 20 },
+        { key: 'biz.mobile', label: 'Mobile', type: 'MOBILE', def: '' },
+        { key: 'biz.email', label: 'Email', type: 'EMAIL', def: '' },
+        { key: 'biz.address', label: 'Address', type: 'TEXTAREA', def: '', max: 240 },
+        { key: 'biz.city', label: 'City', type: 'TEXT', def: '', max: 60 },
+        { key: 'biz.pincode', label: 'Pincode', type: 'TEXT', def: '', max: 6 },
+        { key: 'biz.state_code', label: 'State', type: 'STATE', def: '', required: true,
+          help: 'Decides CGST+SGST versus IGST on every bill.' },
+        { key: 'biz.logo_url', label: 'Logo URL', type: 'URL', def: '',
+          help: 'A square image works best on printed bills.' }
+      ]
+    },
+    {
+      key: 'invoice', name: 'Bill & invoice', icon: 'receipt',
+      blurb: 'How the bill is numbered and what it shows.',
+      settings: [
+        { key: 'invoice.prefix', label: 'Invoice prefix', type: 'TEXT', def: 'INV', max: 10,
+          help: 'Numbers run as PREFIX/FY/0001.' },
+        { key: 'invoice.fy_reset', label: 'Restart numbering each financial year',
+          type: 'BOOL', def: true },
+        { key: 'invoice.show_hsn', label: 'Print HSN / SAC codes', type: 'BOOL', def: true },
+        { key: 'invoice.show_savings', label: 'Print what the customer saved',
+          type: 'BOOL', def: false, help: 'Shown only when a bill carries a discount.' },
+        { key: 'invoice.upi_id', label: 'UPI ID for payment', type: 'TEXT', def: '', max: 80,
+          help: 'Example: yourshop@okaxis' },
+        { key: 'invoice.show_upi_qr', label: 'Print a UPI QR on the bill', type: 'BOOL', def: false,
+          help: 'Needs a UPI ID above.' },
+        { key: 'invoice.copy_label', label: 'Copy label', type: 'SELECT', def: 'NONE',
+          options: [['NONE', 'None'], ['ORIGINAL', 'Original for recipient'],
+                    ['DUPLICATE', 'Duplicate for supplier'], ['TRIPLICATE', 'Triplicate']] },
+        { key: 'invoice.footer_note', label: 'Footer line', type: 'TEXT', def: '', max: 120,
+          help: 'Example: Thank you, please visit again.' },
+        { key: 'invoice.terms', label: 'Terms printed on the bill', type: 'TEXTAREA', def: '', max: 400 }
+      ]
+    },
+    {
+      key: 'tax', name: 'Tax', icon: 'percent',
+      blurb: 'Defaults for new products. Each product can still differ.',
+      settings: [
+        { key: 'tax.default_gst_rate', label: 'Default GST rate', type: 'SELECT', def: 5,
+          options: [[0, '0%'], [3, '3%'], [5, '5%'], [12, '12%'], [18, '18%'], [28, '28%']] },
+        { key: 'tax.inclusive_default', label: 'Prices include tax by default', type: 'BOOL', def: false },
+        { key: 'tax.round_off', label: 'Round the bill total to the nearest rupee',
+          type: 'BOOL', def: true },
+        { key: 'tax.cess_enabled', label: 'Use cess', type: 'BOOL', def: false,
+          help: 'Turn on only if you sell cess goods such as tobacco or aerated drinks.' }
+      ]
+    },
+    {
+      key: 'pos', name: 'Billing counter', icon: 'cart', module: 'retail',
+      blurb: 'How the billing screen behaves day to day.',
+      settings: [
+        { key: 'pos.counter_id', label: 'Counter ID', type: 'TEXT', def: 'C1', max: 10,
+          help: 'Shows on bills when you run more than one counter.' },
+        { key: 'pos.print_size', label: 'Printer width', type: 'SELECT', def: '80MM',
+          options: [['58MM', '58 mm thermal'], ['80MM', '80 mm thermal'], ['A4', 'A4 sheet']] },
+        { key: 'pos.auto_print', label: 'Print as soon as a bill is saved', type: 'BOOL', def: true },
+        { key: 'pos.default_payment', label: 'Payment selected by default', type: 'SELECT', def: 'CASH',
+          options: [['CASH', 'Cash'], ['UPI', 'UPI'], ['CARD', 'Card']] },
+        { key: 'pos.require_customer', label: 'Customer details', type: 'SELECT', def: 'OPTIONAL',
+          options: [['NEVER', 'Do not ask'], ['OPTIONAL', 'Ask, but allow skipping'],
+                    ['REQUIRED', 'Required on every bill']] },
+        { key: 'pos.max_discount_pct', label: 'Largest discount anyone may give', type: 'NUMBER',
+          def: 100, min: 0, max: 100, unit: '%' },
+        { key: 'pos.discount_needs_pin_above', label: 'Discount above this needs a manager PIN',
+          type: 'NUMBER', def: 100, min: 0, max: 1000000, unit: '₹' },
+        { key: 'pos.allow_negative_stock', label: 'Allow billing when stock runs out',
+          type: 'BOOL', def: false,
+          help: 'Off is safer. On is useful if your stock counts are not yet accurate.' },
+        { key: 'pos.low_stock_warn', label: 'Warn at the counter when stock is low',
+          type: 'BOOL', def: true }
+      ]
+    },
+    {
+      key: 'stock', name: 'Stock', icon: 'box',
+      blurb: 'Defaults for new products and stock warnings.',
+      settings: [
+        { key: 'stock.low_alert_default', label: 'Low stock alert for new products',
+          type: 'NUMBER', def: 5, min: 0, max: 100000 },
+        { key: 'stock.track_batches', label: 'Track batch and expiry', type: 'BOOL', def: false,
+          help: 'Useful for medicines, dairy and anything that expires.' },
+        { key: 'stock.expiry_warn_days', label: 'Warn this many days before expiry',
+          type: 'NUMBER', def: 30, min: 0, max: 365, unit: 'days' }
+      ]
+    },
+    {
+      key: 'credit', name: 'Khata / credit', icon: 'people',
+      blurb: 'How much credit a customer may take, and when to chase it.',
+      settings: [
+        { key: 'credit.default_limit', label: 'Credit limit for new customers', type: 'NUMBER',
+          def: 0, min: 0, max: 10000000, unit: '₹',
+          help: 'Zero means no limit is set on the customer.' },
+        { key: 'credit.block_over_limit', label: 'Block a bill that crosses the limit',
+          type: 'BOOL', def: true,
+          help: 'Off lets the bill through and simply records the higher balance.' },
+        { key: 'credit.remind_after_days', label: 'Treat credit as overdue after', type: 'NUMBER',
+          def: 30, min: 1, max: 365, unit: 'days' }
+      ]
+    },
+    {
+      key: 'dining', name: 'Dining', icon: 'dining', module: 'dining',
+      blurb: 'Tables, kitchen tickets and restaurant charges.',
+      settings: [
+        { key: 'dining.kot_prefix', label: 'KOT prefix', type: 'TEXT', def: 'KOT', max: 10 },
+        { key: 'dining.table_required', label: 'Every order must name a table',
+          type: 'BOOL', def: false, help: 'Turn off if you also do takeaway from the same screen.' },
+        { key: 'dining.service_charge_enabled', label: 'Add a service charge', type: 'BOOL', def: false },
+        { key: 'dining.service_charge_pct', label: 'Service charge', type: 'NUMBER',
+          def: 0, min: 0, max: 20, unit: '%' },
+        { key: 'dining.packaging_charge', label: 'Packaging charge for takeaway', type: 'NUMBER',
+          def: 0, min: 0, max: 10000, unit: '₹' },
+        { key: 'dining.stations', label: 'Kitchen stations', type: 'TEXT', def: '', max: 200,
+          help: 'Comma separated, such as Kitchen, Tandoor, Bar. KOTs are split by station.' }
+      ]
+    },
+    {
+      key: 'parking', name: 'Parking', icon: 'parking', module: 'parking',
+      blurb: 'Tickets and overstay. Rates are set on the Parking screen.',
+      settings: [
+        { key: 'parking.ticket_prefix', label: 'Ticket prefix', type: 'TEXT', def: 'PK', max: 10 },
+        { key: 'parking.gst_rate', label: 'GST on parking', type: 'SELECT', def: 18,
+          options: [[0, '0%'], [5, '5%'], [12, '12%'], [18, '18%']] },
+        { key: 'parking.overstay_hours', label: 'Count as overstay after', type: 'NUMBER',
+          def: 12, min: 1, max: 168, unit: 'hours' },
+        { key: 'parking.print_ticket', label: 'Print a ticket on entry', type: 'BOOL', def: true }
+      ]
+    },
+    {
+      key: 'shift', name: 'Shift & day close', icon: 'clock',
+      blurb: 'What the counter must record when opening and closing.',
+      settings: [
+        { key: 'shift.require_opening_cash', label: 'Opening cash must be entered',
+          type: 'BOOL', def: true },
+        { key: 'shift.require_physical_count', label: 'Physical cash must be counted at close',
+          type: 'BOOL', def: true },
+        { key: 'shift.variance_reason_above', label: 'A cash difference above this needs a reason',
+          type: 'NUMBER', def: 100, min: 0, max: 100000, unit: '₹' }
+      ]
+    },
+    {
+      key: 'security', name: 'Security', icon: 'shield',
+      blurb: 'Who can do what, and how long a sign-in lasts.',
+      settings: [
+        { key: 'security.session_hours', label: 'Sign-in lasts for', type: 'NUMBER',
+          def: 12, min: 1, max: 720, unit: 'hours',
+          help: 'Shorter is safer on a shared counter machine.' },
+        { key: 'security.void_needs_pin', label: 'Cancelling a bill needs a manager PIN',
+          type: 'BOOL', def: true },
+        { key: 'security.staff_pin_required', label: 'Every staff member must set a PIN',
+          type: 'BOOL', def: false }
+      ]
+    },
+    {
+      key: 'whatsapp', name: 'WhatsApp', icon: 'chat',
+      blurb: 'How bills and reminders reach customers.',
+      settings: [
+        { key: 'wa.mode', label: 'How messages are sent', type: 'SELECT', def: 'LINK',
+          options: [['LINK', 'Open WhatsApp on this device (free)'],
+                    ['CLOUD_API', 'Send automatically through the Cloud API']] },
+        { key: 'wa.owner_mobile', label: 'Owner mobile for alerts', type: 'MOBILE', def: '' },
+        { key: 'wa.daily_limit', label: 'Most messages per day', type: 'NUMBER',
+          def: 200, min: 0, max: 10000 }
+      ]
+    },
+    {
+      key: 'notify', name: 'Alerts', icon: 'bell',
+      blurb: 'What the owner hears about without opening the app.',
+      settings: [
+        { key: 'notify.daily_summary', label: 'Email a daily sales summary', type: 'BOOL', def: false },
+        { key: 'notify.low_stock', label: 'Email when stock falls below its alert level',
+          type: 'BOOL', def: false },
+        { key: 'notify.email', label: 'Send alerts to', type: 'EMAIL', def: '',
+          help: 'Leave blank to use the owner sign-in email.' }
+      ]
+    },
+    {
+      key: 'app', name: 'Appearance', icon: 'palette',
+      blurb: 'How the app looks for anyone who has not chosen for themselves.',
+      settings: [
+        { key: 'app.theme', label: 'Theme', type: 'SELECT', def: 'DARK',
+          options: [['DARK', 'Dark'], ['LIGHT', 'Light']] },
+        { key: 'app.language', label: 'Language', type: 'SELECT', def: 'en',
+          options: [['en', 'English'], ['hi', 'हिन्दी']] },
+        { key: 'app.rows_per_page', label: 'Rows per page in lists', type: 'SELECT', def: 25,
+          options: [[25, '25'], [50, '50'], [100, '100']] },
+        { key: 'app.sound_on_save', label: 'Beep when a bill is saved', type: 'BOOL', def: false }
+      ]
+    }
+  ];
+}
+
+/** Flat key -> definition, built once per execution. */
+var SETTINGS_INDEX_CACHE_ = null;
+function settingsIndex_() {
+  if (SETTINGS_INDEX_CACHE_) return SETTINGS_INDEX_CACHE_;
+  var index = {};
+  var groups = SETTINGS_GROUPS_();
+  for (var g = 0; g < groups.length; g++) {
+    for (var s = 0; s < groups[g].settings.length; s++) {
+      var def = groups[g].settings[s];
+      def.group = groups[g].key;
+      /* A setting belongs to whatever module its group belongs to, so the
+         gate is written once on the group and never drifts per setting. */
+      if (groups[g].module) def.module = groups[g].module;
+      index[def.key] = def;
+    }
+  }
+  SETTINGS_INDEX_CACHE_ = index;
+  return index;
+}
+
+function settingDef_(key) {
+  return settingsIndex_()[str_(key)] || null;
+}
+
+/** The default for a key, or undefined if the key is not a real setting. */
+function settingDefault_(key) {
+  var def = settingDef_(key);
+  return def ? def.def : undefined;
+}
+
+/**
+ * Coerce and check one value against its definition.
+ * Throws VALIDATION_ERROR with a message a shopkeeper can act on.
+ */
+function coerceSetting_(def, raw) {
+  var label = def.label || def.key;
+  switch (def.type) {
+    case 'BOOL':
+      return bool_(raw);
+
+    case 'NUMBER': {
+      if (raw === '' || raw === null || raw === undefined) return def.def;
+      var n = Number(raw);
+      if (!isFinite(n)) throw appError_(CODE.VALIDATION_ERROR, label + ' must be a number.');
+      if (def.min !== undefined && n < def.min) {
+        throw appError_(CODE.VALIDATION_ERROR, label + ' cannot be below ' + def.min + '.');
+      }
+      if (def.max !== undefined && n > def.max) {
+        throw appError_(CODE.VALIDATION_ERROR, label + ' cannot be above ' + def.max + '.');
+      }
+      return round2_(n);
+    }
+
+    case 'SELECT': {
+      var allowed = [];
+      for (var i = 0; i < def.options.length; i++) allowed.push(def.options[i][0]);
+      var value = raw;
+      /* Options may be numbers; accept the string form of the same value. */
+      for (var j = 0; j < allowed.length; j++) {
+        if (String(allowed[j]) === String(raw)) { value = allowed[j]; break; }
+      }
+      if (allowed.indexOf(value) === -1) {
+        throw appError_(CODE.VALIDATION_ERROR,
+          label + ' must be one of: ' + allowed.join(', ') + '.');
+      }
+      return value;
+    }
+
+    case 'GSTIN': {
+      var gstin = str_(raw).toUpperCase();
+      if (!gstin) return '';
+      if (!isGstin_(gstin)) {
+        throw appError_(CODE.VALIDATION_ERROR, 'That GSTIN does not look right.');
+      }
+      return gstin;
+    }
+
+    case 'MOBILE': {
+      var mob = str_(raw);
+      if (!mob) return '';
+      var norm = normalizeMobile_(mob);
+      if (!norm) throw appError_(CODE.VALIDATION_ERROR, label + ' is not a valid mobile number.');
+      return norm;
+    }
+
+    case 'EMAIL': {
+      var mail = str_(raw).toLowerCase();
+      if (!mail) return '';
+      if (!isEmail_(mail)) throw appError_(CODE.VALIDATION_ERROR, label + ' is not a valid email.');
+      return mail;
+    }
+
+    case 'STATE': {
+      var code = str_(raw);
+      if (!code) return '';
+      code = pad_(code, 2);
+      if (!GST_STATES[code]) throw appError_(CODE.VALIDATION_ERROR, 'Pick a valid state.');
+      return code;
+    }
+
+    case 'URL': {
+      var url = str_(raw);
+      if (!url) return '';
+      if (!/^https:\/\/[^\s]+$/i.test(url)) {
+        throw appError_(CODE.VALIDATION_ERROR, label + ' must start with https://');
+      }
+      return url;
+    }
+
+    case 'TEXT':
+    case 'TEXTAREA':
+    default: {
+      var text = str_(raw);
+      var limit = def.max || 240;
+      if (text.length > limit) {
+        throw appError_(CODE.VALIDATION_ERROR,
+          label + ' is too long (at most ' + limit + ' characters).');
+      }
+      return text;
+    }
+  }
+}
+
+/**
+ * The registry the frontend renders, with each group's settings and the
+ * tenant's current values. Groups for modules the tenant does not have are
+ * left out, so nobody configures something they cannot use.
+ */
+function settingsSchemaFor_(ctx, values) {
+  var groups = SETTINGS_GROUPS_();
+  var out = [];
+  for (var g = 0; g < groups.length; g++) {
+    var grp = groups[g];
+    if (grp.module && !moduleEnabled_(ctx.tenant, grp.module)) continue;
+    var list = [];
+    for (var s = 0; s < grp.settings.length; s++) {
+      var def = grp.settings[s];
+      var item = {
+        key: def.key, label: def.label, type: def.type, def: def.def,
+        group: grp.key,
+        value: (values && values[def.key] !== undefined && values[def.key] !== '')
+                 ? values[def.key] : def.def
+      };
+      if (def.options) item.options = def.options;
+      if (def.help) item.help = def.help;
+      if (def.unit) item.unit = def.unit;
+      if (def.min !== undefined) item.min = def.min;
+      if (def.max !== undefined) item.max = def.max;
+      if (def.required) item.required = true;
+      list.push(item);
+    }
+    out.push({ key: grp.key, name: grp.name, icon: grp.icon, blurb: grp.blurb, settings: list });
+  }
+  return out;
+}

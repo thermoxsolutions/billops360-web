@@ -47,13 +47,19 @@ function settingsMap_(ctx) {
 
 function setting_(map, key, fallback) {
   var v = map[key];
-  return (v === undefined || v === null || v === '') ? fallback : v;
+  if (v !== undefined && v !== null && v !== '') return v;
+  /* An explicit fallback still wins, so older call sites keep their meaning.
+     Everything else falls through to the registry, which is the one place
+     a default is written down. */
+  if (fallback !== undefined) return fallback;
+  return settingDefault_(key);
 }
 
 function api_settingsGet_(payload, ctx) {
   var map = settingsMap_(ctx);
   return ok_({
     settings: map,
+    schema: settingsSchemaFor_(ctx, map),
     tenant: publicTenant_(ctx.tenant),
     access: ctx.access,
     states: GST_STATES,
@@ -76,9 +82,35 @@ function api_settingsUpdate_(payload, ctx) {
   var now = nowIso_(ctx.now);
   var changed = [];
 
+  var clean = {};
   for (var key in incoming) {
     if (!Object.prototype.hasOwnProperty.call(incoming, key)) continue;
-    if (!/^[a-z0-9_.]+$/i.test(key)) continue;
+    var def = settingDef_(key);
+    if (!def) {
+      /* A key nothing reads is a bug somewhere, not a setting. Say so
+         rather than storing it and leaving it to be discovered later. */
+      throw appError_(CODE.VALIDATION_ERROR, 'Unknown setting: ' + key);
+    }
+    if (def.module && !moduleEnabled_(ctx.tenant, def.module)) {
+      throw appError_(CODE.FORBIDDEN, def.label + ' belongs to a module you do not have.');
+    }
+    clean[key] = coerceSetting_(def, incoming[key]);
+  }
+
+  /* A required field may be set, but not emptied. */
+  for (var rk in clean) {
+    if (!Object.prototype.hasOwnProperty.call(clean, rk)) continue;
+    var rdef = settingDef_(rk);
+    if (rdef.required && str_(clean[rk]) === '') {
+      throw appError_(CODE.VALIDATION_ERROR, rdef.label + ' cannot be empty.');
+    }
+  }
+
+  incoming = clean;
+
+  for (var wkey in incoming) {
+    if (!Object.prototype.hasOwnProperty.call(incoming, wkey)) continue;
+    var key = wkey;
     var value = incoming[key];
     var type = (typeof value === 'number') ? 'NUMBER'
              : (typeof value === 'boolean') ? 'BOOL'
@@ -210,6 +242,16 @@ function createBillCore_(ctx, args) {
   }
 
   var customer = resolveCustomer_(ctx, args.customer);
+
+  /* Some businesses must capture who bought; others would rather not slow
+     the queue down. The counter cannot override what the owner set. */
+  if (str_(setting_(settings, 'pos.require_customer')) === 'REQUIRED' &&
+      args.bill_status === 'COMPLETED' &&
+      !customer.customer_id && !str_(customer.mobile)) {
+    throw appError_(CODE.VALIDATION_ERROR,
+      'This business records a customer on every bill. Add a name or a mobile number.');
+  }
+
   var homeState = pad_(str_(setting_(settings, 'biz.state_code', ctx.tenant.state_code)), 2);
   var placeOfSupply = customer.state_code || homeState;
   var interstate = (placeOfSupply !== homeState) && !!customer.state_code;
@@ -271,7 +313,7 @@ function createBillCore_(ctx, args) {
       }
       var limit = num_(customer.credit_limit);
       var newDue = round2_(num_(customer.balance_due) + credit);
-      if (limit > 0 && newDue > limit) {
+      if (limit > 0 && newDue > limit && bool_(setting_(settings, 'credit.block_over_limit'))) {
         throw appError_(CODE.VALIDATION_ERROR,
           'Credit limit exceeded. Limit ' + formatInr_(limit) +
           ', this bill would take the balance to ' + formatInr_(newDue) + '.');
@@ -538,7 +580,8 @@ function api_productSave_(payload, ctx) {
     purchase_price: round2_(payload.purchase_price),
     selling_price: round2_(payload.selling_price),
     tax_inclusive: bool_(payload.tax_inclusive),
-    low_stock_alert: num_(payload.low_stock_alert, 5),
+    low_stock_alert: num_(payload.low_stock_alert,
+                          num_(setting_(settingsMap_(ctx), 'stock.low_alert_default'))),
     batch_no: str_(payload.batch_no), expiry_date: str_(payload.expiry_date),
     supplier_id: str_(payload.supplier_id),
     is_active: payload.is_active === undefined ? true : bool_(payload.is_active),
@@ -866,7 +909,9 @@ function api_customerSave_(payload, ctx) {
     name: str_(payload.name), mobile: mobile, email: normalizeEmail_(payload.email),
     gstin: str_(payload.gstin).toUpperCase(), address: str_(payload.address),
     state_code: pad_(str_(payload.state_code), 2),
-    credit_limit: round2_(payload.credit_limit),
+    credit_limit: (payload.credit_limit === undefined || payload.credit_limit === '')
+      ? round2_(num_(setting_(settingsMap_(ctx), 'credit.default_limit')))
+      : round2_(payload.credit_limit),
     is_active: payload.is_active === undefined ? true : bool_(payload.is_active),
     updated_at: now, notes: str_(payload.notes)
   };
@@ -1086,7 +1131,11 @@ function api_billVoid_(payload, ctx) {
   if (str_(bill.bill_status) === 'VOID') {
     throw appError_(CODE.CONFLICT, 'This bill is already void.');
   }
-  var approver = requireManagerPin_(ctx, payload.manager_pin);
+  /* A PIN on a void is the default, because a cancelled bill is how money
+     walks out. A business that trusts its counter can turn it off. */
+  var approver = bool_(setting_(settingsMap_(ctx), 'security.void_needs_pin'))
+    ? requireManagerPin_(ctx, payload.manager_pin)
+    : { user_id: ctx.session.user_id, full_name: ctx.session.full_name };
 
   var items = repo.findAll(TT.BILL_ITEMS, 'bill_id', bill.bill_id);
   if (str_(bill.bill_status) === 'COMPLETED') {
@@ -1708,6 +1757,11 @@ function api_kotCreate_(payload, ctx) {
   if (replay) {
     return ok_({ order_id: str_(replay.order_id), kots: repo.findAll(TT.KOT, 'order_id',
       str_(replay.order_id)), replayed: true }, {}, 'This KOT was already sent.');
+  }
+
+  if (bool_(setting_(settings, 'dining.table_required')) && orderType !== 'DINE_IN') {
+    throw appError_(CODE.VALIDATION_ERROR,
+      'This business puts every order on a table. Pick a table, or turn that off in Settings.');
   }
 
   var table = null, tableRow = 0;
@@ -2927,6 +2981,12 @@ function api_shiftOpen_(payload, ctx) {
     throw appError_(CODE.CONFLICT, 'You already have an open shift (' + existing + ').');
   }
   var settings = settingsMap_(ctx);
+  if (bool_(setting_(settings, 'shift.require_opening_cash')) &&
+      (payload.opening_cash === undefined || payload.opening_cash === null ||
+       payload.opening_cash === '')) {
+    throw appError_(CODE.VALIDATION_ERROR,
+      'Count the cash in the drawer and enter it as the opening amount.');
+  }
   var repo = ctx.repo;
   var shiftId = 'SH-' + compactStamp_(ctx.now) + '-' + pad_(nextCounter_(repo, 'counter.shift'), 3);
   var row = {
@@ -3020,6 +3080,16 @@ function api_shiftClose_(payload, ctx) {
   var expected = round2_(opening + totals.cash - totals.expense_total);
   var physical = round2_(payload.physical_cash);
   var variance = round2_(physical - expected);
+
+  /* A drawer that does not tie out is the one thing worth stopping for.
+     Above the threshold the owner set, somebody has to say why. */
+  var shiftSettings = settingsMap_(ctx);
+  var reasonAbove = num_(setting_(shiftSettings, 'shift.variance_reason_above'));
+  if (Math.abs(variance) > reasonAbove && !str_(payload.notes)) {
+    throw appError_(CODE.VALIDATION_ERROR,
+      'The drawer is off by ' + formatInr_(Math.abs(variance)) +
+      '. Write a short reason before closing.');
+  }
 
   var patch = {
     cash_sales: totals.cash, upi_sales: totals.upi, card_sales: totals.card,
