@@ -180,7 +180,7 @@ async function renderAdmin(mount, params, ctx) {
     appendAll(clear(body), [
       el('div', { class: 'card' }, [
         el('div', { class: 'row' }, [
-          el('div', { style: 'flex:1 1 280px' }, [field('Search', search)]),
+          el('div', { style: 'flex:1 1 280px' }, [field(tr('Search'), search)]),
           el('div', { style: 'flex:0 1 200px' }, [field(tr('Status'), filter)]),
           el('button', { class: 'btn btn--primary', onClick: () => tenantCreateDialog(run) },
              [icon('plus', 15), 'Naya business'])
@@ -413,7 +413,7 @@ async function renderAdmin(mount, params, ctx) {
     appendAll(clear(body), [
       el('div', { class: 'card' }, [
         el('div', { class: 'field-row' }, [
-          field('Tenant ID', tenantId), field(tr('Action'), action)
+          field(tr('Tenant ID'), tenantId), field(tr('Action'), action)
         ])
       ]), out]);
     await run();
@@ -506,7 +506,7 @@ function extendDialog(t, onDone) {
   const days = input({ type: 'number', class: 'input input--num input--big', value: '30' });
   modal({
     title: `Validity badhaiye \u00B7 ${t.business_name}`, width: '400px',
-    body: el('div', {}, [field('Kitne din', days)]),
+    body: el('div', {}, [field(tr('How many days'), days)]),
     actions: [
       { label: tr('Cancel'), class: 'btn--ghost' },
       { label: tr('Extend'), class: 'btn--primary', onClick: async (close) => {
@@ -685,23 +685,23 @@ function tenantCreateDialog(onDone) {
     title: tr('Create a business'), width: '680px',
     body: el('div', {}, [
       error,
-      field('Business naam', businessName),
+      field(tr('Business name'), businessName),
       el('div', { class: 'field-row' }, [
-        field(tr('Type'), businessType), field('Owner naam', ownerName)
+        field(tr('Type'), businessType), field(tr('Owner name'), ownerName)
       ]),
       el('div', { class: 'field-row' }, [field(tr('Email'), email), field(tr('Mobile'), mobile)]),
-      field('Pehla password', password),
+      field(tr('First password'), password),
       el('div', { class: 'field-row' }, [
-        field(tr('State'), stateCode), field(tr('City'), city), field('Pincode', pincode)
+        field(tr('State'), stateCode), field(tr('City'), city), field(tr('Pincode'), pincode)
       ]),
-      el('div', { class: 'field-row' }, [field(tr('GSTIN'), gstin), field('Address', address)]),
+      el('div', { class: 'field-row' }, [field(tr('GSTIN'), gstin), field(tr('Address'), address)]),
       field(tr('Reason'), reason)
     ]),
     actions: [
       { label: tr('Cancel'), class: 'btn--ghost' },
       { label: tr('Create'), class: 'btn--primary', onClick: async (close) => {
           const mob = normalizeMobile(mobile.value);
-          if (!businessName.value.trim()) { showErr(error, 'Business naam daaliye.'); return; }
+          if (!businessName.value.trim()) { showErr(error, 'Enter the business name.'); return; }
           if (!email.value.trim()) { showErr(error, tr('Enter an email.')); return; }
           if (password.value.length < 8) { showErr(error, tr('The password must be 8+ characters.')); return; }
           if (!mob) { showErr(error, tr('That mobile does not look right.')); return; }
@@ -748,13 +748,13 @@ function tokenGenerateDialog(onDone) {
     title: tr('Generate tokens'), width: '560px',
     body: el('div', {}, [
       error,
-      field('Token type', type),
+      field(tr('Token type'), type),
       el('div', { class: 'field-row' }, [
-        field('Plan code', planCode, { hint: tr('Only for the PLAN type') }),
+        field(tr('Plan code'), planCode, { hint: tr('Only for the PLAN type') }),
         field(tr('Value'), value, { hint: tr('Number of credits or days') })
       ]),
       el('div', { class: 'field-row' }, [
-        field('Kitne tokens', count), field('Shelf life (din)', shelfDays)
+        field(tr('How many tokens'), count), field(tr('Shelf life (days)'), shelfDays)
       ]),
       el('div', { class: 'field-row' }, [field(tr('Note'), notes), field(tr('Reason'), reason)])
     ]),
@@ -835,7 +835,7 @@ function tokenDialog(t, onDone) {
     body: el('div', {}, [
       el('p', { class: 'faint mb-3',
                 text: `${t.token_type || ''} \u00B7 ${t.plan_code || ''} \u00B7 ${t.status || ''}` }),
-      field('Business ko assign kijiye', tenantId),
+      field(tr('Assign to a business'), tenantId),
       el('div', { class: 'btn-row mt-3' }, [
         el('button', { class: 'btn btn--sm', text: tr('Copy token'),
                        onClick: async () => { await copyText(t.token_code); toastOk(tr('Copied.')); } })
@@ -884,7 +884,7 @@ function planDialog(existing, onDone) {
       error,
       el('div', { class: 'field-row' }, [field(tr('Code'), code), field(tr('Name'), name)]),
       el('div', { class: 'field-row' }, [
-        field(tr('Price'), price), field('Validity (din)', days), field('Sort order', sortOrder)
+        field(tr('Price'), price), field(tr('Validity (days)'), days), field(tr('Sort order'), sortOrder)
       ]),
       el('div', { class: 'field-row' }, [
         field(tr('Bill credits'), billCredits, { hint: tr('-1 = unlimited') }),
@@ -892,7 +892,7 @@ function planDialog(existing, onDone) {
       ]),
       el('p', { class: 'field__label mt-3', text: tr('Modules') }),
       ...moduleRows,
-      field('Features (JSON array)', features),
+      field(tr('Features (JSON array)'), features),
       el('label', { class: 'check' }, [isActive, el('span', { text: tr('Plan is active') })]),
       field(tr('Reason'), reason)
     ]),
@@ -1156,7 +1156,7 @@ function orderDialog(order, onDone) {
 
 export function install() {
   registerView('ADMIN', {
-    title: tr('Super Admin'), subtitle: tr('Platform console'),
+    title: 'Super Admin', subtitle: 'Platform console',
     guard: 'admin_overview', render: renderAdmin
   });
 }

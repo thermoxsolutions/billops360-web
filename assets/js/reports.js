@@ -3,10 +3,10 @@
  * -----------------------------------------------------------------------
  * Dashboard, GST summary, shift X/Z report, exports aur Claude report pack.
  *
- * Report pack do tarah ka hai:
- *   Mode 1 - anonymized JSON + Markdown, jise aap khud Claude mein paste
- *            kar sakte hain. Isme naam, mobile, GSTIN, keys kuch nahi hota.
- *   Mode 2 - "Ask AI Analyst", jo server par API key se chalta hai.
+ * The report pack comes in two modes:
+ *   Mode 1 - anonymized JSON + Markdown that you paste into Claude yourself.
+ *            It carries no names, mobiles, GSTINs or keys.
+ *   Mode 2 - "Ask AI Analyst", which runs on the server with the API key.
  *************************************************************************/
 
 import { api } from './api.js';
@@ -40,7 +40,7 @@ function rangeControls(onChange, initial = 'TODAY') {
   const from = input({ type: 'date', value: todayStr() });
   const to = input({ type: 'date', value: todayStr() });
   const customWrap = el('div', { class: 'field-row', style: 'display:none' }, [
-    field('From', from), field(tr('To'), to)
+    field(tr('From'), from), field(tr('To'), to)
   ]);
 
   preset.addEventListener('change', () => {
@@ -56,7 +56,7 @@ function rangeControls(onChange, initial = 'TODAY') {
   }
 
   return {
-    node: el('div', {}, [field('Period', preset), customWrap]),
+    node: el('div', {}, [field(tr('Period'), preset), customWrap]),
     payload
   };
 }
@@ -349,7 +349,8 @@ async function renderReports(mount, params, ctx) {
         .map((k) => {
           const col = (data.columns || []).find((c) => c.key === k);
           return el('div', { class: 'stat' }, [
-            el('p', { class: 'stat__label', text: (col && col.label) || humanKey(k) }),
+            el('p', { class: 'stat__label',
+                      text: tr((col && col.label) || humanKey(k)) }),
             el('p', { class: 'stat__value', style: 'font-size:1.25rem',
                       text: fmtCell(totals[k], col ? col.type : guessType(k)) })
           ]);
@@ -374,7 +375,7 @@ async function renderReports(mount, params, ctx) {
       ]));
 
       const columns = (data.columns || []).map((c) => ({
-        label: c.label,
+        label: tr(c.label),
         align: (c.type === 'money' || c.type === 'qty' || c.type === 'int'
                 || c.type === 'pct') ? 'right' : 'left',
         get: (row) => fmtCell(row[c.key], c.type)
@@ -746,7 +747,7 @@ async function renderReports(mount, params, ctx) {
           el('span', { class: 'card__title', text: tr('CSV export') })
         ]),
         el('div', { class: 'field-row' }, [
-          field('Table', tableSel), field('From', from), field(tr('To'), to)
+          field(tr('Table'), tableSel), field(tr('From'), from), field(tr('To'), to)
         ]),
         el('button', { class: 'btn btn--primary mt-3',
                        onClick: () => exportCsv(tableSel.value,
@@ -947,7 +948,7 @@ async function renderShift(mount, params, ctx) {
     modal({
       title: tr('Cash entry'), width: '460px',
       body: el('div', {}, [
-        field(tr('Type'), type), field('Head', head),
+        field(tr('Type'), type), field(tr('Head'), head),
         field(tr('Amount'), amount), field(tr('Note'), note)
       ]),
       actions: [
@@ -993,7 +994,7 @@ async function renderShift(mount, params, ctx) {
                   text: tr('Should be in the drawer: {amount}', { amount: money(expected) }) }),
         field(tr('Actual cash after counting'), physical),
         varianceBox,
-        field('Variance reason', reason),
+        field(tr('Variance reason'), reason),
         field(tr('Note'), notes)
       ]),
       actions: [
@@ -1028,13 +1029,13 @@ async function renderShift(mount, params, ctx) {
 
 export function install() {
   registerView('DASHBOARD', {
-    title: tr('Dashboard'), guard: 'dashboard_summary', render: renderDashboard
+    title: 'Dashboard', guard: 'dashboard_summary', render: renderDashboard
   });
   registerView('REPORTS', {
-    title: tr('Reports'), guard: 'gst_summary', render: renderReports
+    title: 'Reports', guard: 'gst_summary', render: renderReports
   });
   registerView('SHIFT', {
-    title: tr('Shift / Day close'), guard: 'shift_current', render: renderShift
+    title: 'Shift / Day close', guard: 'shift_current', render: renderShift
   });
 }
 

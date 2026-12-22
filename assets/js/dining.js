@@ -153,7 +153,7 @@ function askGuests(t) {
                            value: String(t.capacity || 2) });
     modal({
       title: `${t.table_name} \u00B7 kitne log?`, width: '340px',
-      body: el('div', {}, [field('Guests', guests)]),
+      body: el('div', {}, [field(tr('Guests'), guests)]),
       onClose: (v) => { if (v !== true) resolve(null); },
       actions: [
         { label: tr('Cancel'), class: 'btn--ghost', onClick: (c) => { c(null); resolve(null); } },
@@ -541,7 +541,7 @@ function settleDialog(orderId, t, openLines, onDone) {
     el('p', { class: 'field__label', text: tr('Which items go on this bill?') }), itemsBox
   ]);
   const equalWrap = el('div', { style: 'display:none' }, [
-    field('Kitne hisse', equalParts, { hint: tr('Splits the bill into equal parts') })
+    field(tr('How many splits'), equalParts, { hint: tr('Splits the bill into equal parts') })
   ]);
 
   mode.addEventListener('change', () => {
@@ -551,17 +551,17 @@ function settleDialog(orderId, t, openLines, onDone) {
 
   const body = el('div', {}, [
     error,
-    field('Settle kaise', mode),
+    field(tr('How to settle'), mode),
     itemsWrap, equalWrap,
     el('div', { class: 'field-row mt-3' }, [
-      field('Packaging', packaging), field('Tip', tip)
+      field(tr('Packaging'), packaging), field(tr('Tip'), tip)
     ]),
     el('label', { class: 'check' }, [
       scEnabled, el('span', { text: tr('Apply service charge') })
     ]),
-    field('Service charge %', scPct),
+    field(tr('Service charge %'), scPct),
     el('div', { class: 'field-row mt-3' }, [
-      field('Customer naam', custName), field(tr('Mobile'), custMobile)
+      field(tr('Customer name'), custName), field(tr('Mobile'), custMobile)
     ]),
     el('p', { class: 'field__label mt-3', text: tr('Payment') }),
     el('div', { class: 'field-row' }, [
@@ -646,12 +646,12 @@ function tableDialog(existing, onSave) {
     title: existing ? 'Table edit' : tr('New table'), width: '480px',
     body: el('div', {}, [
       error,
-      field('Table naam / number', name),
+      field(tr('Table name / number'), name),
       el('div', { class: 'field-row' }, [
-        field('Section', section, { hint: tr('For example: AC, Garden, Terrace') }),
-        field('Capacity', capacity)
+        field(tr('Section'), section, { hint: tr('For example: AC, Garden, Terrace') }),
+        field(tr('Capacity'), capacity)
       ]),
-      el('div', { class: 'field-row' }, [field('Sort order', sortOrder), field(tr('Note'), notes)])
+      el('div', { class: 'field-row' }, [field(tr('Sort order'), sortOrder), field(tr('Note'), notes)])
     ]),
     actions: [
       { label: tr('Cancel'), class: 'btn--ghost' },
@@ -785,10 +785,10 @@ function ticketCard(k, onChange) {
 
 export function install() {
   registerView('DINING', {
-    title: tr('Dining'), subtitle: tr('Table map'), guard: 'tables_list', render: renderDining
+    title: 'Dining', subtitle: 'Table map', guard: 'tables_list', render: renderDining
   });
   registerView('KDS', {
-    title: tr('Kitchen display'), guard: 'kds_feed', render: renderKds
+    title: 'Kitchen display', guard: 'kds_feed', render: renderKds
   });
 }
 

@@ -196,13 +196,13 @@ function navDefs() {
   add('DASHBOARD', tr('Dashboard'), 'dashboard', can('dashboard_summary'), tr('Daily work'));
   add('RETAIL', tr('Billing (POS)'), 'cart', hasModule('retail') && can('bills_list'), tr('Daily work'));
   add('DINING', tr('Dining'), 'dining', hasModule('dining') && can('tables_list'), tr('Daily work'));
-  add('KDS', 'Kitchen (KDS)', 'fire', hasModule('dining') && can('kds_feed'), tr('Daily work'));
+  add('KDS', tr('Kitchen (KDS)'), 'fire', hasModule('dining') && can('kds_feed'), tr('Daily work'));
   add('PARKING', tr('Parking'), 'parking', hasModule('parking') && can('parking_live_list'), tr('Daily work'));
 
-  add('PRODUCTS', tr('Products & Stock'), 'box', can('products_list'), 'Manage');
-  add('CUSTOMERS', tr('Customers & Credit'), 'people', can('customers_list'), 'Manage');
-  add('BILLS', tr('Bills'), 'receipt', can('bills_list'), 'Manage');
-  add('SHIFT', tr('Shift / Day close'), 'clock', can('shift_current'), 'Manage');
+  add('PRODUCTS', tr('Products & Stock'), 'box', can('products_list'), tr('Manage'));
+  add('CUSTOMERS', tr('Customers & Credit'), 'people', can('customers_list'), tr('Manage'));
+  add('BILLS', tr('Bills'), 'receipt', can('bills_list'), tr('Manage'));
+  add('SHIFT', tr('Shift / Day close'), 'clock', can('shift_current'), tr('Manage'));
 
   add('REPORTS', tr('Reports'), 'chart', can('dashboard_summary'), tr('Business'));
   add('WHATSAPP', tr('WhatsApp'), 'chat', can('wa_logs_list'), tr('Business'));
@@ -362,8 +362,8 @@ async function handleRoute() {
   renderNav();
   clearShortcuts();
 
-  shell.title.textContent = def.title || target;
-  shell.sub.textContent = def.subtitle || '';
+  shell.title.textContent = def.title ? tr(def.title) : target;
+  shell.sub.textContent = def.subtitle ? tr(def.subtitle) : '';
   clear(shell.actions);
   shell.view.className = def.flush ? 'view view--flush' : 'view';
 
@@ -610,7 +610,7 @@ async function boot() {
     if (!shell) return;
     shell.queuePill.style.display = count ? 'inline-flex' : 'none';
     shell.queuePill.textContent = count === 1
-      ? '1 entry pending' : `${count} entries pending`;
+      ? tr('1 entry pending') : tr('{n} entries pending', { n: count });
   });
 
   onApi('queue:sent', () => { if (currentKey) handleRoute(); });

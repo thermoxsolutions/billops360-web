@@ -165,8 +165,8 @@ async function renderParking(mount, params, ctx) {
     });
 
     shortcut('f2', () => vehicle.focus(), tr('Vehicle number'));
-    shortcut('f3', doEntry, 'Entry kijiye');
-    shortcut('f4', doLookup, 'Exit dhundhiye');
+    shortcut('f3', doEntry, 'Check in');
+    shortcut('f4', doLookup, 'Find for check out');
 
     appendAll(clear(body), [
       el('div', { class: 'card' }, [
@@ -315,7 +315,7 @@ async function renderParking(mount, params, ctx) {
     search.addEventListener('input', debounce(run, 280));
     appendAll(clear(body), [
       el('div', { class: 'row' }, [
-        el('div', { style: 'flex:1 1 280px' }, [field('Search', search)]),
+        el('div', { style: 'flex:1 1 280px' }, [field(tr('Search'), search)]),
         can('parking_pass_save') ? el('button', {
           class: 'btn btn--primary', onClick: () => passDialog(null, run)
         }, [icon('plus', 15), tr('New pass')]) : null
@@ -501,9 +501,9 @@ function passDialog(existing, onSave) {
       error,
       field(tr('Vehicle number'), vehicle),
       el('div', { class: 'field-row' }, [field(tr('Name'), holder), field(tr('Mobile'), mobile)]),
-      el('div', { class: 'field-row' }, [field(tr('Type'), category), field('Pass', passType)]),
+      el('div', { class: 'field-row' }, [field(tr('Type'), category), field(tr('Pass'), passType)]),
       el('div', { class: 'field-row' }, [
-        field('Start date', startDate), field(tr('Amount'), amount), field(tr('Payment'), mode)
+        field(tr('Start date'), startDate), field(tr('Amount'), amount), field(tr('Payment'), mode)
       ]),
       field(tr('Note'), notes)
     ]),
@@ -571,29 +571,29 @@ function rateDialog(existing, onSave) {
       error,
       el('div', { class: 'field-row' }, [
         field(tr('Code'), code, { hint: tr('For example 2W, 4W, SUV') }), field(tr('Name'), name),
-        field('Rate type', rateType)
+        field(tr('Rate type'), rateType)
       ]),
       el('div', { class: 'field-row' }, [
-        field('Base rate', baseRate), field('Base hours', baseHours),
-        field('Extra / hour', extra)
+        field(tr('Base rate'), baseRate), field(tr('Base hours'), baseHours),
+        field(tr('Extra / hour'), extra)
       ]),
       el('div', { class: 'field-row' }, [
-        field('Flat rate', flat, { hint: tr('Only for the FLAT type') }),
+        field(tr('Flat rate'), flat, { hint: tr('Only for the FLAT type') }),
         field(tr('Daily cap'), cap, { hint: tr('Maximum in a day') }),
-        field('Grace minutes', grace)
+        field(tr('Grace minutes'), grace)
       ]),
       el('div', { class: 'field-row' }, [
-        field('Overnight penalty', overnight),
-        field('Lost ticket fine', lostFine)
+        field(tr('Overnight penalty'), overnight),
+        field(tr('Lost ticket fine'), lostFine)
       ]),
       el('div', { class: 'field-row' }, [
-        field('Night from', nightFrom), field('Night to', nightTo)
+        field(tr('Night from'), nightFrom), field(tr('Night to'), nightTo)
       ]),
       el('div', { class: 'field-row' }, [
-        field('Total slots', slots), field('Slot prefix', prefix, { hint: tr('For example A, B2') })
+        field(tr('Total slots'), slots), field(tr('Slot prefix'), prefix, { hint: tr('For example A, B2') })
       ]),
       el('div', { class: 'field-row' }, [
-        field('Monthly pass', monthly), field('Weekly pass', weekly)
+        field(tr('Monthly pass'), monthly), field(tr('Weekly pass'), weekly)
       ])
     ]),
     actions: [
@@ -677,7 +677,7 @@ function handoverDialog() {
     title: tr('Shift handover'), width: '720px',
     body: el('div', {}, [
       el('div', { class: 'field-row' }, [
-        field('From', from), field(tr('To'), to),
+        field(tr('From'), from), field(tr('To'), to),
         el('label', { class: 'check' }, [allOps, el('span', { text: tr('All operators') })])
       ]),
       out
@@ -692,7 +692,7 @@ function handoverDialog() {
 
 export function install() {
   registerView('PARKING', {
-    title: tr('Parking'), subtitle: tr('F3 = check in, F4 = check out'),
+    title: 'Parking', subtitle: 'F3 = check in, F4 = check out',
     guard: 'parking_live_list', render: renderParking
   });
 }

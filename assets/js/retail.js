@@ -430,7 +430,7 @@ async function renderPos(mount, params, api_) {
 
   shortcut('f2', () => searchBox.focus(), 'Product search');
   shortcut('f4', () => { if (cart.lines.length) billDiscountDialog(drawCart); }, tr('Bill discount'));
-  shortcut('f6', () => { if (cart.lines.length) holdBill(); }, 'Bill hold kijiye');
+  shortcut('f6', () => { if (cart.lines.length) holdBill(); }, 'Hold the bill');
   shortcut('f7', () => resumeDialog(), 'Hold bill resume');
   shortcut('f8', () => {
     if (cart.lines.length && writable) paymentDialog(previewTotals(), afterBill);
@@ -563,7 +563,7 @@ function customerDialog(redraw) {
   const newMobile = input({ type: 'tel', placeholder: '98765 43210' });
 
   const body = el('div', {}, [
-    field('Customer dhundhiye', search),
+    field(tr('Find a customer'), search),
     results,
     el('hr', { style: 'border:0;border-top:1px solid var(--border);margin:16px 0' }),
     el('p', { class: 'field__label', text: tr('Or just use a name without saving') }),
@@ -808,8 +808,8 @@ async function renderBills(mount, params, ctx) {
   appendAll(clear(mount), [
     el('div', { class: 'card' }, [
       el('div', { class: 'field-row' }, [
-        field('From', from), field(tr('To'), to),
-        field(tr('Status'), status), field(tr('Counter'), source), field('Search', search)
+        field(tr('From'), from), field(tr('To'), to),
+        field(tr('Status'), status), field(tr('Counter'), source), field(tr('Search'), search)
       ])
     ]),
     el('div', { class: 'mt-4' }, [statsBox, listBox])
@@ -911,15 +911,15 @@ function promptReason() {
 
 export function install() {
   registerView('RETAIL', {
-    title: tr('Billing (POS)'),
-    subtitle: tr('Press F1 for shortcuts'),
+    title: 'Billing (POS)',
+    subtitle: 'Press F1 for shortcuts',
     guard: 'bill_create',
     flush: true,
     render: renderPos
   });
 
   registerView('BILLS', {
-    title: tr('Bills'),
+    title: 'Bills',
     guard: 'bills_list',
     render: renderBills
   });

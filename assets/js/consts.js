@@ -1,5 +1,5 @@
 /*************************************************************************
- * BillOps360 - consts.js  (AUTO-GENERATED - haath se edit mat kijiye)
+ * BillOps360 - consts.js  (AUTO-GENERATED - do not edit by hand)
  * -----------------------------------------------------------------------
  * Backend ke Code_Config.gs se nikale gaye constants, taaki dropdowns aur
  * validation dono taraf bilkul same rahein.
@@ -101,7 +101,7 @@ export const GST_STATES = {
   "09": "Uttar Pradesh"
 };
 
-/** GST_STATES ek map hai: state_code -> state ka naam */
+/** GST_STATES maps a state_code to its name */
 export const STATE_NAME = GST_STATES;
 
 export const STATE_OPTIONS = Object.keys(GST_STATES)

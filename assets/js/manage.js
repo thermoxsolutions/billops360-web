@@ -94,7 +94,7 @@ function staffDialog(existing, onSave) {
 
   const body = el('div', {}, [
     error,
-    field('Poora naam', name),
+    field(tr('Full name'), name),
     el('div', { class: 'field-row' }, [field(tr('Email'), email), field(tr('Mobile'), mobile)]),
     field(tr('Role'), role, { hint: tr('The role decides what someone can do') }),
     isNew ? field(tr('Password'), password) : null,
@@ -201,7 +201,7 @@ function pinDialog() {
     body: el('div', {}, [
       el('p', { class: 'modal__text',
                 text: tr('This PIN is asked for on voids, KOT cancels and large discounts. Keep it different from your password.') }),
-      field('4-6 digit PIN', pin), err
+      field(tr('4-6 digit PIN'), pin), err
     ]),
     actions: [
       { label: tr('Cancel'), class: 'btn--ghost' },
@@ -331,20 +331,20 @@ async function renderSettings(mount, params, ctx) {
 
     form('Business details', [
       el('div', { class: 'field-row' }, [
-        field(tr('Display name'), name), field('Legal naam', legal)
+        field(tr('Display name'), name), field(tr('Legal name'), legal)
       ]),
       el('div', { class: 'field-row' }, [
         field(tr('GSTIN'), gstin, { hint: tr('Leave it blank and a Bill of Supply is printed') }),
         field(tr('State'), stateCode, { hint: tr('This decides CGST+SGST or IGST') })
       ]),
-      field('Address', address),
+      field(tr('Address'), address),
       el('div', { class: 'field-row' }, [
-        field(tr('City'), city), field('Pincode', pincode)
+        field(tr('City'), city), field(tr('Pincode'), pincode)
       ]),
       el('div', { class: 'field-row' }, [field(tr('Mobile'), mobile), field(tr('Email'), email)]),
       el('div', { class: 'field-row' }, [
-        field('FSSAI no', fssai, { hint: tr('For restaurants') }),
-        field('Logo URL', logo)
+        field(tr('FSSAI no'), fssai, { hint: tr('For restaurants') }),
+        field(tr('Logo URL'), logo)
       ])
     ], () => {
       const stateName = (STATE_OPTIONS.find((s) => s.value === stateCode.value) || {})
@@ -381,7 +381,7 @@ async function renderSettings(mount, params, ctx) {
     const terms = textarea({ value: val('invoice.terms'), rows: '3' });
 
     form('Tax & invoice', [
-      field('Default GST rate', defaultGst),
+      field(tr('Default GST rate'), defaultGst),
       el('label', { class: 'check' }, [
         inclusive, el('span', { text: tr('New products default to tax-inclusive') })
       ]),
@@ -392,12 +392,12 @@ async function renderSettings(mount, params, ctx) {
         cess, el('span', { text: tr('Show the cess field (tobacco, luxury items)') })
       ]),
       el('div', { class: 'field-row mt-3' }, [
-        field('Invoice prefix', prefix, { hint: tr('For example INV/26-27/0001') })
+        field(tr('Invoice prefix'), prefix, { hint: tr('For example INV/26-27/0001') })
       ]),
       el('label', { class: 'check' }, [
         fyReset, el('span', { text: tr('Restart numbering at 1 each financial year') })
       ]),
-      field('Invoice terms', terms, { hint: tr('Printed at the bottom of the receipt') })
+      field(tr('Invoice terms'), terms, { hint: tr('Printed at the bottom of the receipt') })
     ], () => ({
       'tax.default_gst_rate': Number(defaultGst.value) || 0,
       'tax.inclusive_default': inclusive.checked,
@@ -424,10 +424,10 @@ async function renderSettings(mount, params, ctx) {
 
     form('POS settings', [
       el('div', { class: 'field-row' }, [
-        field('Receipt size', printSize), field('Counter ID', counter)
+        field(tr('Receipt size'), printSize), field(tr('Counter ID'), counter)
       ]),
       el('div', { class: 'field-row' }, [
-        field('Max discount %', maxDiscount, { hint: tr('Never more than this') }),
+        field(tr('Max discount %'), maxDiscount, { hint: tr('Never more than this') }),
         field(tr('PIN needed above %'), pinAbove, { hint: tr('A manager PIN will be asked for') })
       ]),
       el('label', { class: 'check' }, [
@@ -458,12 +458,12 @@ async function renderSettings(mount, params, ctx) {
         scEnabled, el('span', { text: tr('Apply service charge by default') })
       ]),
       el('div', { class: 'field-row' }, [
-        field('Service charge %', scPct),
-        field('Packaging charge', packaging, { hint: tr('Default for parcels') })
+        field(tr('Service charge %'), scPct),
+        field(tr('Packaging charge'), packaging, { hint: tr('Default for parcels') })
       ]),
       el('div', { class: 'field-row' }, [
-        field('KOT prefix', kotPrefix),
-        field('Stations', stations, { hint: tr('Comma separated: KITCHEN,TANDOOR,BAR') })
+        field(tr('KOT prefix'), kotPrefix),
+        field(tr('Stations'), stations, { hint: tr('Comma separated: KITCHEN,TANDOOR,BAR') })
       ])
     ], () => ({
       'dining.service_charge_enabled': scEnabled.checked,
@@ -483,7 +483,7 @@ async function renderSettings(mount, params, ctx) {
 
     form('Parking settings', [
       el('div', { class: 'field-row' }, [
-        field('Ticket prefix', ticketPrefix),
+        field(tr('Ticket prefix'), ticketPrefix),
         field(tr('GST on parking'), gstRate),
         field(tr('Overstay after (hours)'), overstay,
               { hint: tr('Vehicles parked longer than this are flagged') })
@@ -507,12 +507,12 @@ async function renderSettings(mount, params, ctx) {
                                value: val('wa.daily_limit', 100) });
 
     form(tr('WhatsApp'), [
-      field('Mode', mode, {
+      field(tr('Mode'), mode, {
         hint: tr('In Mode A, WhatsApp opens and you press Send - completely free. In Mode B the message goes out by itself, but it needs a Cloud API token.')
       }),
       el('div', { class: 'field-row' }, [
-        field('Owner mobile', ownerMobile, { hint: tr('The daily summary goes here') }),
-        field('Daily limit', dailyLimit)
+        field(tr('Owner mobile'), ownerMobile, { hint: tr('The daily summary goes here') }),
+        field(tr('Daily limit'), dailyLimit)
       ]),
       el('div', { class: 'banner banner--info mt-3' }, [
         el('span', { class: 'banner__text',
@@ -552,7 +552,7 @@ async function renderSettings(mount, params, ctx) {
         el('p', { class: 'muted mb-3',
                   text: tr('Enter the token you were given - your plan starts immediately.') }),
         tokenErr,
-        field('Token code', token),
+        field(tr('Token code'), token),
         el('button', {
           class: 'btn btn--primary', text: tr('Redeem'),
           disabled: !can('token_redeem'),
@@ -938,7 +938,7 @@ async function renderWhatsapp(mount, params, ctx) {
         error,
         field(tr('Mobile'), mobile),
         field(tr('Template'), templateSel),
-        field('Reference', refId, { hint: tr('The bill or ticket number, if there is one') })
+        field(tr('Reference'), refId, { hint: tr('The bill or ticket number, if there is one') })
       ]),
       actions: [
         { label: tr('Cancel'), class: 'btn--ghost' },
@@ -980,9 +980,9 @@ async function renderWhatsapp(mount, params, ctx) {
  * ==================================================================== */
 
 export function install() {
-  registerView('STAFF', { title: tr('Staff'), guard: 'staff_list', render: renderStaff });
-  registerView('SETTINGS', { title: tr('Settings'), guard: 'settings_get', render: renderSettings });
-  registerView('WHATSAPP', { title: tr('WhatsApp'), guard: 'wa_logs_list', render: renderWhatsapp });
+  registerView('STAFF', { title: 'Staff', guard: 'staff_list', render: renderStaff });
+  registerView('SETTINGS', { title: 'Settings', guard: 'settings_get', render: renderSettings });
+  registerView('WHATSAPP', { title: 'WhatsApp', guard: 'wa_logs_list', render: renderWhatsapp });
 }
 
 export default { install };

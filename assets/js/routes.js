@@ -1,5 +1,5 @@
 /*************************************************************************
- * BillOps360 - routes.js  (AUTO-GENERATED - haath se edit mat kijiye)
+ * BillOps360 - routes.js  (AUTO-GENERATED - do not edit by hand)
  * -----------------------------------------------------------------------
  * Ye file backend ke ROUTES_() se banti hai, taaki UI bilkul wahi cheezein
  * dikhaye jo server actually allow karta hai.

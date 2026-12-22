@@ -153,7 +153,7 @@ async function renderProducts(mount, params, ctx) {
 
     [from, to].forEach((n) => n.addEventListener('change', run));
     appendAll(clear(body), [
-      el('div', { class: 'field-row' }, [field('From', from), field(tr('To'), to)]), out]);
+      el('div', { class: 'field-row' }, [field(tr('From'), from), field(tr('To'), to)]), out]);
     await run();
   }
 
@@ -189,7 +189,7 @@ async function renderProducts(mount, params, ctx) {
   appendAll(clear(mount), [
     el('div', { class: 'card' }, [
       el('div', { class: 'row' }, [
-        el('div', { style: 'flex:1 1 280px' }, [field('Search', search)]),
+        el('div', { style: 'flex:1 1 280px' }, [field(tr('Search'), search)]),
         el('label', { class: 'check' }, [showInactive, el('span', { text: tr('Include inactive') })])
       ])
     ]),
@@ -230,25 +230,25 @@ function productDialog(existing, onSave) {
     error,
     field(tr('Product name'), name),
     el('div', { class: 'field-row' }, [
-      field(tr('SKU'), sku), field('Barcode', barcode), field('Unit', unit)
+      field(tr('SKU'), sku), field(tr('Barcode'), barcode), field(tr('Unit'), unit)
     ]),
     el('div', { class: 'field-row' }, [
-      field(tr('Category'), category), field('Brand', brand), field('HSN / SAC', hsn)
+      field(tr('Category'), category), field(tr('Brand'), brand), field(tr('HSN / SAC'), hsn)
     ]),
     el('div', { class: 'field-row' }, [
-      field(tr('MRP'), mrp), field('Purchase rate', purchase), field('Selling rate', selling)
+      field(tr('MRP'), mrp), field(tr('Purchase rate'), purchase), field(tr('Selling rate'), selling)
     ]),
     el('div', { class: 'field-row' }, [
-      field(tr('GST'), gst), field('Cess %', cess)
+      field(tr('GST'), gst), field(tr('Cess %'), cess)
     ]),
     el('label', { class: 'check' }, [
       inclusive, el('span', { text: tr('Rate already includes GST (tax-inclusive)') })
     ]),
     el('div', { class: 'field-row mt-3' }, [
-      existing ? el('span') : field('Opening stock', opening),
-      field('Low stock alert', lowAlert, { hint: tr('Warn at this level or below') })
+      existing ? el('span') : field(tr('Opening stock'), opening),
+      field(tr('Low stock alert'), lowAlert, { hint: tr('Warn at this level or below') })
     ]),
-    field('Notes', notes)
+    field(tr('Notes'), notes)
   ]);
 
   const actions = [{ label: tr('Cancel'), class: 'btn--ghost' }];
@@ -373,7 +373,7 @@ function stockInDialog(onSave) {
                    onClick: addRow }),
     totalBox,
     el('div', { class: 'field-row mt-3' }, [
-      field('Paid amount', paid, { hint: tr('The rest goes to the supplier\'s account') }),
+      field(tr('Paid amount'), paid, { hint: tr('The rest goes to the supplier\'s account') }),
       field(tr('Note'), notes)
     ])
   ]);
@@ -428,8 +428,8 @@ function supplierDialog(existing, onSave) {
       field(tr('Name'), name),
       el('div', { class: 'field-row' }, [field(tr('Mobile'), mobile), field(tr('Email'), email)]),
       el('div', { class: 'field-row' }, [field(tr('GSTIN'), gstin), field(tr('State'), stateCode)]),
-      el('div', { class: 'field-row' }, [field(tr('City'), city), field('Address', address)]),
-      existing ? el('span') : field('Opening balance', opening,
+      el('div', { class: 'field-row' }, [field(tr('City'), city), field(tr('Address'), address)]),
+      existing ? el('span') : field(tr('Opening balance'), opening,
                                     { hint: tr('Money already owed') })
     ]),
     actions: [
@@ -524,7 +524,7 @@ async function renderCustomers(mount, params, ctx) {
   appendAll(clear(mount), [
     el('div', { class: 'card' }, [
       el('div', { class: 'row' }, [
-        el('div', { style: 'flex:1 1 280px' }, [field('Search', search)]),
+        el('div', { style: 'flex:1 1 280px' }, [field(tr('Search'), search)]),
         el('label', { class: 'check' }, [duesOnly, el('span', { text: tr('Only with dues') })])
       ])
     ]),
@@ -599,7 +599,7 @@ function paymentDialog(customer, due, onDone) {
     body: el('div', {}, [
       error,
       el('p', { class: 'modal__text', text: tr('Credit outstanding: {amount}', { amount: money(due) }) }),
-      field(tr('Amount'), amount), field('Mode', mode)
+      field(tr('Amount'), amount), field(tr('Mode'), mode)
     ]),
     actions: [
       { label: tr('Cancel'), class: 'btn--ghost' },
@@ -649,10 +649,10 @@ function customerDialog(existing, onSave) {
         field(tr('GSTIN'), gstin, { hint: tr('For B2B invoices') }),
         field(tr('State'), stateCode, { hint: tr('Another state means IGST applies') })
       ]),
-      field('Address', address),
+      field(tr('Address'), address),
       el('div', { class: 'field-row' }, [
         field(tr('Credit limit'), creditLimit, { hint: tr('Block credit above this') }),
-        existing ? el('span') : field('Opening due', openingDue)
+        existing ? el('span') : field(tr('Opening due'), openingDue)
       ])
     ]),
     actions: [
@@ -685,10 +685,10 @@ function customerDialog(existing, onSave) {
 
 export function install() {
   registerView('PRODUCTS', {
-    title: tr('Products & Stock'), guard: 'products_list', render: renderProducts
+    title: 'Products & Stock', guard: 'products_list', render: renderProducts
   });
   registerView('CUSTOMERS', {
-    title: tr('Customers & Credit'), guard: 'customers_list', render: renderCustomers
+    title: 'Customers & Credit', guard: 'customers_list', render: renderCustomers
   });
 }
 

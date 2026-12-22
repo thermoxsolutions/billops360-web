@@ -235,7 +235,7 @@ async function batch(calls, opts = {}) {
 /**
  * Stale-while-revalidate.
  *
- * onData(data, isStale) do baar tak chal sakta hai: pehle cache se (turant),
+ * onData(data, isStale) can fire twice: first from cache (instantly),
  * phir server se. Screen kabhi khali spinner par nahi atakti.
  */
 async function swr(action, payload = {}, onData, opts = {}) {
