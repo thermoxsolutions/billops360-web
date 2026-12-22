@@ -152,11 +152,24 @@ export function addDays(dateStr, days) {
   return todayStr(d);
 }
 
+/**
+ * Dates and times follow the chosen language, so a Hindi screen does not
+ * suddenly read "22 Dec". Money stays in the Indian format either way,
+ * because that is how an Indian invoice is read in any language.
+ */
+function dateLocale() {
+  try {
+    return document.documentElement.lang === 'hi' ? 'hi-IN' : CONFIG.LOCALE;
+  } catch (err) {
+    return CONFIG.LOCALE;
+  }
+}
+
 export function fmtDate(value) {
   if (!value) return '';
   const d = new Date(value);
   if (isNaN(d.getTime())) return String(value);
-  return new Intl.DateTimeFormat(CONFIG.LOCALE, {
+  return new Intl.DateTimeFormat(dateLocale(), {
     timeZone: CONFIG.TIMEZONE, day: '2-digit', month: 'short', year: 'numeric'
   }).format(d);
 }
@@ -165,7 +178,7 @@ export function fmtTime(value) {
   if (!value) return '';
   const d = new Date(value);
   if (isNaN(d.getTime())) return String(value);
-  return new Intl.DateTimeFormat(CONFIG.LOCALE, {
+  return new Intl.DateTimeFormat(dateLocale(), {
     timeZone: CONFIG.TIMEZONE, hour: '2-digit', minute: '2-digit', hour12: true
   }).format(d);
 }
@@ -177,7 +190,7 @@ export function fmtDateTime(value) {
   return `${fmtDate(d)}, ${fmtTime(d)}`;
 }
 
-/* "2 ghante 15 min" jaisa short duration */
+/* A short duration, such as "2 h 15 m" */
 export function humanDuration(minutes) {
   const m = Math.max(0, Math.round(Number(minutes) || 0));
   const days = Math.floor(m / 1440);
