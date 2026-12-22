@@ -1,0 +1,564 @@
+/*************************************************************************
+ * BillOps360 - app.js
+ * -----------------------------------------------------------------------
+ * App ka shell: boot, routing, nav, access banners aur keyboard shortcuts.
+ * Har module sirf ek `render(mount)` function export karta hai.
+ *************************************************************************/
+
+import { CONFIG } from './config.js';
+import { api, onApi } from './api.js';
+import {
+  store, loadSession, setSession, clearSession, isLoggedIn, setSettings,
+  setAccess, setFlag, can, whyNot, hasModule, prefs, setPref, subscribe
+} from './store.js';
+import {
+  $, el, clear, toast, toastErr, spinner, emptyState, modal, confirmBox
+} from './core.js';
+import { icon } from './icons.js';
+import { renderLogin, initAuth, logout, forceChangePassword } from './auth.js';
+import { ROLE_LABEL } from './routes.js';
+
+/* ======================================================================
+ * Route registry
+ * ==================================================================== */
+
+const views = new Map();
+
+/** Har module boot par apna view yahan register karta hai. */
+export function registerView(key, def) {
+  views.set(key, def);
+}
+
+const NAV_ORDER = [
+  'DASHBOARD', 'RETAIL', 'DINING', 'KDS', 'PARKING',
+  'PRODUCTS', 'CUSTOMERS', 'BILLS', 'SHIFT',
+  'REPORTS', 'WHATSAPP', 'STAFF', 'SETTINGS', 'ADMIN'
+];
+
+let currentKey = '';
+let currentCleanup = null;
+
+/* ======================================================================
+ * Shell DOM
+ * ==================================================================== */
+
+const root = () => $('#root');
+
+let shell = null;
+
+function buildShell() {
+  const navList = el('nav', { class: 'nav__list', id: 'nav-list' });
+
+  const bizName = el('div', { class: 'nav__biz-name', id: 'nav-biz-name' });
+  const bizSub = el('div', { class: 'nav__biz-sub', id: 'nav-biz-sub' });
+
+  const userName = el('div', { class: 'nav__user-name', id: 'nav-user-name' });
+  const userRole = el('div', { class: 'nav__user-role', id: 'nav-user-role' });
+  const avatar = el('div', { class: 'nav__avatar', id: 'nav-avatar' });
+
+  const themeBtn = el('button', {
+    class: 'btn btn--ghost btn--sm', id: 'theme-btn',
+    title: 'Theme badlein', onClick: toggleTheme
+  }, [icon(isDark() ? 'sun' : 'moon', 15)]);
+
+  const logoutBtn = el('button', {
+    class: 'btn btn--ghost btn--sm', title: 'Sign out',
+    onClick: async () => {
+      if (await confirmBox('Sign out kar dein?', { okLabel: 'Sign out' })) {
+        await logout();   /* clearSession() notify karega, screen wahi se badlegi */
+      }
+    }
+  }, [icon('logout', 15), 'Sign out']);
+
+  const nav = el('aside', { class: 'nav' }, [
+    el('div', { class: 'nav__brand' }, [
+      el('div', { class: 'nav__logo', text: 'B3' }),
+      el('div', { class: 'nav__biz' }, [bizName, bizSub])
+    ]),
+    navList,
+    el('div', { class: 'nav__foot' }, [
+      el('div', { class: 'nav__user' }, [avatar, el('div', {}, [userName, userRole])]),
+      el('div', { class: 'btn-row' }, [themeBtn, logoutBtn])
+    ])
+  ]);
+
+  const title = el('div', { class: 'topbar__title', id: 'topbar-title' });
+  const sub = el('div', { class: 'topbar__sub', id: 'topbar-sub' });
+  const actions = el('div', { class: 'btn-row', id: 'topbar-actions' });
+  const queuePill = el('span', { class: 'badge badge--warn', id: 'queue-pill',
+                                 style: 'display:none' });
+
+  const topbar = el('header', { class: 'topbar' }, [
+    el('button', {
+      class: 'btn btn--ghost btn--sm nav-toggle', 'aria-label': 'Menu',
+      onClick: () => document.body.classList.toggle('nav-open')
+    }, [icon('menu', 16)]),
+    el('div', {}, [title, sub]),
+    el('div', { class: 'spacer' }),
+    queuePill,
+    actions
+  ]);
+
+  const view = el('main', { class: 'view', id: 'view' });
+
+  shell = {
+    node: el('div', { class: 'app' }, [nav, el('div', { class: 'main' }, [topbar, view])]),
+    navList, bizName, bizSub, userName, userRole, avatar,
+    title, sub, actions, view, queuePill, themeBtn
+  };
+  return shell;
+}
+
+/* ======================================================================
+ * Theme
+ * ==================================================================== */
+
+function isDark() {
+  const theme = prefs().theme;
+  if (theme === 'dark') return true;
+  if (theme === 'light') return false;
+  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
+export function applyTheme() {
+  const theme = prefs().theme;
+  if (theme === 'auto') document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.setAttribute('data-theme', theme);
+  if (shell && shell.themeBtn) {
+    clear(shell.themeBtn).appendChild(icon(isDark() ? 'sun' : 'moon', 15));
+  }
+}
+
+function toggleTheme() {
+  const order = ['auto', 'light', 'dark'];
+  const next = order[(order.indexOf(prefs().theme) + 1) % order.length];
+  setPref('theme', next);
+  applyTheme();
+  toast(`Theme: ${next}`, 'info', 1600);
+}
+
+/* ======================================================================
+ * Nav rendering
+ * ==================================================================== */
+
+function navDefs() {
+  const list = [];
+  const add = (key, label, iconName, visible, group) => {
+    if (visible) list.push({ key, label, icon: iconName, group });
+  };
+
+  if (store.state.is_super_admin && !store.tenant) {
+    add('ADMIN', 'Super Admin', 'shield', true, 'Platform');
+    return list;
+  }
+
+  add('DASHBOARD', 'Dashboard', 'dashboard', can('dashboard_summary'), 'Roz ka kaam');
+  add('RETAIL', 'Billing (POS)', 'cart', hasModule('retail') && can('bills_list'), 'Roz ka kaam');
+  add('DINING', 'Dining', 'dining', hasModule('dining') && can('tables_list'), 'Roz ka kaam');
+  add('KDS', 'Kitchen (KDS)', 'fire', hasModule('dining') && can('kds_feed'), 'Roz ka kaam');
+  add('PARKING', 'Parking', 'parking', hasModule('parking') && can('parking_live_list'), 'Roz ka kaam');
+
+  add('PRODUCTS', 'Products & Stock', 'box', can('products_list'), 'Manage');
+  add('CUSTOMERS', 'Customers & Khata', 'people', can('customers_list'), 'Manage');
+  add('BILLS', 'Bills', 'receipt', can('bills_list'), 'Manage');
+  add('SHIFT', 'Shift / Day close', 'clock', can('shift_current'), 'Manage');
+
+  add('REPORTS', 'Reports', 'chart', can('dashboard_summary'), 'Business');
+  add('WHATSAPP', 'WhatsApp', 'chat', can('wa_logs_list'), 'Business');
+  add('STAFF', 'Staff', 'people', can('staff_list'), 'Business');
+  add('SETTINGS', 'Settings', 'gear', can('settings_get'), 'Business');
+
+  add('ADMIN', 'Super Admin', 'shield', store.state.is_super_admin, 'Platform');
+  return list;
+}
+
+function renderNav() {
+  if (!shell) return;
+  const defs = navDefs();
+  clear(shell.navList);
+
+  let lastGroup = '';
+  for (const def of defs) {
+    if (def.group !== lastGroup) {
+      shell.navList.appendChild(
+        el('div', { class: 'nav__group-label', text: def.group }));
+      lastGroup = def.group;
+    }
+    const btn = el('button', {
+      class: `nav__item${def.key === currentKey ? ' is-active' : ''}`,
+      dataset: { key: def.key },
+      onClick: () => { go(def.key); document.body.classList.remove('nav-open'); }
+    }, [
+      el('span', { class: 'nav__item-icon' }, [icon(def.icon, 17)]),
+      el('span', { text: def.label })
+    ]);
+    if (def.badge) btn.appendChild(el('span', { class: 'nav__item-badge', text: def.badge }));
+    shell.navList.appendChild(btn);
+  }
+
+  const tenant = store.tenant;
+  shell.bizName.textContent = tenant ? tenant.business_name : CONFIG.APP_NAME;
+  shell.bizSub.textContent = tenant
+    ? `${tenant.tenant_id} \u00B7 ${tenant.plan_code || 'TRIAL'}`
+    : 'Platform console';
+
+  const user = store.user;
+  shell.userName.textContent = user ? (user.full_name || user.email) : '';
+  shell.userRole.textContent = ROLE_LABEL[store.role] || store.role;
+  shell.avatar.textContent = (user && (user.full_name || user.email) || '?')
+    .trim().charAt(0).toUpperCase();
+}
+
+/* ======================================================================
+ * Access banner (trial / suspend / low credits)
+ * ==================================================================== */
+
+function accessBanner() {
+  const access = store.access;
+  if (!access || store.state.is_super_admin) return null;
+
+  if (access.code === 'SUSPENDED') {
+    return el('div', { class: 'banner banner--err' }, [
+      el('span', { class: 'banner__text',
+                   text: access.message || 'Account suspend hai. Billing team se sampark kijiye.' }),
+      can('ticket_create') ? el('button', {
+        class: 'btn btn--sm', text: 'Support ticket',
+        onClick: () => go('SETTINGS', { tab: 'support' })
+      }) : null
+    ]);
+  }
+
+  if (access.can_write === false) {
+    return el('div', { class: 'banner banner--err' }, [
+      el('span', { class: 'banner__text',
+                   text: access.message || 'Trial khatam ho gaya hai. Naye bill nahi ban sakte - '
+                         + 'purana data padhna aur export karna chalu hai.' }),
+      can('token_redeem') ? el('button', {
+        class: 'btn btn--sm btn--primary', text: 'Token redeem',
+        onClick: () => go('SETTINGS', { tab: 'billing' })
+      }) : null
+    ]);
+  }
+
+  const days = Number(access.days_left);
+  if (access.is_trial && Number.isFinite(days) && days <= 7) {
+    return el('div', { class: 'banner banner--warn' }, [
+      el('span', { class: 'banner__text',
+                   text: days <= 0
+                     ? 'Trial aaj khatam ho raha hai.'
+                     : `Trial mein ${days} din bache hain.` }),
+      can('token_redeem') ? el('button', {
+        class: 'btn btn--sm', text: 'Plan activate kijiye',
+        onClick: () => go('SETTINGS', { tab: 'billing' })
+      }) : null
+    ]);
+  }
+
+  const billCredits = Number(access.bill_credits);
+  if (Number.isFinite(billCredits) && billCredits >= 0 && billCredits <= 25) {
+    return el('div', { class: 'banner banner--warn' }, [
+      el('span', { class: 'banner__text',
+                   text: `Sirf ${billCredits} bill credits bache hain.` })
+    ]);
+  }
+
+  return null;
+}
+
+/* ======================================================================
+ * Router
+ * ==================================================================== */
+
+export function go(key, params = {}) {
+  const query = Object.keys(params).length
+    ? '?' + new URLSearchParams(params).toString() : '';
+  const next = `#/${key.toLowerCase()}${query}`;
+  if (location.hash === next) handleRoute();
+  else location.hash = next;
+}
+
+function parseHash() {
+  const raw = location.hash.replace(/^#\/?/, '');
+  const [path, qs] = raw.split('?');
+  const key = (path || '').toUpperCase() || '';
+  const params = {};
+  if (qs) for (const [k, v] of new URLSearchParams(qs)) params[k] = v;
+  return { key, params };
+}
+
+async function handleRoute() {
+  if (!isLoggedIn()) { showAuth(); return; }
+
+  const { key, params } = parseHash();
+  const available = navDefs().map((d) => d.key);
+  let target = key;
+
+  if (!target || !views.has(target)) {
+    target = available.includes(store.state.landing) ? store.state.landing
+           : (available[0] || 'DASHBOARD');
+  }
+  if (!available.includes(target) && views.has(target)) {
+    /* View maujood hai lekin is user ko permission nahi */
+    toastErr(whyNot(views.get(target).guard || 'dashboard_summary'));
+    target = available[0] || 'DASHBOARD';
+  }
+
+  const def = views.get(target);
+  if (!def) {
+    clear(shell.view).appendChild(
+      emptyState('Ye page abhi available nahi hai.',
+                 'Left menu se koi aur section chuniye.'));
+    return;
+  }
+
+  if (typeof currentCleanup === 'function') {
+    try { currentCleanup(); } catch (err) { console.error(err); }
+    currentCleanup = null;
+  }
+
+  currentKey = target;
+  renderNav();
+  clearShortcuts();
+
+  shell.title.textContent = def.title || target;
+  shell.sub.textContent = def.subtitle || '';
+  clear(shell.actions);
+  shell.view.className = def.flush ? 'view view--flush' : 'view';
+
+  clear(shell.view);
+  const banner = accessBanner();
+  if (banner && !def.flush) shell.view.appendChild(banner);
+  else if (banner && def.flush) {
+    shell.view.appendChild(el('div', { style: 'padding:12px 16px 0' }, [banner]));
+  }
+
+  const mount = el('div');
+  shell.view.appendChild(mount);
+  mount.appendChild(spinner());
+
+  try {
+    const cleanup = await def.render(mount, params, {
+      setActions: (nodes) => {
+        clear(shell.actions);
+        for (const node of nodes) if (node) shell.actions.appendChild(node);
+      },
+      setSubtitle: (text) => { shell.sub.textContent = text; }
+    });
+    currentCleanup = typeof cleanup === 'function' ? cleanup : null;
+  } catch (err) {
+    console.error('[view]', target, err);
+    clear(mount).appendChild(
+      emptyState('Ye section load nahi ho paaya.',
+                 (err && err.message) || 'Net check karke refresh kijiye.',
+                 el('button', { class: 'btn btn--primary mt-3', text: 'Dobara koshish',
+                                onClick: () => handleRoute() })));
+  }
+}
+
+/* ======================================================================
+ * Keyboard shortcuts
+ * ==================================================================== */
+
+const shortcuts = new Map();
+
+/** Module apne shortcuts register karta hai; route badalte hi saaf ho jaate hain. */
+export function shortcut(combo, handler, label = '') {
+  shortcuts.set(combo.toLowerCase(), { handler, label });
+}
+
+function clearShortcuts() {
+  shortcuts.clear();
+  registerGlobalShortcuts();
+}
+
+export function shortcutList() {
+  return Array.from(shortcuts.entries())
+    .filter(([, v]) => v.label)
+    .map(([combo, v]) => ({ combo, label: v.label }));
+}
+
+function comboOf(ev) {
+  const parts = [];
+  if (ev.ctrlKey) parts.push('ctrl');
+  if (ev.altKey) parts.push('alt');
+  if (ev.shiftKey) parts.push('shift');
+  const key = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key.toLowerCase();
+  parts.push(key);
+  return parts.join('+');
+}
+
+function isTyping(target) {
+  if (!target) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+function registerGlobalShortcuts() {
+  const defs = navDefs();
+  defs.slice(0, 9).forEach((def, index) => {
+    shortcut(`alt+${index + 1}`, () => go(def.key), `${def.label} par jaiye`);
+  });
+  shortcut('f1', () => showShortcutHelp(), 'Shortcut list');
+}
+
+document.addEventListener('keydown', (ev) => {
+  const combo = comboOf(ev);
+  /* F-keys aur alt-combos typing ke beech bhi chalte hain */
+  const isFunctionKey = /^f\d{1,2}$/.test(ev.key.toLowerCase());
+  if (isTyping(ev.target) && !isFunctionKey && !ev.altKey && !ev.ctrlKey) return;
+
+  const entry = shortcuts.get(combo);
+  if (!entry) return;
+  ev.preventDefault();
+  try { entry.handler(ev); } catch (err) { console.error('[shortcut]', combo, err); }
+});
+
+function showShortcutHelp() {
+  const list = shortcutList();
+  const body = list.length
+    ? el('div', { class: 'shortcut-list' }, list.map((s) =>
+        el('div', {}, [
+          el('span', { text: s.label }),
+          el('kbd', { text: s.combo.toUpperCase().replace(/\+/g, ' + ') })
+        ])))
+    : el('p', { class: 'modal__text', text: 'Is screen par koi shortcut nahi hai.' });
+  modal({ title: 'Keyboard shortcuts', body, actions: [{ label: 'Theek hai', class: 'btn--primary' }] });
+}
+
+/* ======================================================================
+ * Auth screen
+ * ==================================================================== */
+
+function showAuth() {
+  shell = null;
+  currentKey = '';
+  clear(root());
+  document.body.classList.remove('nav-open');
+  renderLogin(root());
+}
+
+async function showApp() {
+  if (!shell) {
+    clear(root()).appendChild(buildShell().node);
+  }
+  renderNav();
+  applyTheme();
+  await handleRoute();
+}
+
+/* ======================================================================
+ * Session refresh + settings load
+ * ==================================================================== */
+
+async function refreshSession() {
+  const data = await api.request('session_me', {}, { allowQueue: false, retries: 1 });
+  setSession({
+    session_token: store.state.session_token,
+    user: data.user,
+    tenant: data.tenant || null,
+    access: data.access || null,
+    is_super_admin: !!data.is_super_admin,
+    landing: data.landing || 'DASHBOARD'
+  });
+  if (data.access) setAccess(data.access);
+  return data;
+}
+
+async function loadSettings() {
+  if (!can('settings_get')) return;
+  const data = await api.tryRequest('settings_get', {});
+  if (data) setSettings(data.settings || data || {});
+}
+
+/* ======================================================================
+ * Boot
+ * ==================================================================== */
+
+async function boot() {
+  applyTheme();
+
+  initAuth(async (data) => {
+    if (data && data.access) setAccess(data.access);
+    await loadSettings();
+    location.hash = '';
+    await showApp();
+  });
+
+  /* API events */
+  onApi('busy', (isBusy) => {
+    setFlag('busy', isBusy);
+    const bar = $('#progress');
+    if (bar) bar.classList.toggle('is-on', isBusy);
+  });
+
+  onApi('queue', (count) => {
+    setFlag('queue', count);
+    if (!shell) return;
+    shell.queuePill.style.display = count ? 'inline-flex' : 'none';
+    shell.queuePill.textContent = count === 1
+      ? '1 entry pending' : `${count} entries pending`;
+  });
+
+  onApi('queue:sent', () => { if (currentKey) handleRoute(); });
+
+  onApi('queue:dropped', ({ message }) => {
+    toastErr(message || 'Ek pending entry server ne reject kar di.');
+  });
+
+  onApi('auth:expired', () => {
+    toastErr('Session khatam ho gaya. Dobara sign in kijiye.');
+    clearSession();   /* subscribe() handler login screen dikha dega */
+  });
+
+  onApi('access:blocked', ({ message }) => {
+    toastErr(message || 'Ye kaam abhi allowed nahi hai.');
+    if (shell) handleRoute();
+  });
+
+  window.addEventListener('online', () => {
+    document.body.classList.remove('is-offline');
+    setFlag('online', true);
+  });
+  window.addEventListener('offline', () => {
+    document.body.classList.add('is-offline');
+    setFlag('online', false);
+  });
+  if (!navigator.onLine) document.body.classList.add('is-offline');
+
+  window.addEventListener('hashchange', handleRoute);
+
+  /* Session kahin se bhi khatam ho (button, expiry, dusra tab) - ek hi jagah
+     se login screen par wapas aate hain. */
+  subscribe((_, reason) => {
+    if (reason === 'logout') { showAuth(); return; }
+    if (reason === 'access' || reason === 'session') renderNav();
+  });
+
+  /* Pehle se logged in? */
+  loadSession();
+  if (!isLoggedIn()) { showAuth(); return; }
+
+  clear(root()).appendChild(spinner('Aapka business load ho raha hai...'));
+  try {
+    const data = await refreshSession();
+    await loadSettings();
+    if (data.must_reset) await forceChangePassword();
+    await showApp();
+    api.flushQueue();
+  } catch (err) {
+    clearSession();
+    showAuth();
+    if (err && err.code !== 'UNAUTHORIZED') {
+      toastErr(err.message || 'Server se connect nahi ho paaya.');
+    }
+  }
+}
+
+/* Modules khud ko register karte hain, phir boot chalta hai. */
+export async function start(moduleLoaders) {
+  await Promise.all(moduleLoaders.map((load) => load()));
+  await boot();
+}
+
+export { showAuth, handleRoute, loadSettings, refreshSession };
+export default { registerView, go, shortcut, start };

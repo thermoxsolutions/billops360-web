@@ -1,0 +1,540 @@
+/*************************************************************************
+ * BillOps360 - core.js
+ * -----------------------------------------------------------------------
+ * DOM helpers, Indian formatting, toast/modal, IndexedDB wrapper.
+ * Isme koi API call nahi hoti - ye poore app ka neev hai.
+ *************************************************************************/
+
+import { CONFIG } from './config.js';
+
+/* ======================================================================
+ * 1. DOM helpers
+ * ==================================================================== */
+
+export const $ = (sel, root = document) => root.querySelector(sel);
+export const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+export function el(tag, attrs = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const key of Object.keys(attrs)) {
+    const val = attrs[key];
+    if (val === null || val === undefined || val === false) continue;
+    if (key === 'class') node.className = val;
+    else if (key === 'text') node.textContent = val;
+    else if (key === 'html') node.innerHTML = val;
+    else if (key === 'dataset') Object.assign(node.dataset, val);
+    else if (key.startsWith('on') && typeof val === 'function') {
+      node.addEventListener(key.slice(2).toLowerCase(), val);
+    } else if (val === true) node.setAttribute(key, '');
+    else node.setAttribute(key, String(val));
+  }
+  const list = Array.isArray(children) ? children : [children];
+  for (const child of list) {
+    if (child === null || child === undefined || child === false) continue;
+    node.appendChild(typeof child === 'string' || typeof child === 'number'
+      ? document.createTextNode(String(child))
+      : child);
+  }
+  return node;
+}
+
+export function clear(node) {
+  while (node && node.firstChild) node.removeChild(node.firstChild);
+  return node;
+}
+
+export function escapeHtml(value) {
+  return String(value === null || value === undefined ? '' : value)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+export function on(node, event, selector, handler) {
+  node.addEventListener(event, (ev) => {
+    const target = ev.target.closest(selector);
+    if (target && node.contains(target)) handler(ev, target);
+  });
+}
+
+/* ======================================================================
+ * 2. Indian formatting
+ * ==================================================================== */
+
+const inrFormatter = new Intl.NumberFormat(CONFIG.LOCALE, {
+  style: 'currency', currency: CONFIG.CURRENCY,
+  minimumFractionDigits: 2, maximumFractionDigits: 2
+});
+
+const numFormatter = new Intl.NumberFormat(CONFIG.LOCALE, {
+  minimumFractionDigits: 0, maximumFractionDigits: 3
+});
+
+export function money(value) {
+  const n = Number(value);
+  return inrFormatter.format(Number.isFinite(n) ? n : 0);
+}
+
+export function qty(value) {
+  const n = Number(value);
+  return numFormatter.format(Number.isFinite(n) ? n : 0);
+}
+
+export function round2(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 0;
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
+export function pct(value, total) {
+  const t = Number(total);
+  if (!t) return '0%';
+  return Math.round((Number(value) / t) * 100) + '%';
+}
+
+/* Mobile ko +91XXXXXXXXXX banata hai; galat ho to khali string */
+export function normalizeMobile(input) {
+  let s = String(input || '').replace(/[^\d+]/g, '');
+  if (s.startsWith('+91')) s = s.slice(3);
+  else if (s.startsWith('91') && s.length === 12) s = s.slice(2);
+  else if (s.startsWith('0') && s.length === 11) s = s.slice(1);
+  s = s.replace(/\D/g, '');
+  if (!/^[6-9]\d{9}$/.test(s)) return '';
+  return CONFIG.COUNTRY_CODE + s;
+}
+
+export function prettyMobile(value) {
+  const s = String(value || '');
+  const m = s.match(/^\+91(\d{5})(\d{5})$/);
+  return m ? `+91 ${m[1]} ${m[2]}` : s;
+}
+
+export function prettyVehicle(value) {
+  const s = String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const m = s.match(/^([A-Z]{2})(\d{1,2})([A-Z]{0,3})(\d{1,4})$/);
+  return m ? `${m[1]} ${m[2]} ${m[3]} ${m[4]}`.replace(/\s+/g, ' ').trim() : s;
+}
+
+export function isVehicleNo(value) {
+  const s = String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (s.length < 5 || s.length > 11) return false;
+  return /^[A-Z]{2}\d{1,2}[A-Z]{0,3}\d{1,4}$/.test(s)
+      || /^\d{2}BH\d{4}[A-Z]{1,2}$/.test(s);
+}
+
+export function todayStr(date = new Date()) {
+  const d = new Date(date);
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: CONFIG.TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(d);
+  const get = (t) => parts.find((p) => p.type === t).value;
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
+export function addDays(dateStr, days) {
+  const d = new Date(`${dateStr}T00:00:00+05:30`);
+  d.setDate(d.getDate() + days);
+  return todayStr(d);
+}
+
+export function fmtDate(value) {
+  if (!value) return '';
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return String(value);
+  return new Intl.DateTimeFormat(CONFIG.LOCALE, {
+    timeZone: CONFIG.TIMEZONE, day: '2-digit', month: 'short', year: 'numeric'
+  }).format(d);
+}
+
+export function fmtTime(value) {
+  if (!value) return '';
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return String(value);
+  return new Intl.DateTimeFormat(CONFIG.LOCALE, {
+    timeZone: CONFIG.TIMEZONE, hour: '2-digit', minute: '2-digit', hour12: true
+  }).format(d);
+}
+
+export function fmtDateTime(value) {
+  if (!value) return '';
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return String(value);
+  return `${fmtDate(d)}, ${fmtTime(d)}`;
+}
+
+/* "2 ghante 15 min" jaisa short duration */
+export function humanDuration(minutes) {
+  const m = Math.max(0, Math.round(Number(minutes) || 0));
+  const days = Math.floor(m / 1440);
+  const hours = Math.floor((m % 1440) / 60);
+  const mins = m % 60;
+  const out = [];
+  if (days) out.push(`${days}d`);
+  if (hours) out.push(`${hours}h`);
+  if (mins || !out.length) out.push(`${mins}m`);
+  return out.join(' ');
+}
+
+/* ======================================================================
+ * 3. Misc helpers
+ * ==================================================================== */
+
+export function uuid() {
+  if (crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export function debounce(fn, wait = 250) {
+  let timer = null;
+  return function debounced(...args) {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn.apply(this, args), wait);
+  };
+}
+
+export function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export function download(filename, content, mime = 'application/octet-stream') {
+  const blob = content instanceof Blob ? content : new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = el('a', { href: url, download: filename });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+export async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (err) {
+    const ta = el('textarea', { style: 'position:fixed;opacity:0' });
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  }
+}
+
+/* ======================================================================
+ * 4. Toast
+ * ==================================================================== */
+
+function toastHost() {
+  let host = $('#toast-host');
+  if (!host) {
+    host = el('div', { id: 'toast-host', class: 'toast-host', role: 'status',
+                       'aria-live': 'polite' });
+    document.body.appendChild(host);
+  }
+  return host;
+}
+
+export function toast(message, kind = 'info', ms = 3800) {
+  const node = el('div', { class: `toast toast--${kind}` }, [
+    el('span', { class: 'toast__dot' }),
+    el('span', { class: 'toast__msg', text: message })
+  ]);
+  toastHost().appendChild(node);
+  requestAnimationFrame(() => node.classList.add('is-in'));
+  const kill = () => {
+    node.classList.remove('is-in');
+    setTimeout(() => node.remove(), 250);
+  };
+  const timer = setTimeout(kill, ms);
+  node.addEventListener('click', () => { clearTimeout(timer); kill(); });
+  return kill;
+}
+
+export const toastOk = (m) => toast(m, 'ok');
+export const toastErr = (m) => toast(m, 'err', 5200);
+export const toastWarn = (m) => toast(m, 'warn', 4600);
+
+/* ======================================================================
+ * 5. Modal / confirm / prompt
+ * ==================================================================== */
+
+let openModals = 0;
+
+export function modal({ title, body, actions = [], width = '520px', onClose = null,
+                        dismissable = true }) {
+  const overlay = el('div', { class: 'modal-overlay' });
+  const box = el('div', { class: 'modal', style: `max-width:${width}`, role: 'dialog',
+                          'aria-modal': 'true', 'aria-label': title || 'Dialog' });
+
+  const close = (result) => {
+    overlay.classList.remove('is-in');
+    setTimeout(() => overlay.remove(), 180);
+    openModals = Math.max(0, openModals - 1);
+    document.body.classList.toggle('modal-open', openModals > 0);
+    document.removeEventListener('keydown', onKey);
+    if (typeof onClose === 'function') onClose(result);
+  };
+
+  const onKey = (ev) => {
+    if (ev.key === 'Escape' && dismissable) { ev.preventDefault(); close(null); }
+  };
+
+  const head = el('div', { class: 'modal__head' }, [
+    el('h2', { class: 'modal__title', text: title || '' }),
+    dismissable ? el('button', { class: 'icon-btn', 'aria-label': 'Band karein',
+                                 onClick: () => close(null), html: '&times;' }) : null
+  ]);
+
+  const content = el('div', { class: 'modal__body' });
+  if (typeof body === 'string') content.innerHTML = body;
+  else if (body) content.appendChild(body);
+
+  const foot = el('div', { class: 'modal__foot' });
+  for (const action of actions) {
+    foot.appendChild(el('button', {
+      class: `btn ${action.class || 'btn--ghost'}`,
+      text: action.label,
+      onClick: () => { if (action.onClick) action.onClick(close); else close(action.value); }
+    }));
+  }
+
+  box.append(head, content, actions.length ? foot : el('div'));
+  overlay.appendChild(box);
+  if (dismissable) {
+    overlay.addEventListener('click', (ev) => { if (ev.target === overlay) close(null); });
+  }
+  document.body.appendChild(overlay);
+  openModals += 1;
+  document.body.classList.add('modal-open');
+  document.addEventListener('keydown', onKey);
+  requestAnimationFrame(() => {
+    overlay.classList.add('is-in');
+    const focusable = box.querySelector('input,select,textarea,button:not(.icon-btn)');
+    if (focusable) focusable.focus();
+  });
+
+  return { close, box, content };
+}
+
+export function confirmBox(message, { title = 'Pakka?', okLabel = 'Haan',
+                                      cancelLabel = 'Nahi', danger = false } = {}) {
+  return new Promise((resolve) => {
+    modal({
+      title,
+      body: el('p', { class: 'modal__text', text: message }),
+      onClose: (value) => resolve(value === true),
+      actions: [
+        { label: cancelLabel, class: 'btn--ghost', value: false },
+        { label: okLabel, class: danger ? 'btn--danger' : 'btn--primary', value: true }
+      ]
+    });
+  });
+}
+
+export function promptBox(message, { title = 'Input', value = '', type = 'text',
+                                     placeholder = '', okLabel = 'Theek hai',
+                                     required = true } = {}) {
+  return new Promise((resolve) => {
+    const input = el('input', { class: 'input', type, value, placeholder });
+    const err = el('p', { class: 'field__err', text: '' });
+    const body = el('div', {}, [
+      el('p', { class: 'modal__text', text: message }), input, err
+    ]);
+    const dialog = modal({
+      title, body,
+      onClose: (v) => resolve(v === undefined ? null : v),
+      actions: [
+        { label: 'Cancel', class: 'btn--ghost', onClick: (close) => close(null) },
+        { label: okLabel, class: 'btn--primary', onClick: (close) => {
+            const v = input.value.trim();
+            if (required && !v) { err.textContent = 'Ye field zaroori hai.'; input.focus(); return; }
+            close(v);
+          } }
+      ]
+    });
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        const v = input.value.trim();
+        if (required && !v) { err.textContent = 'Ye field zaroori hai.'; return; }
+        dialog.close(v);
+      }
+    });
+  });
+}
+
+/* Manager PIN maangne ke liye - void / cancel jaise kaamon mein */
+export function pinBox(message = 'Manager PIN daaliye') {
+  return promptBox(message, { title: 'Manager PIN', type: 'password',
+                              placeholder: '4-6 digit', okLabel: 'Confirm' });
+}
+
+/* ======================================================================
+ * 6. IndexedDB (offline queue + cache)
+ * ==================================================================== */
+
+let dbPromise = null;
+
+function openDb() {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
+    if (!('indexedDB' in window)) { reject(new Error('IndexedDB available nahi hai')); return; }
+    const req = indexedDB.open(CONFIG.QUEUE_DB_NAME, CONFIG.QUEUE_DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(CONFIG.QUEUE_STORE)) {
+        const store = db.createObjectStore(CONFIG.QUEUE_STORE, { keyPath: 'id' });
+        store.createIndex('created_at', 'created_at');
+      }
+      if (!db.objectStoreNames.contains(CONFIG.CACHE_STORE)) {
+        db.createObjectStore(CONFIG.CACHE_STORE, { keyPath: 'key' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  return dbPromise;
+}
+
+function tx(storeName, mode, fn) {
+  return openDb().then((db) => new Promise((resolve, reject) => {
+    const transaction = db.transaction(storeName, mode);
+    const store = transaction.objectStore(storeName);
+    let result;
+    try { result = fn(store); } catch (err) { reject(err); return; }
+    transaction.oncomplete = () => resolve(result && result.result !== undefined
+      ? result.result : result);
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+  }));
+}
+
+export const idb = {
+  async put(storeName, value) {
+    await tx(storeName, 'readwrite', (store) => store.put(value));
+    return value;
+  },
+  async get(storeName, key) {
+    return tx(storeName, 'readonly', (store) => store.get(key));
+  },
+  async all(storeName) {
+    return tx(storeName, 'readonly', (store) => store.getAll());
+  },
+  async del(storeName, key) {
+    return tx(storeName, 'readwrite', (store) => store.delete(key));
+  },
+  async clear(storeName) {
+    return tx(storeName, 'readwrite', (store) => store.clear());
+  },
+  async count(storeName) {
+    return tx(storeName, 'readonly', (store) => store.count());
+  }
+};
+
+/* localStorage ka safe wrapper - private mode mein throw nahi karta */
+export const ls = {
+  get(key, fallback = null) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw === null ? fallback : JSON.parse(raw);
+    } catch (err) { return fallback; }
+  },
+  set(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); return true; }
+    catch (err) { return false; }
+  },
+  del(key) {
+    try { localStorage.removeItem(key); return true; } catch (err) { return false; }
+  }
+};
+
+/* ======================================================================
+ * 7. Chhote UI building blocks
+ * ==================================================================== */
+
+export function spinner(label = 'Load ho raha hai...') {
+  return el('div', { class: 'loading' }, [
+    el('div', { class: 'spinner', 'aria-hidden': 'true' }),
+    el('p', { class: 'loading__text', text: label })
+  ]);
+}
+
+export function emptyState(title, hint = '', action = null) {
+  const node = el('div', { class: 'empty' }, [
+    el('p', { class: 'empty__title', text: title }),
+    hint ? el('p', { class: 'empty__hint', text: hint }) : null
+  ]);
+  if (action) node.appendChild(action);
+  return node;
+}
+
+export function badge(text, kind = 'neutral') {
+  return el('span', { class: `badge badge--${kind}`, text });
+}
+
+export function statTile(label, value, sub = '') {
+  return el('div', { class: 'stat' }, [
+    el('p', { class: 'stat__label', text: label }),
+    el('p', { class: 'stat__value', text: value }),
+    sub ? el('p', { class: 'stat__sub', text: sub }) : null
+  ]);
+}
+
+export function table(columns, rows, { empty = 'Koi record nahi mila.',
+                                       rowClick = null } = {}) {
+  if (!rows || !rows.length) return emptyState(empty);
+  const thead = el('thead', {}, [
+    el('tr', {}, columns.map((c) =>
+      el('th', { class: c.align === 'right' ? 'ta-r' : (c.align === 'center' ? 'ta-c' : ''),
+                 text: c.label })))
+  ]);
+  const tbody = el('tbody');
+  rows.forEach((row, index) => {
+    const tr = el('tr', rowClick ? { class: 'is-clickable', tabindex: '0',
+                                     onClick: () => rowClick(row, index) } : {});
+    for (const col of columns) {
+      const raw = typeof col.get === 'function' ? col.get(row, index) : row[col.key];
+      const cell = el('td', {
+        class: [col.align === 'right' ? 'ta-r' : (col.align === 'center' ? 'ta-c' : ''),
+                col.class || ''].filter(Boolean).join(' ')
+      });
+      if (raw instanceof Node) cell.appendChild(raw);
+      else cell.textContent = raw === null || raw === undefined ? '' : String(raw);
+      tr.appendChild(cell);
+    }
+    tbody.appendChild(tr);
+  });
+  return el('div', { class: 'table-wrap' }, [el('table', { class: 'table' }, [thead, tbody])]);
+}
+
+export function field(label, control, { hint = '', error = '' } = {}) {
+  return el('label', { class: 'field' }, [
+    el('span', { class: 'field__label', text: label }),
+    control,
+    hint ? el('span', { class: 'field__hint', text: hint }) : null,
+    el('span', { class: 'field__err', text: error })
+  ]);
+}
+
+export function input(attrs = {}) {
+  return el('input', Object.assign({ class: 'input', type: 'text' }, attrs));
+}
+
+export function select(options, attrs = {}) {
+  const node = el('select', Object.assign({ class: 'input' }, attrs));
+  for (const opt of options) {
+    node.appendChild(el('option', {
+      value: opt.value,
+      selected: attrs.value !== undefined && String(attrs.value) === String(opt.value)
+    }, opt.label));
+  }
+  return node;
+}
+
+export function textarea(attrs = {}) {
+  return el('textarea', Object.assign({ class: 'input input--area', rows: '3' }, attrs));
+}

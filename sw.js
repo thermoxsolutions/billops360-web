@@ -1,0 +1,95 @@
+/*************************************************************************
+ * BillOps360 - sw.js (service worker)
+ * -----------------------------------------------------------------------
+ * Sirf app ka shell cache hota hai (HTML, CSS, JS) taaki net na hone par
+ * bhi app khul jaye. API call kabhi cache nahi hoti - paise aur stock ka
+ * purana data dikhana galat hoga. Offline writes IndexedDB outbox mein
+ * jaati hain (api.js dekhiye), service worker mein nahi.
+ *************************************************************************/
+
+const VERSION = 'billops360-v1.0.0';
+const SHELL = [
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './assets/css/styles.css',
+  './assets/js/main.js',
+  './assets/js/app.js',
+  './assets/js/api.js',
+  './assets/js/core.js',
+  './assets/js/store.js',
+  './assets/js/config.js',
+  './assets/js/consts.js',
+  './assets/js/routes.js',
+  './assets/js/icons.js',
+  './assets/js/auth.js',
+  './assets/js/print.js',
+  './assets/js/charts.js',
+  './assets/js/retail.js',
+  './assets/js/catalog.js',
+  './assets/js/dining.js',
+  './assets/js/parking.js',
+  './assets/js/reports.js',
+  './assets/js/manage.js',
+  './assets/js/admin.js',
+  './assets/img/favicon.svg'
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(VERSION)
+      .then((cache) => cache.addAll(SHELL))
+      .then(() => self.skipWaiting())
+      .catch(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(
+        keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+
+  /* Apps Script / koi bhi API call cache nahi - hamesha network */
+  if (url.hostname.indexOf('script.google') > -1
+      || url.hostname.indexOf('googleusercontent') > -1) {
+    return;
+  }
+
+  /* Dusre origin (CDN) - network first, fail hone par cache */
+  if (url.origin !== location.origin) {
+    event.respondWith(
+      fetch(request)
+        .then((res) => {
+          const copy = res.clone();
+          caches.open(VERSION).then((c) => c.put(request, copy)).catch(() => {});
+          return res;
+        })
+        .catch(() => caches.match(request))
+    );
+    return;
+  }
+
+  /* Apne files: pehle network (taaki naya code mile), phir cache */
+  event.respondWith(
+    fetch(request)
+      .then((res) => {
+        if (res && res.status === 200) {
+          const copy = res.clone();
+          caches.open(VERSION).then((c) => c.put(request, copy)).catch(() => {});
+        }
+        return res;
+      })
+      .catch(() => caches.match(request)
+        .then((hit) => hit || caches.match('./index.html')))
+  );
+});

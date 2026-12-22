@@ -1,0 +1,264 @@
+/*************************************************************************
+ * BillOps360 - store.js
+ * -----------------------------------------------------------------------
+ * Session, permissions aur settings ek jagah.
+ *
+ * Yaad rahe: UI ki permission check sirf UX ke liye hai. Asli faisla
+ * hamesha server karta hai - frontend se bheja hua role/tenant_id server
+ * kabhi trust nahi karta.
+ *************************************************************************/
+
+import { CONFIG } from './config.js';
+import { ls } from './core.js';
+import { ROUTES } from './routes.js';
+
+const subscribers = new Set();
+
+const state = {
+  session_token: '',
+  user: null,
+  tenant: null,
+  access: null,
+  is_super_admin: false,
+  landing: 'DASHBOARD',
+  must_reset: false,
+  settings: {},
+  shift: null,
+  online: navigator.onLine,
+  busy: false,
+  queue: 0
+};
+
+/* ======================================================================
+ * Subscribe / notify
+ * ==================================================================== */
+
+export function subscribe(handler) {
+  subscribers.add(handler);
+  return () => subscribers.delete(handler);
+}
+
+function notify(reason) {
+  for (const handler of subscribers) {
+    try { handler(state, reason); } catch (err) { console.error('[store]', err); }
+  }
+}
+
+/* ======================================================================
+ * Session lifecycle
+ * ==================================================================== */
+
+export function loadSession() {
+  const saved = ls.get(CONFIG.SESSION_KEY, null);
+  if (saved && saved.session_token) {
+    state.session_token = saved.session_token;
+    state.user = saved.user || null;
+    state.tenant = saved.tenant || null;
+    state.access = saved.access || null;
+    state.is_super_admin = !!saved.is_super_admin;
+    state.landing = saved.landing || 'DASHBOARD';
+  }
+  return state.session_token;
+}
+
+export function setSession(data) {
+  state.session_token = data.session_token || state.session_token;
+  state.user = data.user || state.user;
+  state.tenant = data.tenant !== undefined ? data.tenant : state.tenant;
+  state.access = data.access !== undefined ? data.access : state.access;
+  state.is_super_admin = !!data.is_super_admin;
+  state.landing = data.landing || state.landing;
+  state.must_reset = !!data.must_reset;
+  ls.set(CONFIG.SESSION_KEY, {
+    session_token: state.session_token,
+    user: state.user,
+    tenant: state.tenant,
+    access: state.access,
+    is_super_admin: state.is_super_admin,
+    landing: state.landing
+  });
+  notify('session');
+  return state;
+}
+
+export function clearSession() {
+  state.session_token = '';
+  state.user = null;
+  state.tenant = null;
+  state.access = null;
+  state.is_super_admin = false;
+  state.landing = 'DASHBOARD';
+  state.must_reset = false;
+  state.settings = {};
+  state.shift = null;
+  ls.del(CONFIG.SESSION_KEY);
+  notify('logout');
+}
+
+export function isLoggedIn() {
+  return !!state.session_token;
+}
+
+/* ======================================================================
+ * Getters
+ * ==================================================================== */
+
+export const store = {
+  get state() { return state; },
+  get user() { return state.user; },
+  get tenant() { return state.tenant; },
+  get access() { return state.access; },
+  get role() {
+    if (state.is_super_admin) return 'SUPER_ADMIN';
+    return (state.user && state.user.role) || '';
+  },
+  get settings() { return state.settings; },
+  get shift() { return state.shift; },
+  get businessName() {
+    return (state.tenant && state.tenant.business_name) || CONFIG.APP_NAME;
+  },
+  get businessType() {
+    return (state.tenant && state.tenant.business_type) || 'OTHER';
+  }
+};
+
+export function setSettings(map) {
+  state.settings = map || {};
+  notify('settings');
+  return state.settings;
+}
+
+export function setting(key, fallback = '') {
+  const value = state.settings ? state.settings[key] : undefined;
+  return value === undefined || value === null || value === '' ? fallback : value;
+}
+
+export function settingBool(key, fallback = false) {
+  const raw = setting(key, fallback ? 'true' : 'false');
+  return String(raw).toLowerCase() === 'true' || raw === true || raw === 1;
+}
+
+export function settingNum(key, fallback = 0) {
+  const n = Number(setting(key, fallback));
+  return Number.isFinite(n) ? n : fallback;
+}
+
+export function setShift(shift) {
+  state.shift = shift || null;
+  notify('shift');
+  return state.shift;
+}
+
+export function setAccess(access) {
+  if (!access) return state.access;
+  state.access = access;
+  const saved = ls.get(CONFIG.SESSION_KEY, null);
+  if (saved) { saved.access = access; ls.set(CONFIG.SESSION_KEY, saved); }
+  notify('access');
+  return state.access;
+}
+
+export function setFlag(key, value) {
+  if (state[key] === value) return;
+  state[key] = value;
+  notify(key);
+}
+
+/* ======================================================================
+ * Permissions
+ * ==================================================================== */
+
+/** Tenant ke liye ye module on hai ya nahi. */
+export function hasModule(moduleKey) {
+  if (!moduleKey) return true;
+  if (state.is_super_admin) return true;
+  const modules = (state.tenant && state.tenant.modules) || {};
+  return modules[moduleKey] === true || modules[moduleKey] === 'true';
+}
+
+/** Trial khatam / suspend hone par writes band ho jaate hain. */
+export function canWrite() {
+  if (state.is_super_admin) return true;
+  if (!state.access) return true;
+  return state.access.can_write !== false;
+}
+
+/** Ek action is user ke liye allowed hai ya nahi (UI gating). */
+export function can(action) {
+  const route = ROUTES[action];
+  if (!route) return false;
+  if (route.auth === 'none') return true;
+  if (!isLoggedIn()) return false;
+
+  if (route.auth === 'super') return state.is_super_admin;
+
+  /* Super Admin bina tenant scope ke tenant actions nahi chala sakta */
+  if (state.is_super_admin && !state.tenant) return false;
+
+  if (route.module && !hasModule(route.module)) return false;
+  if (route.roles && route.roles.indexOf(store.role) === -1) return false;
+  if (route.write && !canWrite()) return false;
+
+  /* Read-only Support View: Super Admin tenant ke andar likh nahi sakta */
+  if (state.is_super_admin && route.write) return false;
+
+  return true;
+}
+
+/** Jab action allowed nahi hai to kyun - saaf wajah. */
+export function whyNot(action) {
+  const route = ROUTES[action];
+  if (!route) return 'Ye action maujood nahi hai.';
+  if (!isLoggedIn()) return 'Pehle login kijiye.';
+  if (route.auth === 'super' && !state.is_super_admin) return 'Sirf Super Admin ke liye.';
+  if (route.module && !hasModule(route.module)) {
+    return `Ye module (${route.module}) aapke plan mein on nahi hai.`;
+  }
+  if (route.roles && route.roles.indexOf(store.role) === -1) {
+    return `Aapke role (${store.role}) ko iski permission nahi hai.`;
+  }
+  if (state.is_super_admin && route.write) {
+    return 'Support View read-only hai - yahan se badlav nahi kar sakte.';
+  }
+  if (route.write && !canWrite()) {
+    const access = state.access || {};
+    if (access.code === 'SUSPENDED') return 'Account suspend hai - billing team se baat kijiye.';
+    return 'Trial khatam ho gaya hai. Plan activate kijiye ya token redeem kijiye.';
+  }
+  return 'Ye action abhi available nahi hai.';
+}
+
+/** Kaunse main modules nav mein dikhane hain. */
+export function navModules() {
+  const out = [];
+  if (hasModule('retail')) out.push('RETAIL');
+  if (hasModule('dining')) out.push('DINING');
+  if (hasModule('parking')) out.push('PARKING');
+  return out;
+}
+
+/* ======================================================================
+ * Preferences (theme, printer width, etc.)
+ * ==================================================================== */
+
+const defaultPrefs = {
+  theme: 'auto',
+  print_width: '80mm',
+  sound: true,
+  compact: false,
+  last_counter: ''
+};
+
+export function prefs() {
+  return Object.assign({}, defaultPrefs, ls.get(CONFIG.PREFS_KEY, {}));
+}
+
+export function setPref(key, value) {
+  const current = prefs();
+  current[key] = value;
+  ls.set(CONFIG.PREFS_KEY, current);
+  notify('prefs');
+  return current;
+}
+
+export default store;

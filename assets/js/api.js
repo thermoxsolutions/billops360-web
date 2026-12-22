@@ -1,0 +1,320 @@
+/*************************************************************************
+ * BillOps360 - api.js
+ * -----------------------------------------------------------------------
+ * Backend se baat karne ka ekmaatra raasta.
+ *
+ *   await api.request('products_list', { search: 'ata' })
+ *
+ * Kyun text/plain? Apps Script par CORS preflight (OPTIONS) support nahi
+ * hai. text/plain ek "simple request" hai, isliye browser preflight nahi
+ * bhejta aur call seedha chali jaati hai.
+ *
+ * Offline: jin actions mein idempotency_key chalti hai wo IndexedDB outbox
+ * mein chali jaati hain aur net aate hi apne aap bhej di jaati hain. Wahi
+ * key server par duplicate rokti hai, isliye double-send safe hai.
+ *************************************************************************/
+
+import { CONFIG } from './config.js';
+import { idb, ls, uuid, sleep, toast } from './core.js';
+
+/* ======================================================================
+ * Errors
+ * ==================================================================== */
+
+export class ApiError extends Error {
+  constructor(code, message, meta = {}) {
+    super(message || 'Kuch galat ho gaya.');
+    this.name = 'ApiError';
+    this.code = code || 'SERVER_ERROR';
+    this.meta = meta || {};
+  }
+  get isAuth() { return this.code === 'UNAUTHORIZED'; }
+  get isBlocked() {
+    return this.code === 'TRIAL_EXPIRED' || this.code === 'SUSPENDED';
+  }
+  get isOffline() { return this.code === 'OFFLINE'; }
+  get isQueued() { return this.code === 'QUEUED'; }
+}
+
+/* ======================================================================
+ * Event bus - app.js in par react karta hai
+ * ==================================================================== */
+
+const listeners = new Map();
+
+export function onApi(event, handler) {
+  if (!listeners.has(event)) listeners.set(event, new Set());
+  listeners.get(event).add(handler);
+  return () => listeners.get(event).delete(handler);
+}
+
+function emit(event, payload) {
+  const set = listeners.get(event);
+  if (!set) return;
+  for (const handler of set) {
+    try { handler(payload); } catch (err) { console.error('[api]', event, err); }
+  }
+}
+
+/* ======================================================================
+ * Session token
+ * ==================================================================== */
+
+function token() {
+  const session = ls.get(CONFIG.SESSION_KEY, null);
+  return session && session.session_token ? session.session_token : '';
+}
+
+/* ======================================================================
+ * Transport
+ * ==================================================================== */
+
+let inFlight = 0;
+
+function setBusy(delta) {
+  inFlight = Math.max(0, inFlight + delta);
+  emit('busy', inFlight > 0);
+}
+
+async function send(action, payload, { signal } = {}) {
+  const body = JSON.stringify({
+    action,
+    payload: payload || {},
+    session_token: token(),
+    client_id: clientId(),
+    client_hint: navigator.userAgent.slice(0, 110)
+  });
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), CONFIG.REQUEST_TIMEOUT_MS);
+  if (signal) signal.addEventListener('abort', () => controller.abort());
+
+  let response;
+  try {
+    response = await fetch(CONFIG.API_BASE_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body,
+      signal: controller.signal,
+      redirect: 'follow'
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const text = await response.text();
+  let envelope;
+  try {
+    envelope = JSON.parse(text);
+  } catch (err) {
+    /* Apps Script kabhi-kabhi HTML error page bhejta hai */
+    throw new ApiError('SERVER_ERROR',
+      'Server ne theek jawab nahi diya. Thodi der baad dobara koshish kijiye.',
+      { http_status: response.status, body_head: text.slice(0, 160) });
+  }
+  return envelope;
+}
+
+let cachedClientId = null;
+function clientId() {
+  if (cachedClientId) return cachedClientId;
+  cachedClientId = ls.get('bo360.client_id', null);
+  if (!cachedClientId) {
+    cachedClientId = uuid();
+    ls.set('bo360.client_id', cachedClientId);
+  }
+  return cachedClientId;
+}
+
+/* ======================================================================
+ * Outbox (offline queue)
+ * ==================================================================== */
+
+export async function queueSize() {
+  try { return await idb.count(CONFIG.QUEUE_STORE); } catch (err) { return 0; }
+}
+
+async function enqueue(action, payload) {
+  const item = {
+    id: uuid(),
+    action,
+    payload,
+    created_at: new Date().toISOString(),
+    attempts: 0,
+    last_error: ''
+  };
+  await idb.put(CONFIG.QUEUE_STORE, item);
+  emit('queue', await queueSize());
+  return item;
+}
+
+let flushing = false;
+
+export async function flushQueue({ quiet = true } = {}) {
+  if (flushing || !navigator.onLine) return { sent: 0, failed: 0, pending: await queueSize() };
+  flushing = true;
+  let sent = 0;
+  let failed = 0;
+  try {
+    const items = (await idb.all(CONFIG.QUEUE_STORE))
+      .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+    for (const item of items) {
+      try {
+        const envelope = await send(item.action, item.payload);
+        if (envelope && envelope.ok) {
+          await idb.del(CONFIG.QUEUE_STORE, item.id);
+          sent += 1;
+          emit('queue:sent', { action: item.action, data: envelope.data });
+          continue;
+        }
+        /* Server ne saaf mana kar diya - dobara bhejne ka fayda nahi */
+        const code = envelope ? envelope.code : 'SERVER_ERROR';
+        if (code === 'VALIDATION_ERROR' || code === 'FORBIDDEN' || code === 'CONFLICT') {
+          await idb.del(CONFIG.QUEUE_STORE, item.id);
+          failed += 1;
+          emit('queue:dropped', { action: item.action, message: envelope && envelope.message });
+          continue;
+        }
+        if (code === 'UNAUTHORIZED') break; /* login ke baad phir try hoga */
+        item.attempts += 1;
+        item.last_error = (envelope && envelope.message) || code;
+        await idb.put(CONFIG.QUEUE_STORE, item);
+        failed += 1;
+      } catch (err) {
+        item.attempts += 1;
+        item.last_error = String(err && err.message ? err.message : err);
+        await idb.put(CONFIG.QUEUE_STORE, item);
+        failed += 1;
+        break; /* network abhi bhi kharab hai */
+      }
+    }
+  } finally {
+    flushing = false;
+  }
+  const pending = await queueSize();
+  emit('queue', pending);
+  if (!quiet && sent) toast(`${sent} pending entry bhej di gayi.`, 'ok');
+  return { sent, failed, pending };
+}
+
+/* ======================================================================
+ * Public API
+ * ==================================================================== */
+
+function isQueueable(action) {
+  return CONFIG.QUEUEABLE.indexOf(action) > -1;
+}
+
+function networkFailure(err) {
+  if (!err) return false;
+  if (err.name === 'AbortError') return true;
+  if (err instanceof TypeError) return true;        /* fetch fail */
+  return /network|failed to fetch|load failed/i.test(String(err.message || ''));
+}
+
+export const api = {
+  /**
+   * Ek action call karta hai.
+   * ok hone par .data return karta hai, warna ApiError throw karta hai.
+   */
+  async request(action, payload = {}, opts = {}) {
+    const { retries = CONFIG.RETRY_ATTEMPTS, allowQueue = true, signal = null,
+            quiet = false } = opts;
+
+    const body = Object.assign({}, payload);
+    if (isQueueable(action) && !body.idempotency_key) body.idempotency_key = uuid();
+
+    /* Pehle se offline hain to seedha queue */
+    if (!navigator.onLine && allowQueue && isQueueable(action)) {
+      await enqueue(action, body);
+      throw new ApiError('QUEUED',
+        'Net nahi hai - entry save kar li gayi, net aate hi bhej denge.',
+        { action });
+    }
+    if (!navigator.onLine) {
+      throw new ApiError('OFFLINE', 'Net connection nahi hai.', { action });
+    }
+
+    setBusy(1);
+    try {
+      let lastErr = null;
+      for (let attempt = 0; attempt <= retries; attempt += 1) {
+        try {
+          const envelope = await send(action, body, { signal });
+
+          if (envelope && envelope.ok) {
+            if (envelope.meta) emit('meta', envelope.meta);
+            return envelope.data;
+          }
+
+          const code = envelope ? envelope.code : 'SERVER_ERROR';
+          const message = envelope ? envelope.message : 'Server error.';
+          const meta = (envelope && envelope.meta) || {};
+
+          if (code === 'RATE_LIMITED' && attempt < retries) {
+            await sleep(CONFIG.RETRY_BASE_DELAY_MS * Math.pow(2, attempt));
+            continue;
+          }
+          if (code === 'UNAUTHORIZED') emit('auth:expired', { action });
+          if (code === 'TRIAL_EXPIRED' || code === 'SUSPENDED') {
+            emit('access:blocked', { code, message, meta });
+          }
+          throw new ApiError(code, message, meta);
+        } catch (err) {
+          if (err instanceof ApiError) throw err;
+          lastErr = err;
+          if (!networkFailure(err) || attempt === retries) break;
+          await sleep(CONFIG.RETRY_BASE_DELAY_MS * Math.pow(2, attempt));
+        }
+      }
+
+      /* Network har gaya */
+      if (allowQueue && isQueueable(action)) {
+        await enqueue(action, body);
+        throw new ApiError('QUEUED',
+          'Server tak nahi pahunch paaye - entry save kar li, baad mein bhej denge.',
+          { action });
+      }
+      emit('offline', { action });
+      throw new ApiError('OFFLINE',
+        'Server se connect nahi ho paaya. Net check kijiye.',
+        { action, cause: String(lastErr && lastErr.message ? lastErr.message : lastErr) });
+    } finally {
+      setBusy(-1);
+      if (!quiet) { /* busy flag UI khud handle karta hai */ }
+    }
+  },
+
+  /** Jahan failure chalta hai - error throw karne ke bajay null deta hai. */
+  async tryRequest(action, payload = {}, opts = {}) {
+    try { return await this.request(action, payload, opts); }
+    catch (err) { return null; }
+  },
+
+  /** GET health - deploy sahi hai ya nahi. */
+  async health() {
+    const url = `${CONFIG.API_BASE_URL}?action=health`;
+    const res = await fetch(url, { method: 'GET', redirect: 'follow' });
+    return JSON.parse(await res.text());
+  },
+
+  queueSize,
+  flushQueue,
+  isQueueable
+};
+
+/* ======================================================================
+ * Auto-flush
+ * ==================================================================== */
+
+window.addEventListener('online', () => {
+  emit('online', true);
+  flushQueue({ quiet: false });
+});
+window.addEventListener('offline', () => emit('online', false));
+
+setInterval(() => {
+  if (navigator.onLine && token()) flushQueue();
+}, CONFIG.QUEUE_FLUSH_INTERVAL_MS);
+
+export default api;

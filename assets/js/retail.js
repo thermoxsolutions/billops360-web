@@ -1,0 +1,906 @@
+/*************************************************************************
+ * BillOps360 - retail.js
+ * -----------------------------------------------------------------------
+ * Retail POS (billing screen) aur Bills list.
+ *
+ * Khaas baatein:
+ *  - GST ka hisaab server karta hai; yahan jo dikh raha hai wo preview hai.
+ *    Bill banne ke baad server ke numbers hi final mane jaate hain.
+ *  - Bill banate waqt idempotency_key jaati hai, isliye net kat jaye to
+ *    bhi duplicate bill nahi banta.
+ *************************************************************************/
+
+import { api, ApiError } from './api.js';
+import { registerView, shortcut } from './app.js';
+import {
+  can, canWrite, setting, settingBool, whyNot
+} from './store.js';
+import {
+  el, clear, input, select, field, table, money, qty as fmtQty, round2,
+  badge, toastOk, toastErr, toastWarn, modal, confirmBox, pinBox,
+  emptyState, spinner, debounce, normalizeMobile, prettyMobile,
+  fmtDateTime, todayStr
+} from './core.js';
+import { icon } from './icons.js';
+import { openPrint } from './print.js';
+
+/* ======================================================================
+ * Cart state
+ * ==================================================================== */
+
+const cart = {
+  lines: [],
+  customer: null,
+  billDiscountType: 'NONE',
+  billDiscountValue: 0,
+  notes: '',
+  heldId: ''
+};
+
+function resetCart() {
+  cart.lines = [];
+  cart.customer = null;
+  cart.billDiscountType = 'NONE';
+  cart.billDiscountValue = 0;
+  cart.notes = '';
+  cart.heldId = '';
+}
+
+function addToCart(product) {
+  const existing = cart.lines.find((l) => l.product_id === product.product_id
+                                       && l.discount_type === 'NONE');
+  if (existing) {
+    existing.qty = round2(existing.qty + 1);
+  } else {
+    cart.lines.push({
+      product_id: product.product_id,
+      sku: product.sku || '',
+      name: product.name,
+      hsn_code: product.hsn_code || '',
+      unit: product.unit || 'pcs',
+      qty: 1,
+      mrp: Number(product.mrp) || 0,
+      rate: Number(product.selling_price) || 0,
+      tax_inclusive: product.tax_inclusive === true || product.tax_inclusive === 'true',
+      gst_rate: Number(product.gst_rate) || 0,
+      cess_rate: Number(product.cess_rate) || 0,
+      discount_type: 'NONE',
+      discount_value: 0,
+      source: 'RETAIL',
+      _stock: Number(product.current_stock)
+    });
+  }
+}
+
+/* Client-side preview. Server ka computeBill_ hi asli source of truth hai. */
+function previewTotals() {
+  let gross = 0;
+  let itemDisc = 0;
+  let taxable = 0;
+  let tax = 0;
+
+  for (const line of cart.lines) {
+    const lineGross = round2(line.qty * line.rate);
+    let disc = 0;
+    if (line.discount_type === 'PCT') disc = round2(lineGross * line.discount_value / 100);
+    else if (line.discount_type === 'AMT') disc = Math.min(round2(line.discount_value), lineGross);
+    gross = round2(gross + lineGross);
+    itemDisc = round2(itemDisc + disc);
+
+    const net = round2(lineGross - disc);
+    const rate = Number(line.gst_rate) + Number(line.cess_rate || 0);
+    const base = line.tax_inclusive && rate > 0 ? round2(net * 100 / (100 + rate)) : net;
+    taxable = round2(taxable + base);
+    tax = round2(tax + (line.tax_inclusive ? round2(net - base) : round2(base * rate / 100)));
+  }
+
+  let billDisc = 0;
+  const afterItems = round2(gross - itemDisc);
+  if (cart.billDiscountType === 'PCT') billDisc = round2(afterItems * cart.billDiscountValue / 100);
+  else if (cart.billDiscountType === 'AMT') billDisc = Math.min(round2(cart.billDiscountValue), afterItems);
+
+  /* Bill discount pro-rata lagta hai, isliye tax usi ratio mein ghat-ta hai. */
+  const ratio = afterItems > 0 ? (afterItems - billDisc) / afterItems : 1;
+  taxable = round2(taxable * ratio);
+  tax = round2(tax * ratio);
+
+  const beforeRound = round2(taxable + tax);
+  const net = settingBool('tax.round_off', true) ? Math.round(beforeRound) : beforeRound;
+
+  return {
+    gross, itemDisc, billDisc, taxable, tax,
+    roundOff: round2(net - beforeRound),
+    net: round2(net),
+    count: cart.lines.length,
+    units: round2(cart.lines.reduce((sum, l) => sum + Number(l.qty), 0))
+  };
+}
+
+/* ======================================================================
+ * POS view
+ * ==================================================================== */
+
+async function renderPos(mount, params, api_) {
+  let products = [];
+  let categories = [];
+  let activeCat = '';
+  let searchTerm = '';
+
+  const searchBox = input({ placeholder: 'Product dhundhiye ya barcode scan kijiye...',
+                            autocomplete: 'off' });
+  const grid = el('div', { class: 'pos__items' });
+  const catsRow = el('div', { class: 'pos__cats' });
+  const cartLines = el('div', { class: 'cart__lines' });
+  const totalsBox = el('div', { class: 'cart__totals' });
+  const actionsBox = el('div', { class: 'cart__actions' });
+  const customerBtn = el('button', { class: 'btn btn--ghost btn--sm' });
+
+  const writable = canWrite() && can('bill_create');
+
+  /* ---- product load ---- */
+  async function loadProducts() {
+    clear(grid).appendChild(spinner('Products aa rahe hain...'));
+    const data = await api.request('products_list', { limit: 500 });
+    products = (data && data.products) || data || [];
+    if (!Array.isArray(products)) products = [];
+    const set = new Set();
+    for (const p of products) if (p.category) set.add(p.category);
+    categories = Array.from(set).sort();
+    drawCats();
+    drawGrid();
+  }
+
+  function drawCats() {
+    clear(catsRow);
+    const mk = (label, value) => el('button', {
+      class: `chip${activeCat === value ? ' is-on' : ''}`,
+      text: label,
+      onClick: () => { activeCat = value; drawCats(); drawGrid(); }
+    });
+    catsRow.appendChild(mk('Sab', ''));
+    for (const c of categories) catsRow.appendChild(mk(c, c));
+  }
+
+  function visibleProducts() {
+    const term = searchTerm.trim().toLowerCase();
+    return products.filter((p) => {
+      if (p.is_active === false || p.is_active === 'false') return false;
+      if (activeCat && p.category !== activeCat) return false;
+      if (!term) return true;
+      return String(p.name || '').toLowerCase().includes(term)
+          || String(p.sku || '').toLowerCase().includes(term)
+          || String(p.barcode || '').toLowerCase() === term;
+    });
+  }
+
+  function drawGrid() {
+    const list = visibleProducts();
+    clear(grid);
+    if (!list.length) {
+      grid.appendChild(emptyState('Koi product nahi mila.',
+        products.length ? 'Search ya category badal kar dekhiye.'
+                        : 'Pehle Products section mein stock add kijiye.'));
+      return;
+    }
+    for (const p of list.slice(0, 300)) {
+      const stock = Number(p.current_stock);
+      const low = Number(p.low_stock_alert) || 0;
+      const isOut = Number.isFinite(stock) && stock <= 0;
+      const isLow = Number.isFinite(stock) && low > 0 && stock <= low && stock > 0;
+      grid.appendChild(el('button', {
+        class: `prod${isOut ? ' is-out' : ''}${isLow ? ' is-low' : ''}`,
+        onClick: () => {
+          if (isOut && !settingBool('pos.allow_negative_stock', false)) {
+            toastWarn(`${p.name} ka stock khatam hai.`);
+            return;
+          }
+          addToCart(p);
+          drawCart();
+        }
+      }, [
+        el('div', { class: 'prod__name', text: p.name }),
+        el('div', { class: 'prod__meta',
+                    text: [p.sku, p.unit].filter(Boolean).join(' \u00B7 ') }),
+        el('div', { class: 'prod__price', text: money(p.selling_price) }),
+        Number.isFinite(stock)
+          ? el('div', { class: 'prod__stock',
+                        text: isOut ? 'Stock khatam' : `Stock: ${fmtQty(stock)} ${p.unit || ''}` })
+          : null
+      ]));
+    }
+  }
+
+  /* ---- cart ---- */
+  function drawCart() {
+    clear(cartLines);
+    if (!cart.lines.length) {
+      cartLines.appendChild(emptyState('Cart khali hai.',
+        'Left se product tap kijiye ya barcode scan kijiye.'));
+    }
+
+    cart.lines.forEach((line, index) => {
+      const lineGross = round2(line.qty * line.rate);
+      let disc = 0;
+      if (line.discount_type === 'PCT') disc = round2(lineGross * line.discount_value / 100);
+      else if (line.discount_type === 'AMT') disc = Math.min(line.discount_value, lineGross);
+
+      const qtyInput = el('input', {
+        value: String(line.qty), inputmode: 'decimal',
+        onChange: (ev) => {
+          const v = Number(ev.target.value);
+          if (!Number.isFinite(v) || v <= 0) { cart.lines.splice(index, 1); }
+          else line.qty = round2(v);
+          drawCart();
+        }
+      });
+
+      cartLines.appendChild(el('div', { class: 'line' }, [
+        el('div', { class: 'line__name', text: line.name }),
+        el('div', { class: 'line__amt', text: money(round2(lineGross - disc)) }),
+        el('div', { class: 'line__meta' }, [
+          el('span', { class: 'qty-ctl' }, [
+            el('button', { type: 'button', text: '\u2212', 'aria-label': 'Kam',
+                           onClick: () => {
+                             line.qty = round2(line.qty - 1);
+                             if (line.qty <= 0) cart.lines.splice(index, 1);
+                             drawCart();
+                           } }),
+            qtyInput,
+            el('button', { type: 'button', text: '+', 'aria-label': 'Zyada',
+                           onClick: () => { line.qty = round2(line.qty + 1); drawCart(); } })
+          ]),
+          el('span', { text: `\u00D7 ${money(line.rate)}` }),
+          line.gst_rate ? el('span', { class: 'faint',
+            text: `GST ${line.gst_rate}%${line.tax_inclusive ? ' incl' : ''}` }) : null,
+          disc ? el('span', { class: 'badge badge--ok', text: `-${money(disc)}` }) : null,
+          el('button', { class: 'btn btn--quiet btn--sm', text: 'Discount',
+                         onClick: () => lineDiscountDialog(line, drawCart) }),
+          el('button', { class: 'btn btn--quiet btn--sm', text: 'Hatao',
+                         onClick: () => { cart.lines.splice(index, 1); drawCart(); } })
+        ])
+      ]));
+    });
+
+    drawTotals();
+    drawActions();
+    customerBtn.textContent = cart.customer
+      ? `${cart.customer.name}${cart.customer.mobile ? ' \u00B7 ' + prettyMobile(cart.customer.mobile) : ''}`
+      : 'Walk-in customer';
+  }
+
+  function drawTotals() {
+    const t = previewTotals();
+    clear(totalsBox);
+    const row = (label, value, cls = '') =>
+      el('div', { class: `total-row ${cls}` }, [
+        el('span', { text: label }), el('span', { text: value })
+      ]);
+
+    totalsBox.append(
+      row('Items', `${t.count} (${fmtQty(t.units)} units)`),
+      row('Gross', money(t.gross)),
+      t.itemDisc ? row('Item discount', `- ${money(t.itemDisc)}`) : el('span'),
+      t.billDisc ? row('Bill discount', `- ${money(t.billDisc)}`) : el('span'),
+      row('Taxable', money(t.taxable)),
+      row('GST', money(t.tax)),
+      t.roundOff ? row('Round off', money(t.roundOff)) : el('span'),
+      row('Dena hai', money(t.net), 'total-row--grand')
+    );
+  }
+
+  function drawActions() {
+    clear(actionsBox);
+    const t = previewTotals();
+    const hasItems = cart.lines.length > 0;
+
+    const payBtn = el('button', {
+      class: 'btn btn--primary btn--lg', disabled: !hasItems || !writable,
+      onClick: () => paymentDialog(t, afterBill)
+    }, [`Payment \u00B7 ${money(t.net)}`]);
+
+    actionsBox.append(
+      el('div', { class: 'btn-row' }, [
+        el('button', { class: 'btn', text: 'Discount (F4)', disabled: !hasItems,
+                       onClick: () => billDiscountDialog(drawCart) }),
+        el('button', { class: 'btn', text: 'Hold (F6)', disabled: !hasItems || !writable,
+                       onClick: holdBill })
+      ]),
+      el('div', { class: 'btn-row' }, [
+        el('button', { class: 'btn', text: 'Resume (F7)', onClick: resumeDialog }),
+        el('button', { class: 'btn', text: 'Clear', disabled: !hasItems,
+                       onClick: async () => {
+                         if (await confirmBox('Cart khali kar dein?', { danger: true,
+                                                                       okLabel: 'Haan, clear' })) {
+                           resetCart(); drawCart();
+                         }
+                       } })
+      ]),
+      payBtn
+    );
+
+    if (!writable) {
+      actionsBox.appendChild(el('p', { class: 'faint', text: whyNot('bill_create') }));
+    }
+  }
+
+  async function afterBill(result) {
+    resetCart();
+    drawCart();
+    loadProducts();
+    if (result && result.print) openPrint(result);
+  }
+
+  /* ---- hold / resume ---- */
+  async function holdBill() {
+    try {
+      await api.request('bill_hold', {
+        items: cart.lines,
+        customer: cart.customer,
+        bill_discount_type: cart.billDiscountType,
+        bill_discount_value: cart.billDiscountValue,
+        notes: cart.notes
+      });
+      toastOk('Bill hold kar diya gaya.');
+      resetCart();
+      drawCart();
+    } catch (err) {
+      if (err instanceof ApiError && err.isQueued) {
+        toastWarn(err.message); resetCart(); drawCart();
+      } else toastErr(err.message);
+    }
+  }
+
+  async function resumeDialog() {
+    const data = await api.request('bills_list', { status: 'HELD', limit: 50 });
+    const held = (data && data.bills) || [];
+    if (!held.length) { toastWarn('Koi hold bill nahi hai.'); return; }
+
+    const body = table([
+      { label: 'Bill', get: (b) => b.bill_no || b.bill_id },
+      { label: 'Customer', get: (b) => b.customer_name || 'Walk-in' },
+      { label: 'Items', get: (b) => b.item_count || '', align: 'right' },
+      { label: 'Amount', get: (b) => money(b.net_amount), align: 'right' },
+      { label: 'Time', get: (b) => fmtDateTime(b.created_at) }
+    ], held, { rowClick: async (b) => {
+      dialog.close(null);
+      try {
+        const full = await api.request('bill_resume', { bill_id: b.bill_id });
+        const bill = full.bill || full;
+        const items = full.items || [];
+        cart.lines = items.map((it) => ({
+          product_id: it.product_id, sku: it.sku, name: it.name,
+          hsn_code: it.hsn_code, unit: it.unit, qty: Number(it.qty),
+          mrp: Number(it.mrp), rate: Number(it.rate),
+          tax_inclusive: it.tax_inclusive === true || it.tax_inclusive === 'true',
+          gst_rate: Number(it.gst_rate), cess_rate: Number(it.cess_rate) || 0,
+          discount_type: it.discount_type || 'NONE',
+          discount_value: Number(it.discount_value) || 0,
+          source: 'RETAIL'
+        }));
+        cart.customer = bill.customer_id
+          ? { customer_id: bill.customer_id, name: bill.customer_name, mobile: bill.customer_mobile }
+          : null;
+        cart.billDiscountType = bill.bill_discount_type || 'NONE';
+        cart.billDiscountValue = Number(bill.bill_discount_value) || 0;
+        cart.heldId = bill.bill_id;
+        drawCart();
+        toastOk('Hold bill wapas cart mein aa gaya.');
+      } catch (err) { toastErr(err.message); }
+    } });
+
+    const dialog = modal({ title: 'Hold bills', body, width: '720px' });
+  }
+
+  /* ---- events ---- */
+  const doSearch = debounce(() => { searchTerm = searchBox.value; drawGrid(); }, 160);
+  searchBox.addEventListener('input', doSearch);
+
+  /* Barcode scanner Enter bhejta hai - exact match ho to seedha cart mein */
+  searchBox.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter') return;
+    ev.preventDefault();
+    const term = searchBox.value.trim().toLowerCase();
+    if (!term) return;
+    const hit = products.find((p) => String(p.barcode || '').toLowerCase() === term)
+             || products.find((p) => String(p.sku || '').toLowerCase() === term);
+    const list = visibleProducts();
+    if (hit) { addToCart(hit); drawCart(); searchBox.value = ''; searchTerm = ''; drawGrid(); }
+    else if (list.length === 1) { addToCart(list[0]); drawCart(); searchBox.value = ''; searchTerm = ''; drawGrid(); }
+    else toastWarn('Ye barcode/SKU nahi mila.');
+  });
+
+  customerBtn.addEventListener('click', () => customerDialog(drawCart));
+
+  shortcut('f2', () => searchBox.focus(), 'Product search');
+  shortcut('f4', () => { if (cart.lines.length) billDiscountDialog(drawCart); }, 'Bill discount');
+  shortcut('f6', () => { if (cart.lines.length) holdBill(); }, 'Bill hold kijiye');
+  shortcut('f7', () => resumeDialog(), 'Hold bill resume');
+  shortcut('f8', () => {
+    if (cart.lines.length && writable) paymentDialog(previewTotals(), afterBill);
+  }, 'Payment screen');
+  shortcut('f9', () => customerDialog(drawCart), 'Customer chuniye');
+
+  /* ---- layout ---- */
+  clear(mount).appendChild(el('div', { class: 'pos' }, [
+    el('div', { class: 'pos__left' }, [
+      el('div', { class: 'pos__search' }, [
+        el('div', { class: 'pos__search-row' }, [
+          searchBox,
+          el('button', { class: 'btn', title: 'Refresh', onClick: loadProducts },
+             [icon('refresh', 16)])
+        ])
+      ]),
+      catsRow,
+      grid
+    ]),
+    el('aside', { class: 'cart' }, [
+      el('div', { class: 'cart__head' }, [
+        customerBtn,
+        el('div', { class: 'spacer' }),
+        el('span', { class: 'faint', text: 'F1 = shortcuts' })
+      ]),
+      cartLines, totalsBox, actionsBox
+    ])
+  ]));
+
+  drawCart();
+  await loadProducts();
+  searchBox.focus();
+}
+
+/* ======================================================================
+ * Dialogs
+ * ==================================================================== */
+
+function lineDiscountDialog(line, redraw) {
+  const type = select([
+    { value: 'NONE', label: 'Koi discount nahi' },
+    { value: 'PCT', label: 'Percent (%)' },
+    { value: 'AMT', label: 'Rupaye (\u20B9)' }
+  ], { value: line.discount_type });
+  const value = input({ type: 'number', step: '0.01', min: '0', class: 'input input--num',
+                        value: String(line.discount_value || '') });
+
+  modal({
+    title: `Discount \u00B7 ${line.name}`,
+    body: el('div', {}, [field('Type', type), field('Value', value)]),
+    width: '380px',
+    actions: [
+      { label: 'Cancel', class: 'btn--ghost' },
+      { label: 'Lagaiye', class: 'btn--primary', onClick: (close) => {
+          line.discount_type = type.value;
+          line.discount_value = type.value === 'NONE' ? 0 : Number(value.value) || 0;
+          close(true); redraw();
+        } }
+    ]
+  });
+}
+
+function billDiscountDialog(redraw) {
+  const type = select([
+    { value: 'NONE', label: 'Koi discount nahi' },
+    { value: 'PCT', label: 'Percent (%)' },
+    { value: 'AMT', label: 'Rupaye (\u20B9)' }
+  ], { value: cart.billDiscountType });
+  const value = input({ type: 'number', step: '0.01', min: '0', class: 'input input--num',
+                        value: String(cart.billDiscountValue || '') });
+  const limit = Number(setting('pos.discount_needs_pin_above', 100));
+
+  modal({
+    title: 'Bill discount',
+    body: el('div', {}, [
+      field('Type', type),
+      field('Value', value),
+      limit > 0 && limit < 100
+        ? el('p', { class: 'faint', text: `${limit}% se zyada discount par manager PIN maanga jayega.` })
+        : null
+    ]),
+    width: '380px',
+    actions: [
+      { label: 'Cancel', class: 'btn--ghost' },
+      { label: 'Lagaiye', class: 'btn--primary', onClick: (close) => {
+          cart.billDiscountType = type.value;
+          cart.billDiscountValue = type.value === 'NONE' ? 0 : Number(value.value) || 0;
+          close(true); redraw();
+        } }
+    ]
+  });
+}
+
+function customerDialog(redraw) {
+  const search = input({ placeholder: 'Naam ya mobile se dhundhiye' });
+  const results = el('div', { class: 'stack--tight mt-3' });
+
+  const draw = (list) => {
+    clear(results);
+    if (!list.length) {
+      results.appendChild(el('p', { class: 'faint', text: 'Koi customer nahi mila.' }));
+      return;
+    }
+    for (const c of list.slice(0, 25)) {
+      results.appendChild(el('button', {
+        class: 'btn btn--ghost btn--block', style: 'justify-content:space-between',
+        onClick: () => {
+          cart.customer = { customer_id: c.customer_id, name: c.name, mobile: c.mobile,
+                            gstin: c.gstin, state_code: c.state_code };
+          dialog.close(true); redraw();
+        }
+      }, [
+        el('span', { text: c.name }),
+        el('span', { class: 'faint',
+                     text: [prettyMobile(c.mobile),
+                            Number(c.balance_due) ? `Due ${money(c.balance_due)}` : '']
+                            .filter(Boolean).join(' \u00B7 ') })
+      ]));
+    }
+  };
+
+  const run = debounce(async () => {
+    const data = await api.tryRequest('customers_list', { search: search.value.trim(), limit: 25 });
+    draw((data && data.customers) || []);
+  }, 220);
+  search.addEventListener('input', run);
+
+  const newName = input({ placeholder: 'Naya customer ka naam' });
+  const newMobile = input({ type: 'tel', placeholder: '98765 43210' });
+
+  const body = el('div', {}, [
+    field('Customer dhundhiye', search),
+    results,
+    el('hr', { style: 'border:0;border-top:1px solid var(--border);margin:16px 0' }),
+    el('p', { class: 'field__label', text: 'Ya bina save kiye naam lagaiye' }),
+    el('div', { class: 'field-row' }, [
+      field('Naam', newName), field('Mobile', newMobile)
+    ])
+  ]);
+
+  const dialog = modal({
+    title: 'Customer', body, width: '560px',
+    actions: [
+      { label: 'Walk-in rakhiye', class: 'btn--ghost', onClick: (close) => {
+          cart.customer = null; close(true); redraw();
+        } },
+      { label: 'Lagaiye', class: 'btn--primary', onClick: (close) => {
+          const name = newName.value.trim();
+          const mobile = normalizeMobile(newMobile.value);
+          if (!name && !mobile) { close(null); return; }
+          if (newMobile.value.trim() && !mobile) {
+            toastErr('Mobile number sahi nahi lag raha.'); return;
+          }
+          cart.customer = { name: name || 'Walk-in', mobile };
+          close(true); redraw();
+        } }
+    ]
+  });
+  run();
+}
+
+function paymentDialog(totals, onDone) {
+  const net = totals.net;
+  const cash = input({ type: 'number', step: '0.01', class: 'input input--num input--big',
+                       value: String(net) });
+  const upi = input({ type: 'number', step: '0.01', class: 'input input--num', value: '' });
+  const card = input({ type: 'number', step: '0.01', class: 'input input--num', value: '' });
+  const credit = input({ type: 'number', step: '0.01', class: 'input input--num', value: '' });
+  const notes = input({ placeholder: 'Note (optional)' });
+  const summary = el('div', { class: 'ticket-box' });
+  const error = el('div', { class: 'banner banner--err', style: 'display:none' });
+
+  const num = (node) => {
+    const v = Number(node.value);
+    return Number.isFinite(v) && v > 0 ? round2(v) : 0;
+  };
+
+  function recalc() {
+    const paid = round2(num(cash) + num(upi) + num(card) + num(credit));
+    const digital = round2(num(upi) + num(card) + num(credit));
+    const change = round2(Math.max(0, paid - net));
+    const short = round2(Math.max(0, net - paid));
+    clear(summary).append(
+      el('div', { class: 'total-row' }, [el('span', { text: 'Bill' }),
+                                         el('span', { text: money(net) })]),
+      el('div', { class: 'total-row' }, [el('span', { text: 'Mila' }),
+                                         el('span', { text: money(paid) })]),
+      el('div', { class: 'total-row total-row--grand' }, [
+        el('span', { text: short > 0 ? 'Baaki' : 'Wapas dena' }),
+        el('span', { text: money(short > 0 ? short : change) })
+      ])
+    );
+    if (digital > net + 0.01) {
+      error.textContent = 'UPI/Card/Udhaar ka total bill se zyada nahi ho sakta.';
+      error.style.display = 'block';
+    } else if (short > 0.01 && !num(credit) && !cart.customer) {
+      error.textContent = 'Paisa kam hai. Udhaar ke liye customer chunna zaroori hai.';
+      error.style.display = 'block';
+    } else {
+      error.style.display = 'none';
+    }
+  }
+
+  [cash, upi, card, credit].forEach((node) => node.addEventListener('input', recalc));
+
+  const quick = el('div', { class: 'btn-row' },
+    [net, Math.ceil(net / 50) * 50, Math.ceil(net / 100) * 100, Math.ceil(net / 500) * 500]
+      .filter((v, i, arr) => v > 0 && arr.indexOf(v) === i)
+      .map((v) => el('button', { class: 'btn btn--sm', text: money(v), type: 'button',
+                                 onClick: () => { cash.value = String(v); recalc(); } })));
+
+  const body = el('div', {}, [
+    error,
+    field('Cash', cash),
+    quick,
+    el('div', { class: 'field-row mt-3' }, [
+      field('UPI', upi), field('Card', card),
+      field('Udhaar (khata)', credit, {
+        hint: cart.customer ? `${cart.customer.name} ke khate mein` : 'Customer chunna hoga'
+      })
+    ]),
+    field('Note', notes),
+    summary
+  ]);
+
+  const dialog = modal({
+    title: 'Payment', body, width: '560px',
+    actions: [
+      { label: 'Cancel', class: 'btn--ghost' },
+      { label: 'Bill banaiye', class: 'btn--primary', onClick: async (close) => {
+          const payments = { cash: num(cash), upi: num(upi), card: num(card), credit: num(credit) };
+          const paid = round2(payments.cash + payments.upi + payments.card + payments.credit);
+          if (paid < net - 0.01) {
+            error.textContent = 'Poora paisa nahi hua. Udhaar daaliye ya amount theek kijiye.';
+            error.style.display = 'block';
+            return;
+          }
+          if (payments.credit > 0 && !cart.customer) {
+            error.textContent = 'Udhaar ke liye customer chunna zaroori hai.';
+            error.style.display = 'block';
+            return;
+          }
+
+          const payload = {
+            items: cart.lines,
+            customer: cart.customer,
+            payments,
+            bill_discount_type: cart.billDiscountType,
+            bill_discount_value: cart.billDiscountValue,
+            notes: notes.value.trim()
+          };
+
+          try {
+            const result = await api.request('bill_create', payload);
+            close(true);
+            toastOk(`Bill ban gaya: ${(result.bill && result.bill.bill_no) || ''}`);
+            onDone(result);
+          } catch (err) {
+            if (err instanceof ApiError && err.code === 'FORBIDDEN'
+                && /pin/i.test(err.message || '')) {
+              const pin = await pinBox('Is discount ke liye manager PIN chahiye');
+              if (!pin) return;
+              try {
+                const result = await api.request('bill_create',
+                  Object.assign({}, payload, { manager_pin: pin }));
+                close(true);
+                toastOk('Bill ban gaya.');
+                onDone(result);
+              } catch (err2) {
+                error.textContent = err2.message; error.style.display = 'block';
+              }
+              return;
+            }
+            if (err instanceof ApiError && err.isQueued) {
+              close(true); toastWarn(err.message); onDone({});
+              return;
+            }
+            error.textContent = err.message;
+            error.style.display = 'block';
+          }
+        } }
+    ]
+  });
+
+  recalc();
+  setTimeout(() => { cash.focus(); cash.select(); }, 60);
+  void dialog;
+}
+
+/* ======================================================================
+ * Bills list
+ * ==================================================================== */
+
+async function renderBills(mount, params, ctx) {
+  const from = input({ type: 'date', value: params.from || todayStr() });
+  const to = input({ type: 'date', value: params.to || todayStr() });
+  const status = select([
+    { value: '', label: 'Sab status' },
+    { value: 'COMPLETED', label: 'Completed' },
+    { value: 'HELD', label: 'Hold' },
+    { value: 'VOID', label: 'Void' }
+  ], { value: params.status || '' });
+  const source = select([
+    { value: '', label: 'Sab counters' },
+    { value: 'RETAIL', label: 'Retail' },
+    { value: 'DINING', label: 'Dining' },
+    { value: 'PARKING', label: 'Parking' }
+  ], { value: params.source || '' });
+  const search = input({ placeholder: 'Bill no / customer / mobile' });
+
+  const listBox = el('div', { class: 'mt-4' });
+  const statsBox = el('div', { class: 'grid grid--stats mb-3' });
+
+  async function load() {
+    clear(listBox).appendChild(spinner());
+    try {
+      const data = await api.request('bills_list', {
+        from: from.value, to: to.value, status: status.value,
+        source: source.value, search: search.value.trim(), limit: 300
+      });
+      const bills = (data && data.bills) || [];
+      const totals = (data && data.totals) || {};
+
+      clear(statsBox).append(
+        el('div', { class: 'stat' }, [
+          el('p', { class: 'stat__label', text: 'Bills' }),
+          el('p', { class: 'stat__value', text: String(bills.length) })
+        ]),
+        el('div', { class: 'stat' }, [
+          el('p', { class: 'stat__label', text: 'Net sale' }),
+          el('p', { class: 'stat__value',
+                    text: money(totals.net || bills.reduce((s, b) =>
+                      s + (String(b.bill_status) === 'COMPLETED' ? Number(b.net_amount) || 0 : 0), 0)) })
+        ]),
+        el('div', { class: 'stat' }, [
+          el('p', { class: 'stat__label', text: 'Void' }),
+          el('p', { class: 'stat__value',
+                    text: String(bills.filter((b) => b.bill_status === 'VOID').length) })
+        ])
+      );
+
+      clear(listBox).appendChild(table([
+        { label: 'Bill no', get: (b) => b.bill_no || b.bill_id, class: 'is-strong' },
+        { label: 'Date', get: (b) => fmtDateTime(b.created_at) },
+        { label: 'Customer', get: (b) => b.customer_name || 'Walk-in' },
+        { label: 'Source', get: (b) => badge(b.source || 'RETAIL', 'info') },
+        { label: 'Status', get: (b) => badge(b.bill_status,
+            b.bill_status === 'COMPLETED' ? 'ok' : (b.bill_status === 'VOID' ? 'err' : 'warn')) },
+        { label: 'Net', get: (b) => money(b.net_amount), align: 'right', class: 'is-strong' }
+      ], bills, {
+        empty: 'Is range mein koi bill nahi.',
+        rowClick: (b) => openBill(b.bill_id, load)
+      }));
+    } catch (err) {
+      clear(listBox).appendChild(emptyState('Bills load nahi hue.', err.message));
+    }
+  }
+
+  [from, to, status, source].forEach((n) => n.addEventListener('change', load));
+  search.addEventListener('input', debounce(load, 300));
+
+  ctx.setActions([
+    can('export_csv') ? el('button', { class: 'btn btn--sm' }, [icon('download', 15), 'CSV'])
+      : null
+  ]);
+  const csvBtn = ctx && null;
+  void csvBtn;
+
+  clear(mount).append(
+    el('div', { class: 'card' }, [
+      el('div', { class: 'field-row' }, [
+        field('From', from), field('To', to),
+        field('Status', status), field('Counter', source), field('Search', search)
+      ])
+    ]),
+    el('div', { class: 'mt-4' }, [statsBox, listBox])
+  );
+
+  await load();
+}
+
+async function openBill(billId, onChange) {
+  let data;
+  try {
+    data = await api.request('bill_get', { bill_id: billId });
+  } catch (err) { toastErr(err.message); return; }
+
+  const bill = data.bill || data;
+  const items = data.items || [];
+
+  const body = el('div', {}, [
+    el('div', { class: 'row', style: 'justify-content:space-between' }, [
+      el('div', {}, [
+        el('h3', { text: bill.bill_no || bill.bill_id }),
+        el('p', { class: 'faint', text: fmtDateTime(bill.created_at) })
+      ]),
+      badge(bill.bill_status, bill.bill_status === 'COMPLETED' ? 'ok'
+        : (bill.bill_status === 'VOID' ? 'err' : 'warn'))
+    ]),
+    el('p', { class: 'mt-3 muted',
+              text: `${bill.customer_name || 'Walk-in'}${bill.customer_mobile ? ' \u00B7 ' + prettyMobile(bill.customer_mobile) : ''}` }),
+    el('div', { class: 'mt-3' }, [table([
+      { label: 'Item', key: 'name' },
+      { label: 'Qty', get: (i) => `${fmtQty(i.qty)} ${i.unit || ''}`, align: 'right' },
+      { label: 'Rate', get: (i) => money(i.rate), align: 'right' },
+      { label: 'GST', get: (i) => `${i.gst_rate || 0}%`, align: 'right' },
+      { label: 'Amount', get: (i) => money(i.line_total || i.net_amount), align: 'right' }
+    ], items)]),
+    el('div', { class: 'cart__totals mt-3' }, [
+      el('div', { class: 'total-row' }, [el('span', { text: 'Taxable' }),
+                                         el('span', { text: money(bill.taxable_amount) })]),
+      el('div', { class: 'total-row' }, [el('span', { text: 'CGST' }),
+                                         el('span', { text: money(bill.cgst_amount) })]),
+      el('div', { class: 'total-row' }, [el('span', { text: 'SGST' }),
+                                         el('span', { text: money(bill.sgst_amount) })]),
+      Number(bill.igst_amount) ? el('div', { class: 'total-row' }, [
+        el('span', { text: 'IGST' }), el('span', { text: money(bill.igst_amount) })]) : el('span'),
+      el('div', { class: 'total-row total-row--grand' }, [
+        el('span', { text: 'Net' }), el('span', { text: money(bill.net_amount) })])
+    ])
+  ]);
+
+  const actions = [{ label: 'Band', class: 'btn--ghost' }];
+
+  if (data.print) {
+    actions.unshift({ label: 'Print', class: 'btn--ghost',
+                      onClick: (close) => { openPrint(data); close(null); } });
+  }
+
+  if (bill.bill_status === 'COMPLETED' && can('bill_void')) {
+    actions.unshift({
+      label: 'Void', class: 'btn--danger',
+      onClick: async (close) => {
+        const reason = await promptReason();
+        if (!reason) return;
+        const pin = await pinBox('Void karne ke liye manager PIN');
+        if (!pin) return;
+        try {
+          await api.request('bill_void', { bill_id: bill.bill_id, reason, manager_pin: pin });
+          toastOk('Bill void ho gaya.');
+          close(true);
+          if (onChange) onChange();
+        } catch (err) { toastErr(err.message); }
+      }
+    });
+  }
+
+  modal({ title: 'Bill', body, width: '720px', actions });
+}
+
+function promptReason() {
+  return new Promise((resolve) => {
+    const reason = input({ placeholder: 'Wajah likhiye (audit log mein jayegi)' });
+    modal({
+      title: 'Wajah', width: '420px',
+      body: el('div', {}, [field('Reason', reason)]),
+      actions: [
+        { label: 'Cancel', class: 'btn--ghost', onClick: (c) => { c(null); resolve(''); } },
+        { label: 'Aage badhiye', class: 'btn--primary', onClick: (c) => {
+            const v = reason.value.trim();
+            if (v.length < 3) { toastErr('Thodi detail likhiye.'); return; }
+            c(true); resolve(v);
+          } }
+      ]
+    });
+  });
+}
+
+/* ======================================================================
+ * Register
+ * ==================================================================== */
+
+export function install() {
+  registerView('RETAIL', {
+    title: 'Billing (POS)',
+    subtitle: 'F1 dabaiye shortcuts ke liye',
+    guard: 'bill_create',
+    flush: true,
+    render: renderPos
+  });
+
+  registerView('BILLS', {
+    title: 'Bills',
+    guard: 'bills_list',
+    render: renderBills
+  });
+}
+
+export { openBill, promptReason };
+export default { install };

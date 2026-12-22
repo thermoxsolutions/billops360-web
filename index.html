@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14764f" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b1512" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="BillOps360 - Billing, GST, dining, parking aur reports, ek hi jagah.">
+  <meta name="color-scheme" content="light dark">
+  <title>BillOps360 - Billing &amp; Operations</title>
+
+  <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/img/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="assets/css/styles.css">
+
+  <link rel="preconnect" href="https://script.google.com" crossorigin>
+</head>
+<body>
+  <div class="progress-bar" id="progress" aria-hidden="true"></div>
+
+  <div id="root">
+    <!-- JS load hone tak ka pehla screen -->
+    <div class="auth">
+      <div class="auth__card">
+        <div class="auth__brand">
+          <div class="nav__logo">B3</div>
+          <div>
+            <div class="nav__biz-name">BillOps360</div>
+            <div class="nav__biz-sub">Billing &amp; Operations</div>
+          </div>
+        </div>
+        <div class="loading">
+          <div class="spinner" aria-hidden="true"></div>
+          <p class="loading__text">App load ho raha hai...</p>
+        </div>
+        <noscript>
+          <div class="banner banner--err">
+            <span class="banner__text">
+              Is app ke liye JavaScript on hona zaroori hai. Browser settings mein
+              JavaScript chalu kijiye aur page refresh kijiye.
+            </span>
+          </div>
+        </noscript>
+      </div>
+    </div>
+  </div>
+
+  <div class="offline-pill">Net nahi hai - entries save ho rahi hain</div>
+
+  <script type="module" src="assets/js/main.js"></script>
+
+  <script nomodule>
+    document.getElementById('root').innerHTML =
+      '<div class="auth"><div class="auth__card">' +
+      '<h1 class="auth__title">Browser purana hai</h1>' +
+      '<p class="auth__sub">BillOps360 ke liye naya browser chahiye. ' +
+      'Chrome, Edge, Firefox ya Safari ka latest version use kijiye.</p>' +
+      '</div></div>';
+  </script>
+</body>
+</html>

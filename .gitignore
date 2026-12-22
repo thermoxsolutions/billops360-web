@@ -1,0 +1,30 @@
+# ------------------------------------------------------------------
+# Secrets NEVER enter this repo. All secrets live in Apps Script
+# Script Properties (PropertiesService.getScriptProperties()).
+# ------------------------------------------------------------------
+.clasp.json
+.clasprc.json
+*.local.json
+secrets.json
+.env
+.env.*
+credentials*.json
+
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+*~
+
+# Node (only used for local tooling / syntax checks)
+node_modules/
+npm-debug.log*
+package-lock.json
+
+# Local exports & backups pulled down for testing
+/exports/
+/backups/
+*.backup.json
