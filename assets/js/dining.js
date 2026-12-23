@@ -266,7 +266,13 @@ async function orderScreen(t, onClose) {
       el('div', { class: 'pos__left' }, [
         typeRow,
         el('div', { class: 'pos__search' }, [search]),
-        catsRow, grid
+        /* Categories run down the side rather than across the top. On a
+           menu of any real size a single row of chips either wraps into
+           three lines or hides most of the menu behind a scroll nobody
+           notices; a rail shows forty categories at once and keeps the
+           same spot on screen for the whole shift, which is what makes a
+           till learnable by muscle memory. */
+        el('div', { class: 'pos__board' }, [catsRow, grid])
       ]),
       el('aside', { class: 'cart' }, [
         el('div', { class: 'cart__head' }, [
@@ -521,12 +527,20 @@ async function orderScreen(t, onClose) {
 
   function drawCats() {
     clear(catsRow);
-    const mk = (label, value) => el('button', {
-      class: `chip${activeCat === value ? ' is-on' : ''}`, text: label,
+    const live = menu.filter((m) => m.is_active !== false && m.is_active !== 'false');
+    /* The count next to a category is the quickest way to see that a menu
+       import worked, or that a whole section has gone sold out. */
+    const mk = (label, value, n) => el('button', {
+      class: `chip${activeCat === value ? ' is-on' : ''}`,
       onClick: () => { activeCat = value; drawCats(); drawMenu(); }
-    });
-    catsRow.appendChild(mk(tr('All'), ''));
-    for (const c of categories) catsRow.appendChild(mk(c, c));
+    }, [
+      el('span', { class: 'chip__label', text: label }),
+      el('span', { class: 'chip__n', text: String(n) })
+    ]);
+    catsRow.appendChild(mk(tr('All'), '', live.length));
+    for (const c of categories) {
+      catsRow.appendChild(mk(c, c, live.filter((m) => m.category === c).length));
+    }
   }
 
   function drawMenu() {

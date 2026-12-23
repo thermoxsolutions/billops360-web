@@ -646,6 +646,45 @@ body.is-offline .offline-pill { display: block; }
   grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
   align-content: start;
 }
+/* ---- the order board: categories down the side, items filling the rest ---- */
+.pos__board {
+  flex: 1 1 auto; min-height: 0;
+  display: grid; grid-template-columns: 186px 1fr;
+}
+.pos__board > .pos__cats {
+  display: flex; flex-direction: column; align-items: stretch;
+  gap: 2px; padding: var(--sp-3) var(--sp-2);
+  overflow-y: auto; border-right: 1px solid var(--border);
+  background: var(--bg-sunken); border-radius: 0;
+}
+.pos__board > .pos__cats .chip {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--sp-2); width: 100%; text-align: left;
+  padding: 10px 12px; border-radius: var(--radius-sm);
+  border-color: transparent; background: transparent;
+  font-size: 0.88rem; font-weight: 560; min-height: 40px;
+}
+.pos__board > .pos__cats .chip:hover { background: var(--bg-raised); }
+.pos__board > .pos__cats .chip.is-on { background: var(--accent); color: var(--accent-text); }
+.chip__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip__n {
+  flex: 0 0 auto; font-size: 0.74rem; font-variant-numeric: tabular-nums;
+  opacity: 0.72; font-weight: 600;
+}
+.pos__board > .pos__items { padding: var(--sp-3); }
+
+/* Below a tablet there is no room for a rail, so the categories go back
+   to a scrolling row and the items take the full width. */
+@media (max-width: 760px) {
+  .pos__board { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .pos__board > .pos__cats {
+    flex-direction: row; overflow-x: auto; overflow-y: hidden;
+    border-right: 0; border-bottom: 1px solid var(--border);
+    padding: var(--sp-2) var(--sp-3);
+  }
+  .pos__board > .pos__cats .chip { width: auto; flex: 0 0 auto; min-height: 36px; }
+}
+
 .prod {
   text-align: left; cursor: pointer;
   background: var(--bg-raised); border: 1px solid var(--border);
@@ -722,9 +761,17 @@ body.is-offline .offline-pill { display: block; }
   font-size: 0.88rem; padding: 2px 0; color: var(--text-soft);
 }
 .total-row span:last-child { font-variant-numeric: tabular-nums; color: var(--text); }
+/* The number the customer is about to be asked for. On a till this is the
+   one figure read across the counter, often upside down, so it is set
+   large enough to be read at arm's length rather than leaned into. */
 .total-row--grand {
-  margin-top: 7px; padding-top: 9px; border-top: 1px dashed var(--border-strong);
-  font-size: 1.22rem; font-weight: 700; color: var(--text);
+  margin-top: 9px; padding-top: 11px; border-top: 1px solid var(--border-strong);
+  font-size: 1.62rem; font-weight: 740; color: var(--text);
+  letter-spacing: -0.015em; align-items: baseline;
+}
+.order-screen .total-row--grand span:first-child {
+  font-size: 0.82rem; font-weight: 600; letter-spacing: 0.05em;
+  text-transform: uppercase; color: var(--text-faint);
 }
 .cart__actions { padding: var(--sp-3) var(--sp-4) var(--sp-4); display: grid; gap: var(--sp-2); }
 .cart__actions .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
