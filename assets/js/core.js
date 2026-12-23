@@ -452,6 +452,9 @@ function openDb() {
       if (!db.objectStoreNames.contains(CONFIG.CACHE_STORE)) {
         db.createObjectStore(CONFIG.CACHE_STORE, { keyPath: 'key' });
       }
+      if (!db.objectStoreNames.contains(CONFIG.LOCALDB_STORE)) {
+        db.createObjectStore(CONFIG.LOCALDB_STORE, { keyPath: 'key' });
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => resolve(null);

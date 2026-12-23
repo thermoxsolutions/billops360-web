@@ -27,9 +27,10 @@ export const CONFIG = {
 
   /* Offline queue */
   QUEUE_DB_NAME: 'billops360',
-  QUEUE_DB_VERSION: 1,
+  QUEUE_DB_VERSION: 2,   /* bumped when the localdb store was added */
   QUEUE_STORE: 'outbox',
   CACHE_STORE: 'cache',
+  LOCALDB_STORE: 'localdb',
   QUEUE_FLUSH_INTERVAL_MS: 15000,
 
   /* Polling */

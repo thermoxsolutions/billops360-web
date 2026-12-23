@@ -12,6 +12,8 @@
 
 import { api, ApiError } from './api.js';
 import { t as tr } from './i18n.js';
+import * as localdb from './localdb.js';
+import { refresh as syncRefresh } from './sync.js';
 import { registerView, shortcut } from './app.js';
 import {
   can, canWrite, setting, settingBool, whyNot
@@ -160,16 +162,32 @@ async function renderPos(mount, params, api_) {
       painted = true;
     };
 
-    const cached = api.cache.peek('products_list', { limit: 500 });
-    if (cached && !force) apply(cached);
-    else clear(grid).appendChild(spinner(tr('Loading products...')));
+    /* The catalogue is on the device, so the counter is usable the moment
+       it opens. Refresh only when asked, or when nothing is held yet. */
+    const held = localdb.rows('products');
+    if (held.length && !force) {
+      apply({ products: held });
+      if (force) await syncRefresh('products');
+      return;
+    }
 
+    clear(grid).appendChild(spinner(tr('Loading products...')));
     try {
-      await api.swr('products_list', { limit: 500 }, apply, { force });
+      const data = await api.request('products_list', { limit: 2000 });
+      await localdb.put('products', data);
+      apply({ products: localdb.rows('products') });
     } catch (err) {
       if (!painted) {
         clear(grid).appendChild(emptyState(tr('Could not load.'), err.message));
       }
+    }
+  }
+
+  /** After a sale, stock moved. Pull the catalogue again, quietly. */
+  async function refreshProducts() {
+    if (await syncRefresh('products')) {
+      products = localdb.rows('products');
+      drawGrid();
     }
   }
 
@@ -366,8 +384,10 @@ async function renderPos(mount, params, api_) {
   async function afterBill(result) {
     resetCart();
     drawCart();
-    loadProducts({ force: true });
+    /* Print first: the customer is standing there. Stock catches up in the
+       background, so the next sale can start immediately. */
     if (result && result.print) openPrint(result);
+    refreshProducts();
   }
 
   /* ---- hold / resume ---- */
@@ -553,7 +573,7 @@ async function renderPos(mount, params, api_) {
         el('div', { class: 'pos__search-row' }, [
           searchBox,
           el('button', { class: 'btn', title: tr('Refresh'),
-                       onClick: () => loadProducts({ force: true }) },
+                       onClick: () => refreshProducts() },
              [icon('refresh', 16)])
         ])
       ]),

@@ -11,6 +11,7 @@
 
 import { api, ApiError } from './api.js';
 import { t as tr } from './i18n.js';
+import * as localdb from './localdb.js';
 import { registerView, shortcut } from './app.js';
 import { can, canWrite, whyNot } from './store.js';
 import {
@@ -325,7 +326,8 @@ async function renderParking(mount, params, ctx) {
 
   /* ---------------- Rates ---------------- */
   async function drawRates() {
-    const data = await api.request('parking_rates_list', {});
+    const held = localdb.rows('parking_rates');
+    const data = held.length ? { rates: held } : await api.request('parking_rates_list', {});
     clear(body).appendChild(table([
       { label: tr('Category'), get: (r) => r.category_name || r.category_code, class: 'is-strong' },
       { label: tr('Type'), get: (r) => r.rate_type || 'SLAB' },

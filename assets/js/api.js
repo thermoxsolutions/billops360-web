@@ -50,7 +50,7 @@ export function onApi(event, handler) {
   return () => listeners.get(event).delete(handler);
 }
 
-function emit(event, payload) {
+export function emitApi(event, payload) {
   const set = listeners.get(event);
   if (!set) return;
   for (const handler of set) {
@@ -75,7 +75,7 @@ let inFlight = 0;
 
 function setBusy(delta) {
   inFlight = Math.max(0, inFlight + delta);
-  emit('busy', inFlight > 0);
+  emitApi('busy', inFlight > 0);
 }
 
 async function send(action, payload, { signal } = {}) {
@@ -146,7 +146,7 @@ async function enqueue(action, payload) {
     last_error: ''
   };
   await idb.put(CONFIG.QUEUE_STORE, item);
-  emit('queue', await queueSize());
+  emitApi('queue', await queueSize());
   return item;
 }
 
@@ -166,7 +166,7 @@ export async function flushQueue({ quiet = true } = {}) {
         if (envelope && envelope.ok) {
           await idb.del(CONFIG.QUEUE_STORE, item.id);
           sent += 1;
-          emit('queue:sent', { action: item.action, data: envelope.data });
+          emitApi('queue:sent', { action: item.action, data: envelope.data });
           continue;
         }
         /* Server ne saaf mana kar diya - dobara bhejne ka fayda nahi */
@@ -174,7 +174,7 @@ export async function flushQueue({ quiet = true } = {}) {
         if (code === 'VALIDATION_ERROR' || code === 'FORBIDDEN' || code === 'CONFLICT') {
           await idb.del(CONFIG.QUEUE_STORE, item.id);
           failed += 1;
-          emit('queue:dropped', { action: item.action, message: envelope && envelope.message });
+          emitApi('queue:dropped', { action: item.action, message: envelope && envelope.message });
           continue;
         }
         if (code === 'UNAUTHORIZED') break; /* login ke baad phir try hoga */
@@ -194,7 +194,7 @@ export async function flushQueue({ quiet = true } = {}) {
     flushing = false;
   }
   const pending = await queueSize();
-  emit('queue', pending);
+  emitApi('queue', pending);
   if (!quiet && sent) toast(tr('{n} pending entries sent.', { n: sent }), 'ok');
   return { sent, failed, pending };
 }
@@ -313,7 +313,7 @@ export const api = {
           const envelope = await send(action, body, { signal });
 
           if (envelope && envelope.ok) {
-            if (envelope.meta) emit('meta', envelope.meta);
+            if (envelope.meta) emitApi('meta', envelope.meta);
             /* Write hui to us se juda cached data turant hata dete hain,
                warna screen par purana stock ya purana balance dikh sakta hai. */
             cache.invalidateFor(action);
@@ -328,9 +328,9 @@ export const api = {
             await sleep(CONFIG.RETRY_BASE_DELAY_MS * Math.pow(2, attempt));
             continue;
           }
-          if (code === 'UNAUTHORIZED') emit('auth:expired', { action });
+          if (code === 'UNAUTHORIZED') emitApi('auth:expired', { action });
           if (code === 'TRIAL_EXPIRED' || code === 'SUSPENDED') {
-            emit('access:blocked', { code, message, meta });
+            emitApi('access:blocked', { code, message, meta });
           }
           throw new ApiError(code, message, meta);
         } catch (err) {
@@ -348,7 +348,7 @@ export const api = {
           tr('Could not reach the server - the entry is saved and will be sent later.'),
           { action });
       }
-      emit('offline', { action });
+      emitApi('offline', { action });
       throw new ApiError('OFFLINE',
         tr('Could not connect to the server. Please check your internet.'),
         { action, cause: String(lastErr && lastErr.message ? lastErr.message : lastErr) });
@@ -385,10 +385,10 @@ export const api = {
  * ==================================================================== */
 
 window.addEventListener('online', () => {
-  emit('online', true);
+  emitApi('online', true);
   flushQueue({ quiet: false });
 });
-window.addEventListener('offline', () => emit('online', false));
+window.addEventListener('offline', () => emitApi('online', false));
 
 setInterval(() => {
   if (navigator.onLine && token()) flushQueue();

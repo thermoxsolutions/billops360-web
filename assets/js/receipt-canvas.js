@@ -14,6 +14,12 @@ import { t as tr } from './i18n.js';
 
 const FONT = '"Noto Sans", "Noto Sans Devanagari", system-ui, sans-serif';
 
+/* Thermal paper is the scarce thing here. A receipt that runs to a foot of
+   roll for three items is both expensive and hard to read: the eye has to
+   travel too far between an item and its amount. Tight leading and real
+   columns fix both. */
+const LEADING = 1.18;
+
 /** A tiny layout cursor: it knows where the next line goes. */
 function sheet(width) {
   const canvas = document.createElement('canvas');
@@ -64,7 +70,7 @@ function sheet(width) {
       api.font(size, weight);
       const maxWidth = width - pad * 2 - indent;
       const lines = wrap(ctx, str, maxWidth);
-      const lineHeight = Math.round(size * 1.32);
+      const lineHeight = Math.round(size * LEADING);
       grow(lines.length * lineHeight + 2);
       for (const lineText of lines) {
         const w = ctx.measureText(lineText).width;
@@ -80,7 +86,7 @@ function sheet(width) {
     /** Label on the left, value hard right, on one line. */
     row(left, right, { size = 22, weight = 'normal' } = {}) {
       api.font(size, weight);
-      const lineHeight = Math.round(size * 1.32);
+      const lineHeight = Math.round(size * LEADING);
       grow(lineHeight + 2);
       const rightStr = String(right === undefined ? '' : right);
       const rightW = ctx.measureText(rightStr).width;
@@ -92,6 +98,34 @@ function sheet(width) {
       if (leftStr !== String(left) && leftStr) leftStr += '…';
       ctx.fillText(leftStr, pad, y);
       ctx.fillText(rightStr, width - pad - rightW, y);
+      y += lineHeight;
+    },
+
+    /**
+     * One line, several columns. Each column is [text, xRight or xLeft,
+     * align]. This is what turns an item list into something the eye can
+     * scan down: every amount sits in the same place.
+     */
+    cols(cells, { size = 20, weight = 'normal' } = {}) {
+      api.font(size, weight);
+      const lineHeight = Math.round(size * LEADING);
+      grow(lineHeight + 2);
+      for (const [text, x, align] of cells) {
+        const str = String(text === undefined || text === null ? '' : text);
+        if (!str) continue;
+        if (align === 'right') {
+          ctx.fillText(str, x - ctx.measureText(str).width, y);
+        } else {
+          /* Clip rather than wrap: a long item name must not push the
+             amount onto its own line. */
+          let cut = str;
+          const limit = cells.find((c) => c[1] > x);
+          const room = (limit ? limit[1] - 48 : width - pad) - x;
+          while (cut.length > 1 && ctx.measureText(cut).width > room) cut = cut.slice(0, -1);
+          if (cut !== str) cut = cut.slice(0, -1) + '\u2026';
+          ctx.fillText(cut, x, y);
+        }
+      }
       y += lineHeight;
     },
 
@@ -163,124 +197,191 @@ function dotsFor(size) {
  */
 export function billCanvas(result, size = '80mm') {
   const width = dotsFor(size);
-  const small = width <= 384;
-  const S = small ? { h: 26, b: 19, s: 17 } : { h: 32, b: 23, s: 20 };
+  const narrow = width <= 384;
+  const S = narrow ? { title: 26, big: 23, body: 19, small: 16 }
+                   : { title: 32, big: 28, body: 22, small: 18 };
   const p = sheet(width);
   const bill = result.bill || {};
   const info = result.print || {};
   const biz = info.business || {};
   const items = result.items || [];
+  const pad = Math.round(width * 0.03);
 
-  p.text(biz.name || 'BillOps360', { size: S.h, weight: 'bold', align: 'center' });
-  if (biz.address) p.text(biz.address, { size: S.s, align: 'center' });
-  const contact = [biz.mobile, biz.email].filter(Boolean).join('  ');
-  if (contact) p.text(contact, { size: S.s, align: 'center' });
-  if (biz.gstin) p.text('GSTIN: ' + biz.gstin, { size: S.s, align: 'center' });
-  if (biz.fssai_no) p.text('FSSAI: ' + biz.fssai_no, { size: S.s, align: 'center' });
-  if (info.copy_label) {
-    p.gap(4);
-    p.text(info.copy_label, { size: S.s, align: 'center' });
+  /* Column edges. On narrow paper the rate column is dropped rather than
+     squeezed: qty and amount are what a customer checks. */
+  const COL = narrow
+    ? { name: pad, qty: width - pad - 120, rate: 0, amount: width - pad }
+    : { name: pad, qty: width - pad - 230, rate: width - pad - 120, amount: width - pad };
+
+  /* ---- who ---- */
+  p.text(biz.name || 'BillOps360', { size: S.title, weight: 'bold', align: 'center' });
+  const where = [biz.address, biz.city].filter(Boolean).join(', ');
+  if (where) p.text(where, { size: S.small, align: 'center' });
+  const reach = [biz.mobile, biz.email].filter(Boolean).join('  |  ');
+  if (reach) p.text(reach, { size: S.small, align: 'center' });
+  const ids = [biz.gstin ? 'GSTIN ' + biz.gstin : '',
+               biz.fssai_no ? 'FSSAI ' + biz.fssai_no : ''].filter(Boolean).join('   ');
+  if (ids) p.text(ids, { size: S.small, align: 'center' });
+  if (info.copy_label) p.text(info.copy_label, { size: S.small, align: 'center' });
+
+  /* ---- the one thing a takeaway customer looks for ---- */
+  if (bill.order_token) {
+    p.gap(6);
+    p.text(tr('Token {token}', { token: bill.order_token }),
+           { size: S.title, weight: 'bold', align: 'center' });
   }
-  p.gap(6);
+
+  p.gap(4);
   p.rule('solid');
 
-  p.row(tr('Bill'), bill.invoice_no || bill.bill_no || bill.bill_id, { size: S.b, weight: 'bold' });
-  p.row(tr('Date'), `${fmtDate(bill.bill_date)} ${String(bill.bill_time || '').slice(0, 5)}`,
-        { size: S.s });
-  if (bill.order_token) {
-    p.gap(4);
-    p.text(tr('Token {token}', { token: bill.order_token }),
-           { size: S.h, weight: 'bold', align: 'center' });
-    p.gap(4);
+  /* ---- which bill ----
+     Paired across the line instead of one label per row: the same facts in
+     half the paper, and still easy to find. */
+  const billNo = str(bill.invoice_no || bill.bill_no || bill.bill_id);
+  const when = `${fmtDate(bill.bill_date)} ${String(bill.bill_time || '').slice(0, 5)}`;
+  if (narrow) {
+    /* On a 58 mm roll the two together clip the invoice number, and the
+       number is the thing anyone comes back with. Give it its own line. */
+    p.text(billNo, { size: S.body, weight: 'bold' });
+    p.text(when, { size: S.small });
+  } else {
+    p.row(billNo, when, { size: S.body, weight: 'bold' });
   }
-  if (bill.order_type) p.row(tr('Order'), orderTypeLabel(bill.order_type), { size: S.s });
-  if (bill.table_name) p.row(tr('Table'), bill.table_name, { size: S.s });
-  if (bill.customer_name) p.row(tr('Customer'), bill.customer_name, { size: S.s });
-  if (bill.customer_mobile) p.row(tr('Mobile'), bill.customer_mobile, { size: S.s });
-  if (bill.customer_gstin) p.row('GSTIN', bill.customer_gstin, { size: S.s });
-  if (bill.delivery_address) {
-    p.text(tr('Deliver to') + ': ' + bill.delivery_address, { size: S.s });
-  }
-  if (bill.user_name) p.row(tr('Billed by'), bill.user_name, { size: S.s });
 
+  const meta = [];
+  if (bill.order_type) meta.push(orderTypeLabel(bill.order_type));
+  if (bill.table_name) meta.push(tr('Table') + ' ' + bill.table_name);
+  if (bill.user_name) meta.push(bill.user_name);
+  if (meta.length) p.text(meta.join('  \u00B7  '), { size: S.small });
+
+  const who = [bill.customer_name, bill.customer_mobile].filter(Boolean).join('  ');
+  if (who) p.text(who, { size: S.small });
+  if (bill.customer_gstin) p.text('GSTIN ' + bill.customer_gstin, { size: S.small });
+  if (bill.delivery_address) {
+    p.text(tr('Deliver to') + ': ' + bill.delivery_address, { size: S.small });
+  }
+
+  /* ---- what was bought ---- */
   p.rule();
+  const header = narrow
+    ? [[tr('Item'), COL.name, 'left'], [tr('Qty'), COL.qty, 'right'],
+       [tr('Amount'), COL.amount, 'right']]
+    : [[tr('Item'), COL.name, 'left'], [tr('Qty'), COL.qty, 'right'],
+       [tr('Rate'), COL.rate, 'right'], [tr('Amount'), COL.amount, 'right']];
+  p.cols(header, { size: S.small, weight: 'bold' });
+  p.rule();
+
   for (const item of items) {
-    p.text(item.name, { size: S.b, weight: 'bold' });
-    const qty = `${trimNum(item.qty)} ${item.unit || ''}`.trim();
-    const rate = money(item.rate);
-    p.row(`   ${qty} x ${rate}`, money(item.line_total), { size: S.s });
+    const line = narrow
+      ? [[item.name, COL.name, 'left'],
+         [trimNum(item.qty), COL.qty, 'right'],
+         [money(item.line_total), COL.amount, 'right']]
+      : [[item.name, COL.name, 'left'],
+         [trimNum(item.qty), COL.qty, 'right'],
+         [money(item.rate), COL.rate, 'right'],
+         [money(item.line_total), COL.amount, 'right']];
+    p.cols(line, { size: S.body });
+
+    /* A second line only when there is genuinely something more to say. */
+    const notes = [];
+    if (narrow) notes.push(`@ ${money(item.rate)}`);
+    if (item.variant) notes.push(item.variant);
+    if (item.hsn_code && info.show_hsn !== false) notes.push('HSN ' + item.hsn_code);
     if (Number(item.discount_amount) > 0) {
-      p.row('   ' + tr('Discount'), '-' + money(item.discount_amount), { size: S.s });
+      notes.push(tr('less') + ' ' + money(item.discount_amount));
+    }
+    if (notes.length) {
+      p.text('  ' + notes.join('  \u00B7  '), { size: S.small, indent: 8 });
     }
   }
-  p.rule();
 
-  p.row(tr('Gross'), money(bill.gross_amount), { size: S.s });
+  /* ---- what it comes to ---- */
+  p.rule();
+  const totalRow = (label, value, opts) =>
+    p.cols([[label, COL.name, 'left'], [value, COL.amount, 'right']],
+           opts || { size: S.body });
+
+  totalRow(tr('Gross'), money(bill.gross_amount), { size: S.small });
   const discount = Number(bill.item_discount_total || 0) + Number(bill.bill_discount_amount || 0);
-  if (discount > 0) p.row(tr('Discount'), '-' + money(discount), { size: S.s });
-  p.row(tr('Taxable'), money(bill.taxable_amount), { size: S.s });
-  if (Number(bill.cgst_amount) > 0) p.row('CGST', money(bill.cgst_amount), { size: S.s });
-  if (Number(bill.sgst_amount) > 0) p.row('SGST', money(bill.sgst_amount), { size: S.s });
-  if (Number(bill.igst_amount) > 0) p.row('IGST', money(bill.igst_amount), { size: S.s });
-  if (Number(bill.cess_amount) > 0) p.row(tr('Cess'), money(bill.cess_amount), { size: S.s });
+  if (discount > 0) totalRow(tr('Discount'), '-' + money(discount), { size: S.small });
+  totalRow(tr('Taxable'), money(bill.taxable_amount), { size: S.small });
+
+  /* The two halves of GST read as one line, which is how a shopkeeper
+     thinks of it, with the split still printed for the accountant. */
+  const cgst = Number(bill.cgst_amount) || 0;
+  const sgst = Number(bill.sgst_amount) || 0;
+  const igst = Number(bill.igst_amount) || 0;
+  if (cgst || sgst) {
+    totalRow(`CGST + SGST`, money(cgst + sgst), { size: S.small });
+  }
+  if (igst) totalRow('IGST', money(igst), { size: S.small });
+  if (Number(bill.cess_amount) > 0) totalRow(tr('Cess'), money(bill.cess_amount), { size: S.small });
   if (Number(bill.service_charge_amount) > 0) {
-    p.row(tr('Service charge'), money(bill.service_charge_amount), { size: S.s });
+    totalRow(tr('Service charge'), money(bill.service_charge_amount), { size: S.small });
   }
   if (Number(bill.packaging_charge) > 0) {
-    p.row(tr('Packaging'), money(bill.packaging_charge), { size: S.s });
+    totalRow(tr('Packaging'), money(bill.packaging_charge), { size: S.small });
   }
   if (Number(bill.delivery_charge) > 0) {
-    p.row(tr('Delivery'), money(bill.delivery_charge), { size: S.s });
+    totalRow(tr('Delivery'), money(bill.delivery_charge), { size: S.small });
   }
-  if (Number(bill.tip_amount) > 0) p.row(tr('Tip'), money(bill.tip_amount), { size: S.s });
+  if (Number(bill.tip_amount) > 0) totalRow(tr('Tip'), money(bill.tip_amount), { size: S.small });
   const roundOff = Number(bill.round_off) || 0;
-  if (roundOff !== 0) p.row(tr('Round off'), money(roundOff), { size: S.s });
+  if (roundOff !== 0) totalRow(tr('Round off'), money(roundOff), { size: S.small });
 
   p.rule('solid');
-  p.row(tr('Total'), money(bill.net_amount), { size: S.h, weight: 'bold' });
+  totalRow(tr('Total'), money(bill.net_amount), { size: S.title, weight: 'bold' });
   p.rule('solid');
 
+  /* ---- how it was paid ---- */
   const paid = [
     [tr('Cash'), bill.paid_cash], [tr('UPI'), bill.paid_upi],
     [tr('Card'), bill.paid_card], [tr('Credit'), bill.paid_credit]
   ].filter(([, v]) => Number(v) > 0);
-  for (const [label, value] of paid) p.row(label, money(value), { size: S.s });
+  for (const [label, value] of paid) totalRow(label, money(value), { size: S.small });
   if (Number(bill.change_returned) > 0) {
-    p.row(tr('Change returned'), money(bill.change_returned), { size: S.s });
+    totalRow(tr('Change returned'), money(bill.change_returned), { size: S.small });
   }
 
   if (info.amount_in_words) {
-    p.gap(4);
-    p.text(info.amount_in_words, { size: S.s });
+    p.gap(3);
+    p.text(info.amount_in_words, { size: S.small });
   }
   if (info.savings && Number(info.savings) > 0) {
     p.gap(4);
     p.text(tr('You saved {amount}', { amount: money(info.savings) }),
-           { size: S.b, weight: 'bold', align: 'center' });
+           { size: S.body, weight: 'bold', align: 'center' });
   }
 
-  if (Array.isArray(info.hsn_summary) && info.hsn_summary.length && !small) {
+  /* ---- the tax summary an accountant needs ---- */
+  if (Array.isArray(info.hsn_summary) && info.hsn_summary.length && !narrow) {
     p.rule();
-    p.text(tr('HSN / SAC summary'), { size: S.s, weight: 'bold' });
+    p.cols([[tr('HSN'), COL.name, 'left'], [tr('Rate'), COL.qty, 'right'],
+            [tr('Taxable'), COL.rate, 'right'], [tr('Tax'), COL.amount, 'right']],
+           { size: S.small, weight: 'bold' });
     for (const h of info.hsn_summary) {
-      p.row(`${h.hsn_code || '-'}  ${Number(h.rate) || 0}%`, money(h.taxable), { size: S.s });
+      /* Prefer the split the server worked out. Fall back to the rate only
+         when it is absent, rather than printing a zero that looks wrong. */
+      const split = (Number(h.cgst) || 0) + (Number(h.sgst) || 0) + (Number(h.igst) || 0);
+      const tax = split || Math.round(Number(h.taxable) * Number(h.rate)) / 100;
+      p.cols([[h.hsn_code || '-', COL.name, 'left'],
+              [`${Number(h.rate) || 0}%`, COL.qty, 'right'],
+              [money(h.taxable), COL.rate, 'right'],
+              [money(tax), COL.amount, 'right']], { size: S.small });
     }
   }
 
-  if (info.terms) { p.rule(); p.text(info.terms, { size: S.s }); }
-  if (info.footer_note) { p.gap(6); p.text(info.footer_note, { size: S.s, align: 'center' }); }
+  if (info.terms) { p.rule(); p.text(info.terms, { size: S.small }); }
+  p.gap(6);
   if (info.upi_id) {
-    p.gap(6);
-    p.text(tr('Pay by UPI: {id}', { id: info.upi_id }), { size: S.s, align: 'center' });
+    p.text(tr('Pay by UPI: {id}', { id: info.upi_id }), { size: S.small, align: 'center' });
   }
-  /* A shop that wrote its own sign-off does not need ours under it. */
-  if (!info.footer_note) {
-    p.gap(6);
-    p.text(tr('Thank you'), { size: S.s, align: 'center' });
-  }
+  p.text(info.footer_note || tr('Thank you'), { size: S.small, align: 'center' });
 
   return p.finish();
 }
+
+function str(v) { return v === undefined || v === null ? '' : String(v); }
 
 /** A kitchen ticket: big, plain and readable across a hot kitchen. */
 export function kotCanvas(kot, size = '80mm') {

@@ -655,7 +655,11 @@ body.is-offline .offline-pill { display: block; }
   padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--border);
   display: flex; align-items: center; gap: var(--sp-2);
 }
-.cart__lines { flex: 1 1 auto; overflow-y: auto; padding: var(--sp-2) 0; }
+/* The lines scroll; everything else holds its height. Without this a cart
+   with two line areas squeezes the totals and the action buttons down to
+   nothing on a short screen, and the Settle button simply is not there. */
+.cart__lines { flex: 1 1 auto; overflow-y: auto; padding: var(--sp-2) 0; min-height: 56px; }
+.cart__head, .cart__totals, .cart__actions, .cart__peek { flex: 0 0 auto; }
 .line {
   display: grid; grid-template-columns: 1fr auto; gap: 2px var(--sp-3);
   padding: 9px var(--sp-4); border-bottom: 1px solid var(--border);

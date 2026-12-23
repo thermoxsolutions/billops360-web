@@ -11,6 +11,7 @@
 
 import { api } from './api.js';
 import { t as tr } from './i18n.js';
+import * as localdb from './localdb.js';
 import { registerView, go } from './app.js';
 import { can } from './store.js';
 import {
@@ -269,8 +270,14 @@ async function renderReports(mount, params, ctx) {
      covers all of them. Adding a report on the server makes it appear here
      with no frontend change. */
   async function drawLibrary() {
-    const catalogue = await api.request('reports_catalog', {});
-    const reports = (catalogue && catalogue.reports) || [];
+    /* The list of reports never changes during a shift, so it is held on
+       the device and the screen opens at once. */
+    let reports = localdb.rows('reports_catalog');
+    if (!reports.length) {
+      const catalogue = await api.request('reports_catalog', {});
+      reports = (catalogue && catalogue.reports) || [];
+      if (reports.length) await localdb.put('reports_catalog', catalogue);
+    }
     if (!reports.length) {
       clear(body).appendChild(emptyState(tr('No reports available.')));
       return;

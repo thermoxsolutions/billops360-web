@@ -7,6 +7,8 @@
 
 import { api } from './api.js';
 import { t as tr, LANGS, getLang, setLang } from './i18n.js';
+import * as localdb from './localdb.js';
+import { refresh as syncRefresh, syncNow, syncState } from './sync.js';
 import { registerView, go, applyTheme } from './app.js';
 import {
   store, can, setting, setSettings, prefs, setPref, setAccess
@@ -14,7 +16,7 @@ import {
 import {
   el, clear, input, select, textarea, field, table, money, badge, toastOk,
   toastErr, modal, emptyState, spinner, normalizeMobile, prettyMobile,
-  fmtDateTime, debounce
+  fmtDateTime, debounce, confirmBox
 } from './core.js';
 import {
   printerPrefs, savePrinterPrefs, bluetoothSupported, builtInLikely,
@@ -245,6 +247,8 @@ async function renderSettings(mount, params, ctx) {
       blurb: 'What you pay for, and what you can add.' },
     { key: 'staff', name: 'Staff & roles', icon: 'people',
       blurb: 'Who can sign in, and what each person may do.' },
+    { key: 'sync', name: 'Offline & sync', icon: 'refresh',
+      blurb: 'What this device holds, and when it last spoke to the server.' },
     { key: 'printing', name: 'Printing', icon: 'print',
       blurb: 'Connect the printer this device prints on.' },
     { key: 'data', name: 'Data & backup', icon: 'download',
@@ -369,6 +373,7 @@ async function renderSettings(mount, params, ctx) {
       await api.request('settings_update', { settings: payload });
       for (const k in pending) delete pending[k];
       toastOk(tr('Settings saved.'));
+      await syncRefresh('settings');
       await load({ force: true });
       drawSaveBar();
       applyLocalPrefs();
@@ -413,6 +418,13 @@ async function renderSettings(mount, params, ctx) {
    * two seconds of blank for no reason.
    */
   async function load({ force = false } = {}) {
+    const held = localdb.whole('settings');
+    if (held && !force) {
+      take(held);
+      drawList();
+      draw();
+      return;
+    }
     let first = true;
     await api.swr('settings_get', {}, (data) => {
       take(data);
@@ -450,6 +462,8 @@ async function renderSettings(mount, params, ctx) {
           el('button', { class: 'btn btn--primary', text: tr('Open staff'),
                          onClick: () => go('STAFF') })
         );
+      } else if (section === 'sync') {
+        clear(paneBox).appendChild(drawSync());
       } else if (section === 'printing') {
         clear(paneBox).appendChild(drawPrinting());
       } else if (section === 'data') {
@@ -597,6 +611,138 @@ async function renderSettings(mount, params, ctx) {
     drawPrintRows();
     box.appendChild(rows);
     return box;
+  }
+
+  /**
+   * What the device is holding, when it last spoke to the server, and a
+   * button to make it do so now. A shop that works offline needs to be
+   * able to see that it is working offline.
+   */
+  function drawSync() {
+    const box = el('div', {});
+    const rows = el('div', { class: 'set-rows' });
+
+    function when(ms) {
+      if (!ms) return tr('Not yet');
+      const mins = Math.round((Date.now() - ms) / 60000);
+      if (mins < 1) return tr('Just now');
+      if (mins < 60) return tr('{n} minutes ago', { n: mins });
+      const hrs = Math.round(mins / 60);
+      return hrs < 24 ? tr('{n} hours ago', { n: hrs })
+                      : tr('{n} days ago', { n: Math.round(hrs / 24) });
+    }
+
+    function paint() {
+      const st = syncState();
+      clear(rows);
+
+      rows.appendChild(el('div', { class: 'set-row' }, [
+        el('div', { class: 'set-row__main' }, [
+          el('span', { class: 'set-row__label', text: tr('Network') }),
+          el('span', { class: 'set-row__help',
+                       text: navigator.onLine
+                         ? tr('Connected. Changes go straight through.')
+                         : tr('No network. Everything is saved on this device and sent when it returns.') })
+        ]),
+        el('div', { class: 'set-row__control' }, [
+          el('span', { class: `badge badge--${navigator.onLine ? 'ok' : 'warn'}`,
+                       text: navigator.onLine ? tr('Online') : tr('Offline') })
+        ])
+      ]));
+
+      rows.appendChild(el('div', { class: 'set-row' }, [
+        el('div', { class: 'set-row__main' }, [
+          el('span', { class: 'set-row__label', text: tr('Last sync') }),
+          st.last_error
+            ? el('span', { class: 'set-row__help', text: st.last_error })
+            : null
+        ]),
+        el('div', { class: 'set-row__control' }, [
+          el('span', { class: 'faint', text: when(st.last_pull) })
+        ])
+      ]));
+
+      rows.appendChild(el('div', { class: 'set-row' }, [
+        el('div', { class: 'set-row__main' }, [
+          el('span', { class: 'set-row__label', text: tr('Waiting to be sent') }),
+          el('span', { class: 'set-row__help',
+                       text: tr('Bills and orders taken while offline. They are never lost.') })
+        ]),
+        el('div', { class: 'set-row__control' }, [
+          el('span', { class: st.pending ? 'badge badge--warn' : 'faint',
+                       text: st.pending ? String(st.pending) : tr('Nothing') })
+        ])
+      ]));
+
+      rows.appendChild(el('div', { class: 'set-row' }, [
+        el('div', { class: 'set-row__main' }, [
+          el('span', { class: 'set-row__label', text: tr('Sync now') }),
+          el('span', { class: 'set-row__help',
+                       text: tr('Happens on its own every few minutes, and whenever the network comes back.') })
+        ]),
+        el('div', { class: 'set-row__control' }, [
+          el('button', {
+            class: 'btn btn--sm btn--primary',
+            text: st.running ? tr('Syncing...') : tr('Sync now'),
+            disabled: st.running || !navigator.onLine,
+            onClick: async () => {
+              paint();
+              const result = await syncNow({ manual: true });
+              toastOk(result.ok ? tr('Everything is up to date.')
+                                : tr('Could not finish. It will try again on its own.'));
+              paint();
+            }
+          })
+        ])
+      ]));
+
+      /* What is actually held, so nobody has to take it on trust. */
+      const held = localdb.summary().filter((d) => d.held);
+      rows.appendChild(el('div', { class: 'set-row' }, [
+        el('div', { class: 'set-row__main' }, [
+          el('span', { class: 'set-row__label', text: tr('Held on this device') }),
+          el('span', { class: 'set-row__help',
+                       text: held.length
+                         ? held.map((d) => `${tr(datasetLabel(d.name))}: ${d.count}`).join(' \u00B7 ')
+                         : tr('Nothing yet. It fills on the first sync.') })
+        ]),
+        el('div', { class: 'set-row__control' }, [
+          el('button', {
+            class: 'btn btn--sm', text: tr('Clear and refetch'),
+            onClick: async () => {
+              const yes = await confirmBox(
+                tr('This clears the copy on this device and fetches it again. Anything waiting to be sent is kept.'),
+                { title: tr('Clear the local copy?'), okLabel: tr('Clear') });
+              if (!yes) return;
+              await localdb.clearAll();
+              await syncNow({ manual: true });
+              toastOk(tr('Fetched again.'));
+              paint();
+            }
+          })
+        ])
+      ]));
+    }
+
+    box.append(
+      el('div', { class: 'set-head' }, [
+        el('h3', { text: tr('Offline & sync') }),
+        el('p', { class: 'faint',
+                  text: tr('The app keeps a copy of your business on this device. That is what makes it open instantly, and what lets it keep billing with no network.') })
+      ]),
+      rows
+    );
+    paint();
+    return box;
+  }
+
+  function datasetLabel(name) {
+    const map = {
+      settings: 'Settings', order_types: 'Order types', products: 'Products',
+      menu: 'Menu', customers: 'Customers', tables: 'Tables', suppliers: 'Suppliers',
+      parking_rates: 'Parking rates', staff: 'Staff', reports_catalog: 'Reports'
+    };
+    return map[name] || name;
   }
 
   function drawData() {

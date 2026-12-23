@@ -9,7 +9,9 @@
 
 import { api, ApiError } from './api.js';
 import { t as tr } from './i18n.js';
+import { refresh as syncRefresh } from './sync.js';
 import { menuForType } from './order-types.js';
+import * as localdb from './localdb.js';
 import { registerView } from './app.js';
 import { can, whyNot, settingBool, settingNum } from './store.js';
 import {
@@ -50,6 +52,12 @@ async function renderDining(mount, params, ctx) {
       drawSections();
       drawGrid();
     };
+    /* Which tables are seated changes minute to minute, so this still asks
+       the server. But the map itself is on the device, so the room is drawn
+       immediately and only the colours catch up. */
+    if (!api.cache.peek('tables_list', {}) && localdb.has('tables')) {
+      apply(localdb.whole('tables') || { tables: localdb.rows('tables') });
+    }
     try {
       await api.swr('tables_list', {}, apply, { ttl: 20000 });
     } catch (err) {
@@ -262,17 +270,32 @@ async function orderScreen(t, onClose) {
     drawMenu();
   }
 
-  async function loadMenu() {
-    if (!api.cache.peek('menu_list', {})) {
+  /**
+   * The menu comes off the device. It is pulled into the local copy at
+   * sign-in and refreshed in the background, so opening a table does not
+   * wait on a two-second round trip.
+   */
+  function loadMenu() {
+    allItems = localdb.rows('menu');
+    menuTotal = allItems.length;
+    applyType();
+    if (!allItems.length && !localdb.has('menu')) {
       clear(grid).appendChild(spinner(tr('Loading the menu...')));
+      /* Nothing held yet: this is the very first run on this device. */
+      api.tryRequest('menu_list', {}).then(async (data) => {
+        if (!data) return;
+        await localdb.put('menu', data);
+        allItems = localdb.rows('menu');
+        menuTotal = Number(data.total_items) || allItems.length;
+        applyType();
+      });
     }
-    await api.swr('menu_list', {}, (data) => {
-      allItems = list(data, 'items').length ? list(data, 'items') : list(data, 'menu');
-      /* The server tells us whether the menu itself is empty or whether this
-         order type simply has nothing on it. They need different answers. */
-      menuTotal = Number(data && data.total_items) || allItems.length;
-      applyType();
-    });
+  }
+
+  /** After an import or an edit, pull the menu again and redraw. */
+  async function refreshMenu() {
+    await syncRefresh('menu');
+    loadMenu();
   }
 
   async function loadOrder() {
@@ -434,7 +457,7 @@ async function orderScreen(t, onClose) {
             toastOk(res && res.added_count
               ? tr('{n} items added to the menu.', { n: res.added_count })
               : tr('Nothing new to bring across.'));
-            await loadMenu();
+            await refreshMenu();
           } catch (err) {
             toastErr(err.message);
             btn.disabled = false;
@@ -549,6 +572,7 @@ async function orderScreen(t, onClose) {
     clear(actionsBox);
     const hasDraft = draft.length > 0;
     const hasOrder = openLines.length > 0;
+    const canSettle = hasOrder && can('dining_settle');
 
     appendAll(actionsBox, [
       el('button', {
@@ -560,11 +584,34 @@ async function orderScreen(t, onClose) {
         el('button', { class: 'btn', text: tr('KOT list'), disabled: !kots.length,
                        onClick: () => kotListDialog(kots, loadOrder) }),
         el('button', { class: 'btn btn--primary', text: tr('Settle / Bill'),
-                       disabled: !hasOrder || !can('dining_settle'),
+                       disabled: !canSettle,
                        onClick: () => settleDialog(orderId, t, openLines, () => {
                          dialog.close(true);
                        }) })
-      ])
+      ]),
+
+      /* A greyed-out button with no reason next to it is the most common
+         way an app looks broken. Say what is missing. */
+      !canSettle ? el('p', { class: 'faint ta-c',
+        text: !can('dining_settle') ? whyNot('dining_settle')
+            : hasDraft ? tr('Send the KOT first, then settle.')
+            : tr('Nothing ordered on this yet.') }) : null,
+
+      /* A table seated by mistake, with nothing ordered, has to be
+         releasable from here. Otherwise it stays red all evening. */
+      (!hasOrder && !hasDraft && t.table_id && can('table_set_status'))
+        ? el('button', {
+            class: 'btn', text: tr('Free this table'),
+            onClick: async () => {
+              try {
+                await api.request('table_set_status',
+                  { table_id: t.table_id, status: 'FREE', guest_count: 0 });
+                toastOk(tr('{name} is free again.', { name: t.table_name }));
+                dialog.close(true);
+              } catch (err) { toastErr(err.message); }
+            }
+          })
+        : null
     ]);
   }
 
@@ -615,7 +662,7 @@ async function orderScreen(t, onClose) {
   search.addEventListener('input', debounce(drawMenu, 180));
 
   await loadTypes();
-  await loadMenu();
+  loadMenu();
   await loadOrder();
   drawDraft();
   search.focus();

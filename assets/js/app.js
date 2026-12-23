@@ -17,6 +17,8 @@ import {
   closeAllModals
 } from './core.js';
 import { icon } from './icons.js';
+import * as localdb from './localdb.js';
+import { configureSync, syncNow, startAutoSync, syncState } from './sync.js';
 import { renderLogin, initAuth, logout, forceChangePassword } from './auth.js';
 import { ROLE_LABEL } from './routes.js';
 
@@ -544,34 +546,29 @@ async function refreshSession() {
  * pehli do-teen screens maangti hain. Uske baad nav par click karte hi
  * screen cache se bhari hui khulti hai.
  */
-function warmupSpecs() {
-  const specs = [];
-  if (can('settings_get')) specs.push({ action: 'settings_get', payload: {} });
-  if (can('dashboard_summary')) {
-    const today = todayStr();
-    specs.push({ action: 'dashboard_summary', payload: { from: today, to: today } });
-  }
-  if (can('products_list')) specs.push({ action: 'products_list', payload: { limit: 500 } });
-  if (can('tables_list')) specs.push({ action: 'tables_list', payload: {} });
-  if (can('menu_list')) specs.push({ action: 'menu_list', payload: {} });
-  /* Which ways this business sells, so a handheld that drops off the
-     network can still start a takeaway or a delivery from cache. */
-  if (can('order_types')) specs.push({ action: 'order_types', payload: {} });
-  if (can('parking_rates_list')) specs.push({ action: 'parking_rates_list', payload: {} });
-  if (can('parking_live_list')) specs.push({ action: 'parking_live_list', payload: {} });
-  if (can('customers_list')) specs.push({ action: 'customers_list', payload: { limit: 400 } });
-  if (can('shift_current')) specs.push({ action: 'shift_current', payload: {} });
-  return specs.slice(0, 10);
-}
 
+/**
+ * Fill the device's copy and keep it fresh.
+ *
+ * The old warm-up fetched a handful of things into a per-query cache, which
+ * missed the moment a screen added a filter. This fills a real local
+ * database instead: every screen reads from it, so every screen opens at
+ * once, and the shop keeps working when the network does not.
+ */
 async function warmCache() {
-  const specs = warmupSpecs();
-  if (!specs.length) return;
-  const loaded = await api.warm(specs);
-  if (loaded) {
-    const settings = api.cache.peek('settings_get', {});
-    if (settings) setSettings(settings.settings || settings || {});
-  }
+  configureSync({ apiModule: api, can });
+  await localdb.hydrate();
+
+  /* Whatever the device already holds is used immediately; the refresh
+     happens behind the screen the person is already looking at. */
+  const held = localdb.whole('settings');
+  if (held && held.settings) setSettings(held.settings);
+
+  syncNow({ manual: false }).then(() => {
+    const fresh = localdb.whole('settings');
+    if (fresh && fresh.settings) setSettings(fresh.settings);
+  });
+  startAutoSync();
 }
 
 /** Hovering a nav item quietly fetches that screen's data. */
@@ -579,19 +576,15 @@ const prefetched = new Set();
 function prefetchFor(key) {
   if (prefetched.has(key) || !navigator.onLine) return;
   prefetched.add(key);
+  /* Only the screens whose data is too large or too live to keep on the
+     device. Everything else already sits in the local copy, so hovering
+     its nav item has nothing to fetch. */
   const map = {
     DASHBOARD: [{ action: 'dashboard_summary', payload: { from: todayStr(), to: todayStr() } }],
-    RETAIL: [{ action: 'products_list', payload: { limit: 500 } }],
-    PRODUCTS: [{ action: 'products_list', payload: { search: '', include_inactive: false, limit: 500 } }],
-    CUSTOMERS: [{ action: 'customers_list', payload: { search: '', dues_only: false, limit: 400 } }],
-    DINING: [{ action: 'tables_list', payload: {} }, { action: 'menu_list', payload: {} }],
     KDS: [{ action: 'kds_feed', payload: { station: '', since_minutes: 240 } }],
-    PARKING: [{ action: 'parking_rates_list', payload: {} }],
     BILLS: [{ action: 'bills_list', payload: { from: todayStr(), to: todayStr(), status: '',
                                                source: '', search: '', limit: 300 } }],
-    SHIFT: [{ action: 'shift_current', payload: {} }],
-    STAFF: [{ action: 'staff_list', payload: {} }],
-    SETTINGS: [{ action: 'settings_get', payload: {} }]
+    SHIFT: [{ action: 'shift_current', payload: {} }]
   };
   const specs = map[key];
   if (specs) api.warm(specs);

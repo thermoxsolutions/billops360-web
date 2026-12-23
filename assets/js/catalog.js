@@ -6,6 +6,8 @@
 
 import { api } from './api.js';
 import { t as tr } from './i18n.js';
+import * as localdb from './localdb.js';
+import { refresh as syncRefresh } from './sync.js';
 import { registerView, shortcut } from './app.js';
 import { can, setting } from './store.js';
 import {
@@ -65,19 +67,40 @@ async function renderProducts(mount, params, ctx) {
              include_inactive: showInactive.checked, limit: 500 };
   }
 
-  async function loadProducts() {
-    const query = productQuery();
-    const cached = api.cache.peek('products_list', query);
-    if (cached) products = list(cached, 'products');
-    const data = await api.swr('products_list', query, (d) => {
-      products = list(d, 'products');
+  /**
+   * Read from the device, filter here, and never wait.
+   *
+   * Searching used to go back to the server because the cache was keyed on
+   * the exact query, so every keystroke missed. The whole catalogue is on
+   * the device now, so filtering is a loop over an array: a few hundred
+   * rows is under a millisecond, against two seconds a round trip.
+   */
+  function loadProducts() {
+    const { search, include_inactive: includeInactive } = productQuery();
+    const term = String(search || '').trim().toLowerCase();
+    products = localdb.rows('products').filter((p) => {
+      if (!includeInactive && p.is_active === false) return false;
+      if (!term) return true;
+      return String(p.name || '').toLowerCase().includes(term)
+          || String(p.sku || '').toLowerCase().includes(term)
+          || String(p.barcode || '').toLowerCase() === term
+          || String(p.category || '').toLowerCase().includes(term);
     });
-    if (data) products = list(data, 'products');
     return products;
   }
 
+  function tabAction(name) {
+    return name === 'lowstock' ? 'low_stock_list'
+         : name === 'ledger' ? 'stock_ledger_list'
+         : 'suppliers_list';
+  }
+
   async function draw() {
-    if (!api.cache.peek('products_list', productQuery())) {
+    /* A spinner only when the device holds nothing yet. Once it has a
+       copy there is nothing to wait for, so there is nothing to spin. */
+    if (tab === 'products' && !localdb.has('products')) {
+      clear(body).appendChild(spinner());
+    } else if (tab !== 'products' && !api.cache.peek(tabAction(tab), {})) {
       clear(body).appendChild(spinner());
     }
     try {
@@ -90,8 +113,8 @@ async function renderProducts(mount, params, ctx) {
     }
   }
 
-  async function drawProducts() {
-    await loadProducts();
+  function drawProducts() {
+    loadProducts();
     clear(body).appendChild(table([
       { label: tr('Name'), key: 'name', class: 'is-strong' },
       { label: tr('SKU'), get: (p) => p.sku || '\u2014' },
@@ -107,11 +130,11 @@ async function renderProducts(mount, params, ctx) {
           if (!Number.isFinite(stock)) return '\u2014';
           const node = el('span', { text: `${fmtQty(stock)} ${p.unit || ''}` });
           if (stock <= 0) node.className = 'strong';
-          return stock <= 0 ? badge('Khatam', 'err')
+          return stock <= 0 ? badge(tr('Out'), 'err')
                : (low && stock <= low ? badge(`${fmtQty(stock)} ${p.unit || ''}`, 'warn') : node);
         } },
       { label: '', get: (p) => p.is_active === false || p.is_active === 'false'
-          ? badge('Off', 'err') : '' }
+          ? badge(tr('Off'), 'err') : '' }
     ], products, {
       empty: tr('No products yet.'),
       rowClick: (p) => productDialog(p, draw)
@@ -466,11 +489,20 @@ async function renderCustomers(mount, params, ctx) {
   const body = el('div', { class: 'mt-4' });
   const stats = el('div', { class: 'grid grid--stats mb-3' });
 
-  async function draw() {
-    const query = { search: search.value.trim(), dues_only: duesOnly.checked, limit: 400 };
-    if (!api.cache.peek('customers_list', query)) clear(body).appendChild(spinner());
-    const paint = (data) => {
-      const rows = list(data, 'customers');
+  function draw() {
+    /* Filtered on the device, so typing a name is instant instead of a
+       round trip per keystroke. */
+    if (!localdb.has('customers')) clear(body).appendChild(spinner());
+    const paint = () => {
+      const term = search.value.trim().toLowerCase();
+      const rows = localdb.rows('customers').filter((c) => {
+        if (duesOnly.checked && !(Number(c.balance_due) > 0)) return false;
+        if (!term) return true;
+        return String(c.name || '').toLowerCase().includes(term)
+            || String(c.mobile || '').includes(term)
+            || String(c.city || '').toLowerCase().includes(term)
+            || String(c.gstin || '').toLowerCase().includes(term);
+      });
       const totalDue = rows.reduce((sum, c) => sum + (Number(c.balance_due) || 0), 0);
 
       appendAll(clear(stats), [
@@ -505,14 +537,10 @@ async function renderCustomers(mount, params, ctx) {
       }));
     };
 
-    try {
-      await api.swr('customers_list', query, paint);
-    } catch (err) {
-      clear(body).appendChild(emptyState(tr('Could not load.'), err.message));
-    }
+    paint();
   }
 
-  search.addEventListener('input', debounce(draw, 280));
+  search.addEventListener('input', debounce(draw, 120));
   duesOnly.addEventListener('change', draw);
 
   ctx.setActions([
@@ -530,7 +558,7 @@ async function renderCustomers(mount, params, ctx) {
     ]),
     stats, body
   ]);
-  await draw();
+  draw();
 }
 
 async function customerSheet(customer, onChange) {
