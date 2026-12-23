@@ -16,7 +16,7 @@ import {
 import {
   el, clear, input, select, textarea, field, table, money, badge, toastOk,
   toastErr, modal, emptyState, spinner, normalizeMobile, prettyMobile,
-  fmtDateTime, debounce, confirmBox
+  fmtDateTime, debounce, confirmBox, hasLocalDb
 } from './core.js';
 import {
   printerPrefs, savePrinterPrefs, bluetoothSupported, builtInLikely,
@@ -626,10 +626,24 @@ async function renderSettings(mount, params, ctx) {
       if (!ms) return tr('Not yet');
       const mins = Math.round((Date.now() - ms) / 60000);
       if (mins < 1) return tr('Just now');
+      if (mins === 1) return tr('1 minute ago');
       if (mins < 60) return tr('{n} minutes ago', { n: mins });
       const hrs = Math.round(mins / 60);
-      return hrs < 24 ? tr('{n} hours ago', { n: hrs })
-                      : tr('{n} days ago', { n: Math.round(hrs / 24) });
+      if (hrs === 1) return tr('1 hour ago');
+      if (hrs < 24) return tr('{n} hours ago', { n: hrs });
+      const days = Math.round(hrs / 24);
+      return days === 1 ? tr('1 day ago') : tr('{n} days ago', { n: days });
+    }
+
+    /* The queue count only moves when a push runs, and a push cannot run
+       while offline. That is exactly when someone wants to know how much
+       is waiting, so read the outbox itself. */
+    let waiting = 0;
+    let durable = true;
+    async function readQueue() {
+      try { waiting = await api.queueSize(); } catch (err) { waiting = 0; }
+      try { durable = await hasLocalDb(); } catch (err) { durable = false; }
+      paint();
     }
 
     function paint() {
@@ -669,8 +683,8 @@ async function renderSettings(mount, params, ctx) {
                        text: tr('Bills and orders taken while offline. They are never lost.') })
         ]),
         el('div', { class: 'set-row__control' }, [
-          el('span', { class: st.pending ? 'badge badge--warn' : 'faint',
-                       text: st.pending ? String(st.pending) : tr('Nothing') })
+          el('span', { class: waiting ? 'badge badge--warn' : 'faint',
+                       text: waiting ? String(waiting) : tr('Nothing') })
         ])
       ]));
 
@@ -690,11 +704,21 @@ async function renderSettings(mount, params, ctx) {
               const result = await syncNow({ manual: true });
               toastOk(result.ok ? tr('Everything is up to date.')
                                 : tr('Could not finish. It will try again on its own.'));
-              paint();
+              readQueue();
             }
           })
         ])
       ]));
+
+      /* A browser with no database cannot keep anything past a reload.
+         Saying so is the difference between an honest offline mode and a
+         promise that quietly breaks. */
+      if (!durable) {
+        rows.appendChild(el('div', { class: 'banner banner--warn' }, [
+          el('span', { class: 'banner__text',
+                       text: tr('This browser will not let the app store anything. Work taken offline is kept only until this tab is closed. A private window often causes this.') })
+        ]));
+      }
 
       /* What is actually held, so nobody has to take it on trust. */
       const held = localdb.summary().filter((d) => d.held);
@@ -733,6 +757,7 @@ async function renderSettings(mount, params, ctx) {
       rows
     );
     paint();
+    readQueue();
     return box;
   }
 

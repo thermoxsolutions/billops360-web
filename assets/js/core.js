@@ -483,29 +483,57 @@ function tx(storeName, mode, fn) {
 }
 
 /**
- * Every method keeps its promised shape even when there is no database:
- * a list is an empty list, a count is zero, a lookup is undefined. A caller
- * that sorts or iterates the result must not have to know.
+ * A stand-in for the database when the browser will not give us one.
+ *
+ * This matters more than it looks. The offline queue tells the person
+ * their bill is saved and will be sent later. If the write went nowhere,
+ * that message is a lie and the sale is gone. Holding it in memory at
+ * least keeps the promise for as long as the tab is open, and the sync
+ * screen says plainly that this browser cannot keep it past a reload.
+ */
+const fallback = new Map();
+
+function fallbackStore(name) {
+  if (!fallback.has(name)) fallback.set(name, new Map());
+  return fallback.get(name);
+}
+
+/**
+ * Every method keeps its promised shape whether or not there is a real
+ * database: a list is an empty list, a count is a number, a lookup is
+ * undefined. A caller that sorts or iterates must not have to know.
  */
 export const idb = {
   async put(storeName, value) {
+    const db = await openDb();
+    if (!db) { fallbackStore(storeName).set(value.key || value.id, value); return value; }
     await tx(storeName, 'readwrite', (store) => store.put(value));
     return value;
   },
   async get(storeName, key) {
+    const db = await openDb();
+    if (!db) return fallbackStore(storeName).get(key);
     return tx(storeName, 'readonly', (store) => store.get(key));
   },
   async all(storeName) {
+    const db = await openDb();
+    if (!db) return [...fallbackStore(storeName).values()];
     const rows = await tx(storeName, 'readonly', (store) => store.getAll());
     return Array.isArray(rows) ? rows : [];
   },
   async del(storeName, key) {
+    const db = await openDb();
+    if (!db) { fallbackStore(storeName).delete(key); return undefined; }
     return tx(storeName, 'readwrite', (store) => store.delete(key));
   },
   async clear(storeName) {
+    const db = await openDb();
+    if (!db) { fallbackStore(storeName).clear(); return undefined; }
     return tx(storeName, 'readwrite', (store) => store.clear());
   },
   async count(storeName) {
+    const db = await openDb();
+    if (!db) return fallbackStore(storeName).size;
     const n = await tx(storeName, 'readonly', (store) => store.count());
     return typeof n === 'number' ? n : 0;
   }
