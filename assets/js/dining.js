@@ -373,40 +373,6 @@ async function orderScreen(t, onClose) {
    * take the money. Which one you are on is the question people were
    * actually asking when they said they could not find how to bill.
    */
-  /**
-   * The exact same arithmetic the server does for an open order, run here so
-   * the total on screen moves the instant an item is sent instead of two
-   * seconds later. The server's figure still overwrites this one when it
-   * lands, so this can never be the version that ends up on a bill.
-   */
-  function localPreview(lines) {
-    let taxable = 0, cgst = 0, sgst = 0;
-    for (const L of lines) {
-      const addonUnit = (L.addons || [])
-        .reduce((sum, a) => sum + (Number(a.price) || 0), 0);
-      const rate = round2((Number(L.price) || 0) + addonUnit);
-      const qtyLeft = L.remaining_qty === undefined ? Number(L.qty) || 0
-                                                    : Number(L.remaining_qty) || 0;
-      const net = round2(qtyLeft * rate);
-      const tax = round2(net * (Number(L.gst_rate) || 0) / 100);
-      const half = round2(tax / 2);
-      taxable = round2(taxable + net);
-      cgst = round2(cgst + half);
-      sgst = round2(sgst + round2(tax - half));
-    }
-    const pct = settingNum('dining.service_charge_pct', 0);
-    const service = settingBool('dining.service_charge_enabled', false) && pct > 0
-      ? round2(taxable * pct / 100) : 0;
-    const packaging = round2(settingNum('dining.packaging_charge', 0));
-    const before = round2(taxable + cgst + sgst + service + packaging);
-    const net = settingBool('tax.round_off', true) ? Math.round(before) : before;
-    return {
-      taxable_amount: taxable, cgst_amount: cgst, sgst_amount: sgst, igst_amount: 0,
-      service_charge_amount: service, packaging_charge: packaging,
-      round_off: round2(net - before), net_amount: net
-    };
-  }
-
   /* An order id minted here, so the first KOT does not have to come back
      before the screen knows what order it is looking at. The server takes
      the id it is given, which is what makes the optimistic draw safe. */
@@ -1030,6 +996,51 @@ function kotListDialog(kots, onChange) {
  * Settle
  * ==================================================================== */
 
+/**
+ * The exact same arithmetic the server does for an open order, run here so
+ * the screen can move the instant something happens instead of seconds
+ * later. The server's figure still overwrites this one whenever it lands,
+ * so this is never the version that ends up on a bill - it is only ever
+ * what is shown while the real one is on its way.
+ *
+ * Charges can be overridden, because the settle screen lets a cashier
+ * change the packaging, the tip and the service charge before taking the
+ * money, and the figure in the Cash box has to follow what they changed.
+ */
+function localPreviewFor(lines, over) {
+  const o = over || {};
+  let taxable = 0, cgst = 0, sgst = 0;
+  for (const L of lines) {
+    const addonUnit = (L.addons || [])
+      .reduce((sum, a) => sum + (Number(a.price) || 0), 0);
+    const rate = round2((Number(L.price) || 0) + addonUnit);
+    const qtyLeft = L.remaining_qty === undefined ? Number(L.qty) || 0
+                                                  : Number(L.remaining_qty) || 0;
+    const net = round2(qtyLeft * rate);
+    const tax = round2(net * (Number(L.gst_rate) || 0) / 100);
+    const half = round2(tax / 2);
+    taxable = round2(taxable + net);
+    cgst = round2(cgst + half);
+    sgst = round2(sgst + round2(tax - half));
+  }
+  const pct = o.servicePct !== undefined ? Number(o.servicePct) || 0
+    : (settingBool('dining.service_charge_enabled', false)
+        ? settingNum('dining.service_charge_pct', 0) : 0);
+  const service = pct > 0 ? round2(taxable * pct / 100) : 0;
+  const packaging = round2(o.packaging !== undefined ? Number(o.packaging) || 0
+                                                     : settingNum('dining.packaging_charge', 0));
+  const tip = round2(Number(o.tip) || 0);
+  const before = round2(taxable + cgst + sgst + service + packaging + tip);
+  const net = settingBool('tax.round_off', true) ? Math.round(before) : before;
+  return {
+    taxable_amount: taxable, cgst_amount: cgst, sgst_amount: sgst, igst_amount: 0,
+    service_charge_amount: service, packaging_charge: packaging, tip_amount: tip,
+    round_off: round2(net - before), net_amount: net
+  };
+}
+
+const localPreview = (lines) => localPreviewFor(lines);
+
 function settleDialog(orderId, t, openLines, onDone) {
   const mode = select([
     { value: 'FULL', label: tr('Whole bill') },
@@ -1045,6 +1056,29 @@ function settleDialog(orderId, t, openLines, onDone) {
                             value: String(settingNum('dining.packaging_charge', 0)) });
   const tip = input({ type: 'number', step: '0.01', class: 'input input--num', value: '' });
   const cash = input({ type: 'number', step: '0.01', class: 'input input--num' });
+
+  /* What the table owes, worked out the same way the running total is, so
+     Cash opens on the right figure. It was blank, which meant every
+     dine-in settle began with a cashier reading the total off the screen
+     and typing it back in - and getting "payment is short" if they
+     mistyped. Most tables pay the whole bill in cash; the ones that do
+     not just overwrite it. */
+  function dueNow() {
+    const preview = localPreviewFor(openLines, {
+      packaging: Number(packaging.value) || 0,
+      tip: Number(tip.value) || 0,
+      servicePct: scEnabled.checked ? (Number(scPct.value) || 0) : 0
+    });
+    return preview.net_amount;
+  }
+
+  function prefillCash() {
+    /* Only while nobody has touched it: a cashier splitting a bill has
+       already typed a part payment and must not have it overwritten. */
+    if (cash.dataset.touched === '1') return;
+    cash.value = String(dueNow());
+  }
+  cash.addEventListener('input', () => { cash.dataset.touched = '1'; });
   const upi = input({ type: 'number', step: '0.01', class: 'input input--num' });
   const card = input({ type: 'number', step: '0.01', class: 'input input--num' });
   const custName = input({ placeholder: tr('Name (optional)') });
@@ -1079,6 +1113,13 @@ function settleDialog(orderId, t, openLines, onDone) {
     itemsWrap.style.display = mode.value === 'ITEMS' ? 'block' : 'none';
     equalWrap.style.display = mode.value === 'EQUAL' ? 'block' : 'none';
   });
+
+  /* Anything that moves the amount due moves what is in the Cash box. */
+  for (const node of [packaging, tip, scPct]) {
+    node.addEventListener('input', prefillCash);
+  }
+  scEnabled.addEventListener('change', prefillCash);
+  prefillCash();
 
   const body = el('div', {}, [
     error,
@@ -1322,5 +1363,11 @@ export function install() {
     title: 'Kitchen display', guard: 'kds_feed', render: renderKds
   });
 }
+
+/* Exported so the amount a table owes can be checked directly. It is the
+   figure the Cash box opens on and the one the running total shows, and
+   it has to agree with what the server computes or a cashier is told a
+   correct payment is short. */
+export { localPreviewFor };
 
 export default { install };
