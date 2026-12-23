@@ -1497,6 +1497,12 @@ kbd {
     width: 22px; height: 22px;
   }
   .access-grid label, .check { min-height: 44px; }
+
+  /* Any tick box, whatever it is wrapped in. A bare 22px box in a table
+     row is a box that gets missed. */
+  input[type="checkbox"], input[type="radio"] { width: 24px; height: 24px; }
+  label:has(> input[type="checkbox"]),
+  label:has(> input[type="radio"]) { min-height: 44px; display: flex; align-items: center; }
 }
 
 @media (max-width: 860px) {
