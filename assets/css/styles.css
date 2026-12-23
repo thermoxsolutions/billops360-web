@@ -783,6 +783,32 @@ body.is-offline .offline-pill { display: block; }
   color: var(--text);
 }
 
+/* A delivery row is read outside, on a phone, in one hand, often in the
+   dark. The address is the biggest thing on it and the one button that is
+   next is the only one that looks like a button. */
+.deliv {
+  display: flex; gap: var(--sp-3); align-items: center;
+  padding: var(--sp-3) var(--sp-4);
+  border: 1.5px solid var(--border-strong); border-radius: var(--radius);
+  background: var(--bg-raised);
+}
+.deliv--done { opacity: 0.62; }
+.deliv__main { flex: 1 1 auto; min-width: 0; }
+.deliv__top { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.deliv__token { font-weight: 740; font-size: 1.02rem; letter-spacing: 0.02em; }
+.deliv__rider { font-size: 0.78rem; color: var(--text-faint); }
+.deliv__addr {
+  margin-top: 3px; font-size: 1.06rem; font-weight: 560; line-height: 1.35;
+  color: var(--text);
+}
+.deliv__meta { margin-top: 3px; font-size: 0.8rem; color: var(--text-faint); }
+.deliv__act { flex: 0 0 auto; display: flex; gap: var(--sp-2); align-items: center; }
+@media (max-width: 640px) {
+  .deliv { flex-direction: column; align-items: stretch; }
+  .deliv__act { justify-content: stretch; }
+  .deliv__act > * { flex: 1 1 auto; }
+}
+
 /* ---- putting a phone on a shop's account ---------------------------- */
 
 /* Six boxes instead of one field: the length is obvious without being

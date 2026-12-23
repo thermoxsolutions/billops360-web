@@ -329,12 +329,20 @@ function api_deviceSignIn_(payload, ctx) {
     new_value: str_(user.full_name) + ' (' + str_(user.role) + ')'
   });
 
+  /* The same shape a password sign-in returns, and for the same reason:
+     the app builds its whole sidebar from the tenant - which modules the
+     shop pays for, what the business is called, where this role should
+     land. Sending only the session and the user signed the waiter in to
+     an app with no business name and no Dining in the menu, which from
+     the floor is indistinguishable from the login not working. */
   return ok_({
     session_token: made.token,
-    user: {
-      user_id: str_(user.user_id), full_name: str_(user.full_name),
-      role: str_(user.role), email: str_(user.email)
-    },
+    user: publicUser_(user),
+    tenant: publicTenant_(ctx.tenant),
+    access: ctx.access,
+    must_reset: bool_(user.must_reset),
+    is_super_admin: false,
+    landing: landingFor_(str_(user.role), ctx.tenant),
     expires_at: made.session.expires_at
   }, {}, 'Welcome, ' + str_(user.full_name) + '.');
 }
@@ -464,4 +472,144 @@ function api_staffSetPin_(payload, ctx) {
              {}, target === ctx.session.user_id
                    ? 'Your PIN is saved.'
                    : str_(user.full_name) + ' can now sign in with that PIN.');
+}
+
+/******************************************************************************
+ * Deliveries - the rider's half of the app.
+ * ---------------------------------------------------------------------------
+ * A delivery order is a KOT with an address on it. The kitchen cooks it the
+ * same way it cooks everything else; what differs is what happens after
+ * READY, and that part had nowhere to live: no role for the person who
+ * carries the food, no screen for them, and no way to record that an order
+ * had left the shop or reached the customer.
+ *
+ * So two states past READY - OUT, meaning a named rider has it, and
+ * DELIVERED - and a list that shows a rider only what is theirs to do.
+ *****************************************************************************/
+
+/** ACTION delivery_list - what is waiting, what is out, what is done today. */
+function api_deliveryList_(payload, ctx) {
+  /* A rider only ever cares about today; yesterday's deliveries are the
+     shop's history, not their round. */
+  var today = todayStr_(ctx.now);
+  var rows = ctx.repo.readAll(TT.KOT);
+  var mine = str_(payload.mine_only) === 'true' || payload.mine_only === true;
+
+  var out = [];
+  for (var i = 0; i < rows.length; i++) {
+    var k = rows[i];
+    if (str_(k.order_type) !== 'DELIVERY') continue;
+    if (str_(k.status) === 'CANCELLED') continue;
+    if (str_(k.placed_at).substring(0, 10) !== today) continue;
+
+    /* A rider sees everything unclaimed plus whatever is already theirs;
+       an order somebody else is carrying is not their problem. */
+    var rider = str_(k.delivery_rider);
+    if (mine && rider && rider !== str_(ctx.session.full_name)) continue;
+
+    var items = jsonParse_(k.items_json, []) || [];
+    var amount = 0;
+    for (var j = 0; j < items.length; j++) {
+      var addon = 0;
+      var adds = items[j].addons || [];
+      for (var a = 0; a < adds.length; a++) addon += num_(adds[a].price);
+      amount = round2_(amount + num_(items[j].qty) * round2_(num_(items[j].price) + addon));
+    }
+
+    out.push({
+      kot_id: str_(k.kot_id), kot_no: str_(k.kot_no), order_id: str_(k.order_id),
+      order_token: str_(k.order_token), status: str_(k.status),
+      customer_name: str_(k.customer_name), customer_mobile: str_(k.delivery_mobile)
+                                            || str_(k.customer_mobile),
+      address: str_(k.delivery_address), rider: rider,
+      item_count: items.length, amount: amount,
+      placed_at: str_(k.placed_at), ready_at: str_(k.ready_at),
+      billed: !!str_(k.bill_id)
+    });
+  }
+
+  out.sort(function (a, b) { return a.placed_at < b.placed_at ? 1 : -1; });
+
+  var counts = { COOKING: 0, READY: 0, OUT: 0, DELIVERED: 0 };
+  for (var c = 0; c < out.length; c++) {
+    var st = out[c].status;
+    if (st === 'OUT') counts.OUT++;
+    else if (st === 'DELIVERED') counts.DELIVERED++;
+    else if (st === 'READY') counts.READY++;
+    else counts.COOKING++;
+  }
+
+  return ok_({ orders: out, counts: counts, count: out.length,
+               me: str_(ctx.session.full_name) });
+}
+
+/**
+ * ACTION delivery_take - a rider picks an order up.
+ *
+ * Claiming writes the rider's name on it, which is what stops two riders
+ * leaving with the same order and what lets a shop answer "who has it?"
+ * when a customer rings.
+ */
+function api_deliveryTake_(payload, ctx) {
+  requireFields_(payload, ['kot_id']);
+  var repo = ctx.repo;
+  var rowNum = repo.findRow(TT.KOT, 'kot_id', str_(payload.kot_id));
+  if (!rowNum) throw appError_(CODE.NOT_FOUND, 'That order is not here.');
+  var kot = repo.getRow(TT.KOT, rowNum);
+
+  if (str_(kot.order_type) !== 'DELIVERY') {
+    throw appError_(CODE.VALIDATION_ERROR, 'That is not a delivery order.');
+  }
+  if (str_(kot.status) === 'CANCELLED') {
+    throw appError_(CODE.CONFLICT, 'That order was cancelled.');
+  }
+  if (str_(kot.status) === 'DELIVERED') {
+    throw appError_(CODE.CONFLICT, 'That order has already been delivered.');
+  }
+
+  var held = str_(kot.delivery_rider);
+  var me = str_(ctx.session.full_name);
+  if (held && held !== me) {
+    throw appError_(CODE.CONFLICT, held + ' already has that order.');
+  }
+
+  repo.updateRow(TT.KOT, rowNum, {
+    status: 'OUT', delivery_rider: me, served_at: nowIso_(ctx.now)
+  });
+
+  tenantAudit_(ctx, { module: 'DINING', action: 'DELIVERY_TAKEN', entity: 'KOT',
+                      entity_id: str_(kot.kot_id), new_value: me });
+
+  return ok_({ kot_id: str_(kot.kot_id), status: 'OUT', rider: me },
+             {}, 'Order ' + str_(kot.kot_no) + ' is with you.');
+}
+
+/** ACTION delivery_done - the customer has it. */
+function api_deliveryDone_(payload, ctx) {
+  requireFields_(payload, ['kot_id']);
+  var repo = ctx.repo;
+  var rowNum = repo.findRow(TT.KOT, 'kot_id', str_(payload.kot_id));
+  if (!rowNum) throw appError_(CODE.NOT_FOUND, 'That order is not here.');
+  var kot = repo.getRow(TT.KOT, rowNum);
+
+  if (str_(kot.status) === 'CANCELLED') {
+    throw appError_(CODE.CONFLICT, 'That order was cancelled.');
+  }
+  var held = str_(kot.delivery_rider);
+  var me = str_(ctx.session.full_name);
+  /* A manager closing up has to be able to finish an order the rider
+     forgot to mark; a rider may only close their own. */
+  if (held && held !== me && ctx.role !== ROLE.OWNER && ctx.role !== ROLE.MANAGER) {
+    throw appError_(CODE.FORBIDDEN, held + ' has that order, not you.');
+  }
+
+  repo.updateRow(TT.KOT, rowNum, {
+    status: 'DELIVERED', served_at: str_(kot.served_at) || nowIso_(ctx.now)
+  });
+
+  tenantAudit_(ctx, { module: 'DINING', action: 'DELIVERY_DONE', entity: 'KOT',
+                      entity_id: str_(kot.kot_id), new_value: me });
+
+  return ok_({ kot_id: str_(kot.kot_id), status: 'DELIVERED' },
+             {}, 'Marked delivered.');
 }

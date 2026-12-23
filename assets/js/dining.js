@@ -17,7 +17,7 @@ import { can, whyNot, settingBool, settingNum } from './store.js';
 import {
   appendAll, el, clear, input, select, field, table, money, qty as fmtQty, badge,
   toastOk, toastErr, toastWarn, modal, pinBox, emptyState, spinner, registerPanel,
-  debounce, round2, humanDuration, fmtTime, normalizeMobile
+  debounce, round2, humanDuration, fmtTime, normalizeMobile, prettyMobile
 } from './core.js';
 import { icon } from './icons.js';
 import { openPrint, printKot } from './print.js';
@@ -1379,12 +1379,144 @@ function ticketCard(k, onChange) {
  * Register
  * ==================================================================== */
 
+/* ======================================================================
+ * Deliveries - the rider's screen
+ * ----------------------------------------------------------------------
+ * One list, big rows, three things on each: where it goes, who it is for,
+ * and the one button that is next. A rider is holding a phone in one hand
+ * and a bag in the other, usually outside, often in the dark.
+ * ==================================================================== */
+
+async function renderDeliveries(mount, params, ctx) {
+  const list = el('div', { class: 'stack' });
+  const counts = el('div', { class: 'stat-row' });
+  const onlyMine = el('input', { type: 'checkbox', class: 'switch__input' });
+  onlyMine.checked = ctx.role === 'DELIVERY';
+
+  const head = el('div', { class: 'btn-row mb-3' }, [
+    el('label', { class: 'check' }, [
+      onlyMine, el('span', { text: tr('Only mine') })
+    ]),
+    el('button', { class: 'btn', text: tr('Refresh'), onClick: () => load() })
+  ]);
+  mount.append(counts, head, list);
+  onlyMine.addEventListener('change', () => load());
+
+  let timer = null;
+  await load();
+  /* The kitchen marks things ready while the rider is out; the list has
+     to notice without being asked. */
+  timer = setInterval(() => load().catch(() => {}), 20000);
+
+  async function load() {
+    let data;
+    try {
+      data = await api.request('delivery_list', { mine_only: onlyMine.checked });
+    } catch (err) {
+      clear(list).appendChild(el('p', { class: 'banner banner--err', text: err.message }));
+      return;
+    }
+    const c = data.counts || {};
+    clear(counts).append(
+      stat(tr('Cooking'), c.COOKING || 0),
+      stat(tr('Ready to pick up'), c.READY || 0),
+      stat(tr('Out for delivery'), c.OUT || 0),
+      stat(tr('Delivered'), c.DELIVERED || 0)
+    );
+
+    clear(list);
+    if (!data.orders.length) {
+      list.appendChild(emptyState(tr('No deliveries today.'),
+        tr('Orders with an address on them show up here.')));
+      return;
+    }
+    for (const o of data.orders) list.appendChild(row(o, data.me));
+  }
+
+  function stat(label, n) {
+    return el('div', { class: 'stat' }, [
+      el('div', { class: 'stat__label', text: label }),
+      el('div', { class: 'stat__value', text: String(n) })
+    ]);
+  }
+
+  function row(o, me) {
+    const ready = o.status === 'READY';
+    const out = o.status === 'OUT';
+    const done = o.status === 'DELIVERED';
+    const mine = o.rider && o.rider === me;
+
+    const act = done
+      ? el('span', { class: 'badge badge--ok', text: tr('Delivered') })
+      : out
+        ? el('button', { class: 'btn btn--primary btn--lg',
+                         text: mine ? tr('Delivered') : tr('Mark delivered'),
+                         onClick: (ev) => move(ev, 'delivery_done', o) })
+        : el('button', { class: 'btn btn--primary btn--lg', text: tr('Pick up'),
+                         disabled: !ready,
+                         title: ready ? '' : tr('The kitchen has not finished it yet.'),
+                         onClick: (ev) => move(ev, 'delivery_take', o) });
+
+    return el('div', { class: `deliv${done ? ' deliv--done' : ''}` }, [
+      el('div', { class: 'deliv__main' }, [
+        el('div', { class: 'deliv__top' }, [
+          el('span', { class: 'deliv__token',
+                       text: o.order_token || o.kot_no || '' }),
+          badge(stageWord(o.status), done ? 'ok' : out ? 'warn' : ready ? 'ok' : 'muted'),
+          o.rider ? el('span', { class: 'deliv__rider',
+                                 text: tr('with {name}', { name: o.rider }) }) : null
+        ]),
+        el('div', { class: 'deliv__addr', text: o.address || tr('No address on this order') }),
+        el('div', { class: 'deliv__meta', text: [
+          o.customer_name, prettyMobile(o.customer_mobile),
+          tr('{n} items', { n: o.item_count }), money(o.amount)
+        ].filter(Boolean).join('  \u00B7  ') })
+      ]),
+      el('div', { class: 'deliv__act' }, [
+        o.customer_mobile
+          ? el('a', { class: 'btn', href: `tel:${o.customer_mobile}`, text: tr('Call') })
+          : null,
+        act
+      ])
+    ]);
+  }
+
+  function stageWord(status) {
+    if (status === 'DELIVERED') return tr('Delivered');
+    if (status === 'OUT') return tr('Out for delivery');
+    if (status === 'READY') return tr('Ready to pick up');
+    return tr('Cooking');
+  }
+
+  async function move(ev, action, o) {
+    const btn = ev.currentTarget;
+    const was = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = tr('\u2026');
+    try {
+      const res = await api.request(action, { kot_id: o.kot_id });
+      toastOk(res && res.message ? res.message : tr('Done.'));
+      await load();
+    } catch (err) {
+      toastErr(err.message);
+      btn.disabled = false;
+      btn.textContent = was;
+    }
+  }
+
+  return () => { if (timer) clearInterval(timer); };
+}
+
 export function install() {
   registerView('DINING', {
     title: 'Dining', subtitle: 'Table map', guard: 'tables_list', render: renderDining
   });
   registerView('KDS', {
     title: 'Kitchen display', guard: 'kds_feed', render: renderKds
+  });
+  registerView('DELIVERIES', {
+    title: 'Deliveries', subtitle: 'Orders going out',
+    guard: 'delivery_list', render: renderDeliveries
   });
 }
 

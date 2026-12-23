@@ -982,6 +982,7 @@ function api_login_(payload, ctx) {
 function landingFor_(role, tenant) {
   if (role === ROLE.KITCHEN) return 'KDS';
   if (role === ROLE.WAITER) return 'DINING';
+  if (role === ROLE.DELIVERY) return 'DELIVERIES';
   if (role === ROLE.PARKING_OP) return 'PARKING';
   if (role === ROLE.ACCOUNTANT) return 'REPORTS';
   var type = str_(tenant.business_type);

@@ -104,16 +104,20 @@ var ROLE = {
   CASHIER: 'CASHIER',
   WAITER: 'WAITER',
   KITCHEN: 'KITCHEN',
+  /* The person who carries the food. Their whole job is the list of
+     orders with an address on them, so they get a role of their own
+     rather than being a waiter who can also open the till. */
+  DELIVERY: 'DELIVERY',
   PARKING_OP: 'PARKING_OP',
   ACCOUNTANT: 'ACCOUNTANT'
 };
 
 var TENANT_ROLES = [ROLE.OWNER, ROLE.MANAGER, ROLE.CASHIER, ROLE.WAITER,
-                    ROLE.KITCHEN, ROLE.PARKING_OP, ROLE.ACCOUNTANT];
+                    ROLE.KITCHEN, ROLE.DELIVERY, ROLE.PARKING_OP, ROLE.ACCOUNTANT];
 
 /* Roles an OWNER is allowed to create inside their own tenant. */
 var STAFF_ROLES = [ROLE.MANAGER, ROLE.CASHIER, ROLE.WAITER, ROLE.KITCHEN,
-                   ROLE.PARKING_OP, ROLE.ACCOUNTANT];
+                   ROLE.DELIVERY, ROLE.PARKING_OP, ROLE.ACCOUNTANT];
 
 var TENANT_STATUS = {
   TRIAL: 'TRIAL',
@@ -1627,6 +1631,7 @@ function ROUTES_() {
   var BILLING = [ROLE.OWNER, ROLE.MANAGER, ROLE.CASHIER];
   var FLOOR = [ROLE.OWNER, ROLE.MANAGER, ROLE.WAITER, ROLE.CASHIER];
   var KITCHEN = [ROLE.OWNER, ROLE.MANAGER, ROLE.KITCHEN, ROLE.WAITER];
+  var RIDERS = [ROLE.OWNER, ROLE.MANAGER, ROLE.DELIVERY, ROLE.CASHIER];
   var PARK = [ROLE.OWNER, ROLE.MANAGER, ROLE.PARKING_OP, ROLE.CASHIER];
   var BOOKS = [ROLE.OWNER, ROLE.MANAGER, ROLE.ACCOUNTANT];
 
@@ -1660,6 +1665,14 @@ function ROUTES_() {
     'device_staff':           { auth: 'session', device: true, fn: api_deviceStaff_ },
     'device_sign_in':         { auth: 'session', device: true, fn: api_deviceSignIn_ },
     'device_enrol':           { auth: 'session', fn: api_deviceEnrol_ },
+
+    /* ---------- deliveries -------------------------------------------- */
+    'delivery_list':          { auth: 'session', roles: RIDERS, module: 'dining',
+                                fn: api_deliveryList_ },
+    'delivery_take':          { auth: 'session', roles: RIDERS, module: 'dining',
+                                write: true, fn: api_deliveryTake_ },
+    'delivery_done':          { auth: 'session', roles: RIDERS, module: 'dining',
+                                write: true, fn: api_deliveryDone_ },
     'device_list':            { auth: 'session', roles: MGMT, fn: api_deviceList_ },
     'device_revoke':          { auth: 'session', roles: MGMT, fn: api_deviceRevoke_ },
 

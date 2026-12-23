@@ -35,7 +35,7 @@ export function registerView(key, def) {
 }
 
 const NAV_ORDER = [
-  'DASHBOARD', 'RETAIL', 'DINING', 'KDS', 'PARKING',
+  'DASHBOARD', 'RETAIL', 'DINING', 'KDS', 'DELIVERIES', 'PARKING',
   'PRODUCTS', 'CUSTOMERS', 'BILLS', 'SHIFT',
   'REPORTS', 'WHATSAPP', 'STAFF', 'SETTINGS', 'ADMIN'
 ];
@@ -207,6 +207,8 @@ function navDefs() {
   add('RETAIL', tr('Billing'), 'cart', hasModule('retail') && can('bills_list'), tr('Today'));
   add('DINING', tr('Dining'), 'dining', hasModule('dining') && can('tables_list'), tr('Today'));
   add('KDS', tr('Kitchen'), 'fire', hasModule('dining') && can('kds_feed'), tr('Today'));
+  add('DELIVERIES', tr('Deliveries'), 'ticket',
+      hasModule('dining') && can('delivery_list'), tr('Today'));
   add('PARKING', tr('Parking'), 'parking', hasModule('parking') && can('parking_live_list'), tr('Today'));
   add('SHIFT', tr('Day close'), 'clock', can('shift_current'), tr('Today'));
 

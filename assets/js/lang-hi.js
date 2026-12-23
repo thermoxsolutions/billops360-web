@@ -1355,6 +1355,23 @@ export const HI = {
   'That bill did not save: {why}': 'वह बिल सेव नहीं हुआ: {why}',
   'Settling the table…': 'टेबल सेटल हो रही है…',
   'That table did not settle: {why}': 'वह टेबल सेटल नहीं हुई: {why}',
+  'Deliveries': 'डिलीवरी',
+  'Orders going out': 'बाहर जाने वाले ऑर्डर',
+  'Only mine': 'सिर्फ़ मेरे',
+  'Cooking': 'बन रहा है',
+  'Ready to pick up': 'उठाने को तैयार',
+  'Out for delivery': 'डिलीवरी पर गया',
+  'Delivered': 'पहुँचा दिया',
+  'No deliveries today.': 'आज कोई डिलीवरी नहीं।',
+  'Orders with an address on them show up here.': 'जिन ऑर्डर पर पता होता है वे यहाँ आते हैं।',
+  'Pick up': 'उठाएँ',
+  'Mark delivered': 'पहुँचा हुआ लगाएँ',
+  'The kitchen has not finished it yet.': 'रसोई ने अभी तैयार नहीं किया।',
+  'No address on this order': 'इस ऑर्डर पर पता नहीं है',
+  'with {name}': '{name} के पास',
+  '{n} items': '{n} चीज़ें',
+  'Call': 'कॉल',
+  'Done.': 'हो गया।',
 };
 
 export default HI;

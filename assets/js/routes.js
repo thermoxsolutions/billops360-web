@@ -40,6 +40,12 @@ export const ROUTES = {
   "login": {
     "auth": "none"
   },
+  "device_join": {
+    "auth": "none"
+  },
+  "device_request_code": {
+    "auth": "none"
+  },
   "forgot_password_start": {
     "auth": "none"
   },
@@ -56,6 +62,71 @@ export const ROUTES = {
     "auth": "session"
   },
   "set_manager_pin": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER"
+    ]
+  },
+  "staff_set_pin": {
+    "auth": "session"
+  },
+  "device_code_create": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER"
+    ]
+  },
+  "device_staff": {
+    "auth": "session"
+  },
+  "device_sign_in": {
+    "auth": "session"
+  },
+  "device_enrol": {
+    "auth": "session"
+  },
+  "delivery_list": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "DELIVERY",
+      "CASHIER"
+    ],
+    "module": "dining"
+  },
+  "delivery_take": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "DELIVERY",
+      "CASHIER"
+    ],
+    "write": true,
+    "module": "dining"
+  },
+  "delivery_done": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "DELIVERY",
+      "CASHIER"
+    ],
+    "write": true,
+    "module": "dining"
+  },
+  "device_list": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER"
+    ]
+  },
+  "device_revoke": {
     "auth": "session",
     "roles": [
       "OWNER",
@@ -150,6 +221,7 @@ export const ROUTES = {
       "CASHIER",
       "WAITER",
       "KITCHEN",
+      "DELIVERY",
       "PARKING_OP",
       "ACCOUNTANT"
     ]
@@ -170,6 +242,7 @@ export const ROUTES = {
       "CASHIER",
       "WAITER",
       "KITCHEN",
+      "DELIVERY",
       "PARKING_OP",
       "ACCOUNTANT"
     ],
@@ -228,6 +301,7 @@ export const ROUTES = {
       "CASHIER",
       "WAITER",
       "KITCHEN",
+      "DELIVERY",
       "PARKING_OP",
       "ACCOUNTANT"
     ],
@@ -267,6 +341,7 @@ export const ROUTES = {
       "CASHIER",
       "WAITER",
       "KITCHEN",
+      "DELIVERY",
       "PARKING_OP",
       "ACCOUNTANT"
     ]
@@ -339,6 +414,7 @@ export const ROUTES = {
       "CASHIER",
       "WAITER",
       "KITCHEN",
+      "DELIVERY",
       "PARKING_OP",
       "ACCOUNTANT"
     ]
@@ -351,6 +427,7 @@ export const ROUTES = {
       "CASHIER",
       "WAITER",
       "KITCHEN",
+      "DELIVERY",
       "PARKING_OP",
       "ACCOUNTANT"
     ]
@@ -379,6 +456,7 @@ export const ROUTES = {
       "CASHIER",
       "WAITER",
       "KITCHEN",
+      "DELIVERY",
       "PARKING_OP",
       "ACCOUNTANT"
     ],
@@ -434,6 +512,7 @@ export const ROUTES = {
       "CASHIER",
       "WAITER",
       "KITCHEN",
+      "DELIVERY",
       "PARKING_OP",
       "ACCOUNTANT"
     ],
@@ -491,6 +570,7 @@ export const ROUTES = {
       "CASHIER",
       "WAITER",
       "KITCHEN",
+      "DELIVERY",
       "PARKING_OP",
       "ACCOUNTANT"
     ],
@@ -536,6 +616,7 @@ export const ROUTES = {
       "CASHIER",
       "WAITER",
       "KITCHEN",
+      "DELIVERY",
       "PARKING_OP",
       "ACCOUNTANT"
     ],
@@ -567,6 +648,7 @@ export const ROUTES = {
       "CASHIER",
       "WAITER",
       "KITCHEN",
+      "DELIVERY",
       "PARKING_OP",
       "ACCOUNTANT"
     ],
@@ -631,6 +713,7 @@ export const ROUTES = {
       "CASHIER",
       "WAITER",
       "KITCHEN",
+      "DELIVERY",
       "PARKING_OP",
       "ACCOUNTANT"
     ],
@@ -644,6 +727,7 @@ export const ROUTES = {
       "CASHIER",
       "WAITER",
       "KITCHEN",
+      "DELIVERY",
       "PARKING_OP",
       "ACCOUNTANT"
     ],
@@ -688,6 +772,7 @@ export const ROUTES = {
       "CASHIER",
       "WAITER",
       "KITCHEN",
+      "DELIVERY",
       "PARKING_OP",
       "ACCOUNTANT"
     ]
@@ -743,6 +828,7 @@ export const ROUTES = {
       "CASHIER",
       "WAITER",
       "KITCHEN",
+      "DELIVERY",
       "PARKING_OP",
       "ACCOUNTANT"
     ]
@@ -781,6 +867,7 @@ export const ROUTES = {
       "CASHIER",
       "WAITER",
       "KITCHEN",
+      "DELIVERY",
       "PARKING_OP",
       "ACCOUNTANT"
     ]
@@ -1011,7 +1098,7 @@ export const ROUTES = {
   }
 };
 
-export const TENANT_ROLES = ["OWNER","MANAGER","CASHIER","WAITER","KITCHEN","PARKING_OP","ACCOUNTANT"];
+export const TENANT_ROLES = ["OWNER","MANAGER","CASHIER","WAITER","KITCHEN","DELIVERY","PARKING_OP","ACCOUNTANT"];
 
 export const ROLE_LABEL = {
   OWNER: 'Owner',
