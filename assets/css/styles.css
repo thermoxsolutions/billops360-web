@@ -367,8 +367,22 @@ select.input {
   scrollbar-gutter: stable;
 }
 .view > * { max-width: 1500px; }
-.view--flush { padding: 0; overflow: hidden; }
+/* A full-bleed screen - the till, the table map - manages its own height
+   and scrolls inside itself. For that to work the chain from here down
+   has to carry a real height; a block wrapper in the middle turns any
+   percentage height below it into auto and the screen quietly grows past
+   the window instead of scrolling. */
+.view--flush {
+  padding: 0; overflow: hidden;
+  display: flex; flex-direction: column;
+}
 .view--flush > * { max-width: none; }
+.view--flush > .view__banner { flex: 0 0 auto; }
+.view--flush > .view__mount {
+  flex: 1 1 auto; min-height: 0;
+  display: flex; flex-direction: column;
+}
+.view--flush > .view__mount > * { flex: 1 1 auto; min-height: 0; }
 
 /* ======================================================================
  * 6. Cards, stats, badges

@@ -428,10 +428,18 @@ async function handleRoute() {
   const banner = accessBanner();
   if (banner && !def.flush) shell.view.appendChild(banner);
   else if (banner && def.flush) {
-    shell.view.appendChild(el('div', { style: 'padding:12px 16px 0' }, [banner]));
+    shell.view.appendChild(
+      el('div', { class: 'view__banner', style: 'padding:12px 16px 0' }, [banner]));
   }
 
-  const mount = el('div');
+  /* The wrapper every screen is drawn into. It needs a class because a
+     full-bleed screen like the till sets height:100%, and a percentage
+     height resolves against the parent's height - which on a plain
+     unstyled div is auto. That silently broke the chain: the till grew to
+     fit its menu, overflowed the view by hundreds of pixels, and the
+     product grid never scrolled because nothing was overflowing from the
+     browser's point of view. */
+  const mount = el('div', { class: 'view__mount' });
   shell.view.appendChild(mount);
 
   /* Spinner sirf tab dikhta hai jab cache se bhi kuch na mile. Cached screen
