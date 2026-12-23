@@ -11,7 +11,7 @@ import * as localdb from './localdb.js';
 import { refresh as syncRefresh, syncNow, syncState, autoSyncOn, setAutoSync } from './sync.js';
 import { registerView, go, applyTheme } from './app.js';
 import {
-  store, can, setting, setSettings, prefs, setPref, setAccess
+  store, can, setting, setSettings, prefs, setPref, setAccess, SKINS
 } from './store.js';
 import {
   el, clear, input, select, textarea, field, table, money, badge, toastOk,
@@ -300,6 +300,8 @@ async function renderSettings(mount, params, ctx) {
       blurb: 'What this device holds, and when it last spoke to the server.' },
     { key: 'printing', name: 'Printers', icon: 'print',
       blurb: 'Every printer this device prints on, and what goes to each.' },
+    { key: 'look', name: 'Look & feel', icon: 'sun',
+      blurb: 'Pick a look that suits your trade, and light or dark.' },
     { key: 'data', name: 'Data & backup', icon: 'download',
       blurb: 'Take your data out whenever you want. It is yours.' },
     { key: 'support', name: 'Support', icon: 'help',
@@ -519,6 +521,8 @@ async function renderSettings(mount, params, ctx) {
         clear(paneBox).appendChild(drawSync());
       } else if (section === 'printing') {
         clear(paneBox).appendChild(drawPrinting());
+      } else if (section === 'look') {
+        clear(paneBox).appendChild(drawLook());
       } else if (section === 'data') {
         clear(paneBox).appendChild(drawData());
       } else if (section === 'support') {
@@ -850,6 +854,72 @@ async function renderSettings(mount, params, ctx) {
       });
     }
   }
+  /* How the app looks.
+   *
+   * A grocery counter and a dine-in floor are not the same business and
+   * should not be the same colour. Each skin is a palette, and light or
+   * dark sits on top of it - the two are separate choices, so a shop
+   * that works nights can have a warm restaurant look in dark. */
+  function drawLook() {
+    const box = el('div', {});
+    const current = () => prefs().skin || 'default';
+
+    const grid = el('div', { class: 'skin-grid' });
+    const paint = () => {
+      clear(grid);
+      for (const s of SKINS) {
+        const on = current() === s.id;
+        grid.appendChild(el('button', {
+          class: `skin${on ? ' is-on' : ''}`,
+          'data-skin-preview': s.id,
+          onClick: () => {
+            setPref('skin', s.id);
+            applyTheme();
+            paint();
+            toastOk(tr('{name} it is.', { name: tr(s.name) }));
+          }
+        }, [
+          el('span', { class: 'skin__swatch' }, [
+            el('i', { class: 'skin__dot skin__dot--1' }),
+            el('i', { class: 'skin__dot skin__dot--2' }),
+            el('i', { class: 'skin__dot skin__dot--3' })
+          ]),
+          el('span', { class: 'skin__name', text: tr(s.name) }),
+          el('span', { class: 'skin__blurb', text: tr(s.blurb) })
+        ]));
+      }
+    };
+    paint();
+
+    const mode = select([
+      { value: 'auto', label: tr('Follow the device') },
+      { value: 'light', label: tr('Light') },
+      { value: 'dark', label: tr('Dark') }
+    ], { value: prefs().theme || 'auto' });
+    mode.addEventListener('change', () => {
+      setPref('theme', mode.value);
+      applyTheme();
+      toastOk(tr('Saved.'));
+    });
+
+    box.append(
+      el('div', { class: 'set-head' }, [
+        el('h3', { text: tr('Look') }),
+        el('p', { class: 'faint', text: tr('This is for this device only.') })
+      ]),
+      grid,
+      el('div', { class: 'set-row mt-4' }, [
+        el('div', {}, [
+          el('div', { class: 'set-row__label', text: tr('Light or dark') }),
+          el('div', { class: 'set-row__help',
+                      text: tr('Every look works in both.') })
+        ]),
+        mode
+      ])
+    );
+    return box;
+  }
+
   function drawSync() {
     const box = el('div', {});
     const rows = el('div', { class: 'set-rows' });

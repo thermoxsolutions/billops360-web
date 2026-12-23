@@ -242,8 +242,18 @@ export function navModules() {
  * Preferences (theme, printer width, etc.)
  * ==================================================================== */
 
+/* The four looks a shop can pick from. Light and dark are a separate
+   choice: every skin works in both. */
+export const SKINS = [
+  { id: 'default',    name: 'Emerald',            blurb: 'The standard look. Suits any trade.' },
+  { id: 'restaurant', name: 'Restaurant',         blurb: 'Warm tones, for dine-in and takeaway.' },
+  { id: 'retail',     name: 'Retail & grocery',   blurb: 'Bright and clean, for the counter.' },
+  { id: 'services',   name: 'Services & parking', blurb: 'Cool and plain, built for a kiosk.' }
+];
+
 const defaultPrefs = {
   theme: 'auto',
+  skin: 'default',
   print_width: '80mm',
   sound: true,
   compact: false,

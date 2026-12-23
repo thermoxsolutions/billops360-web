@@ -1778,3 +1778,123 @@ body.order-open { overflow: hidden; }
 
   .table td .btn-row { justify-content: flex-end; }
 }
+
+/* ======================================================================
+ * Skins
+ * ----------------------------------------------------------------------
+ * A shop should not look like somebody else's shop. The whole palette
+ * hangs off the brand ramp and the ink ramp, so a skin is those two
+ * sets of values and nothing else - every button, badge, table tile and
+ * chart picks the change up on its own.
+ *
+ * This is a separate choice from light and dark: each skin has to work
+ * in both, which is why the dark surfaces are restated per skin. The
+ * greys are tinted to match - warm greys under a warm brand, cool greys
+ * under a cool one - because neutral greys beside a warm accent look
+ * dirty rather than neutral.
+ * ==================================================================== */
+
+/* --- Restaurant: warm, appetising, the colour of a tandoor ---------- */
+[data-skin='restaurant'] {
+  --ink-900: #1d120c; --ink-800: #2a1b12; --ink-700: #3a281d;
+  --ink-600: #56402f; --ink-500: #7a6150; --ink-400: #a48d7c;
+  --ink-300: #cdbcae; --ink-200: #e6dbd1; --ink-100: #f4ece6;
+  --ink-050: #fcf8f5;
+  --brand-700: #8a2f10; --brand-600: #ab3d14; --brand-500: #c7501d;
+  --brand-100: #fadfd1; --brand-050: #fef3ec;
+}
+
+[data-theme='dark'][data-skin='restaurant'],
+:root:not([data-theme='light'])[data-skin='restaurant'] {
+  --bg: #170f0a; --bg-raised: #221710; --bg-sunken: #110b07;
+  --border: #38261b; --border-strong: #4e3524;
+  --text: #f3e7df; --text-soft: #c0a492; --text-faint: #8f7765;
+  --accent-text: #160a04; --accent-soft: #3a1f1156;
+  --brand-100: #3a2114aa;
+}
+
+/* --- Retail and grocery: clean, bright, shelf-lit ------------------- */
+[data-skin='retail'] {
+  --ink-900: #0c1526; --ink-800: #141f33; --ink-700: #1f2d44;
+  --ink-600: #374763; --ink-500: #5a6b86; --ink-400: #8795aa;
+  --ink-300: #b6c0ce; --ink-200: #dbe1e9; --ink-100: #eef1f6;
+  --ink-050: #f7f9fc;
+  --brand-700: #1a3fa8; --brand-600: #1f4fcc; --brand-500: #2563eb;
+  --brand-100: #d8e3fd; --brand-050: #eef3fe;
+}
+
+[data-theme='dark'][data-skin='retail'],
+:root:not([data-theme='light'])[data-skin='retail'] {
+  --bg: #0a1120; --bg-raised: #121b2d; --bg-sunken: #070d19;
+  --border: #1f2c45; --border-strong: #2d3e5d;
+  --text: #e6ecf7; --text-soft: #9fafc7; --text-faint: #71829c;
+  --accent-text: #050b17; --accent-soft: #15254756;
+  --brand-100: #16254aaa;
+}
+
+/* --- Services and parking: cool, plain, built for a kiosk ----------- */
+[data-skin='services'] {
+  --ink-900: #14101f; --ink-800: #1e1930; --ink-700: #2b2442;
+  --ink-600: #443a60; --ink-500: #665c82; --ink-400: #9089a8;
+  --ink-300: #bdb7cc; --ink-200: #dfdbe8; --ink-100: #f0eef5;
+  --ink-050: #f9f8fc;
+  --brand-700: #4a2fb8; --brand-600: #5a39db; --brand-500: #6d4aff;
+  --brand-100: #e2daff; --brand-050: #f2eeff;
+}
+
+[data-theme='dark'][data-skin='services'],
+:root:not([data-theme='light'])[data-skin='services'] {
+  --bg: #0f0b1a; --bg-raised: #181228; --bg-sunken: #0b0814;
+  --border: #291f40; --border-strong: #3a2d59;
+  --text: #ece8f7; --text-soft: #aea5c6; --text-faint: #8278a0;
+  --accent-text: #0a0516; --accent-soft: #221a3d56;
+  --brand-100: #241a44aa;
+}
+
+/* The four looks, each shown in its own colours. A swatch beats a name:
+   nobody picks a palette from the word "Emerald". */
+.skin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 10px;
+}
+
+.skin {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 13px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+}
+
+.skin:hover { border-color: var(--border-strong); }
+.skin.is-on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+
+.skin__swatch { display: flex; gap: 4px; margin-bottom: 4px; }
+.skin__dot { width: 17px; height: 17px; border-radius: 50%; display: inline-block; }
+.skin__name { font-weight: 650; }
+.skin__blurb { font-size: 0.76rem; color: var(--text-soft); }
+
+/* Each tile previews the palette it would apply, whatever is in use now. */
+[data-skin-preview='default'] .skin__dot--1 { background: #1b8f5f; }
+[data-skin-preview='default'] .skin__dot--2 { background: #d9f0e4; }
+[data-skin-preview='default'] .skin__dot--3 { background: #22362c; }
+
+[data-skin-preview='restaurant'] .skin__dot--1 { background: #c7501d; }
+[data-skin-preview='restaurant'] .skin__dot--2 { background: #fadfd1; }
+[data-skin-preview='restaurant'] .skin__dot--3 { background: #3a281d; }
+
+[data-skin-preview='retail'] .skin__dot--1 { background: #2563eb; }
+[data-skin-preview='retail'] .skin__dot--2 { background: #d8e3fd; }
+[data-skin-preview='retail'] .skin__dot--3 { background: #1f2d44; }
+
+[data-skin-preview='services'] .skin__dot--1 { background: #6d4aff; }
+[data-skin-preview='services'] .skin__dot--2 { background: #e2daff; }
+[data-skin-preview='services'] .skin__dot--3 { background: #2b2442; }

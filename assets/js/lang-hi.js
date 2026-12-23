@@ -1455,6 +1455,22 @@ export const HI = {
   'To clear': 'साफ़ करना है',
   'New': 'नए',
   'Late, over 20 min': 'देर, 20 मिनट से ज़्यादा',
+  'Look & feel': 'रंग-रूप',
+  'Pick a look that suits your trade, and light or dark.': 'अपने काम के हिसाब से रंग चुनें, और लाइट या डार्क।',
+  'Look': 'रंग-रूप',
+  'This is for this device only.': 'यह सिर्फ़ इसी डिवाइस के लिए है।',
+  'Light or dark': 'लाइट या डार्क',
+  'Every look works in both.': 'हर रंग दोनों में चलता है।',
+  'Follow the device': 'डिवाइस के हिसाब से',
+  'Emerald': 'पन्ना हरा',
+  'Restaurant': 'रेस्टोरेंट',
+  'Retail & grocery': 'रिटेल और किराना',
+  'Services & parking': 'सर्विस और पार्किंग',
+  'The standard look. Suits any trade.': 'आम रंग। हर काम में चलता है।',
+  'Warm tones, for dine-in and takeaway.': 'गर्म रंग, डाइन-इन और टेकअवे के लिए।',
+  'Bright and clean, for the counter.': 'चमकदार और साफ़, काउंटर के लिए।',
+  'Cool and plain, built for a kiosk.': 'ठंडा और सादा, कियोस्क के लिए।',
+  '{name} it is.': '{name} चुन लिया।',
 };
 
 export default HI;

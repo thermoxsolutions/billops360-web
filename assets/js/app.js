@@ -176,6 +176,13 @@ export function applyTheme() {
   const theme = prefs().theme;
   if (theme === 'auto') document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme', theme);
+
+  /* The skin is a separate choice from light and dark, and every skin
+     works in both. The whole palette hangs off two ramps, so setting
+     this one attribute re-colours every screen. */
+  const skin = prefs().skin || 'default';
+  if (skin === 'default') document.documentElement.removeAttribute('data-skin');
+  else document.documentElement.setAttribute('data-skin', skin);
   if (shell && shell.themeBtn) {
     clear(shell.themeBtn).appendChild(icon(isDark() ? 'sun' : 'moon', 15));
   }
