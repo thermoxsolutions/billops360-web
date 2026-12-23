@@ -137,7 +137,8 @@ export function ensurePrinterSetup() {
 
 export function printerPrefs() {
   const saved = ls.get(PREF_KEY, null);
-  return Object.assign({ mode: 'browser', width: '80mm', device_name: '', cut: true },
+  return Object.assign({ mode: 'browser', width: '80mm', device_name: '',
+                         cut: true, text_scale: 1 },
                        saved || {});
 }
 

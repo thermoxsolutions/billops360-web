@@ -24,17 +24,13 @@ const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
  * the tax appears once, lower down, where it belongs.
  */
 function lineAmount(item) {
-  const inclusive = item.tax_inclusive === true || item.tax_inclusive === 'TRUE'
-                 || item.tax_inclusive === 'true';
-  if (inclusive) return Number(item.line_total) || 0;
+  const qty = Number(item.qty) || 0;
+  const rate = Number(item.rate) || 0;
+  if (qty > 0 && rate > 0) return round2(qty * rate);
+  /* Only when the row has no arithmetic of its own to show. */
   const taxable = Number(item.taxable_value);
   if (Number.isFinite(taxable) && taxable > 0) return taxable;
-  /* An older or locally built line may carry neither; fall back to the
-     arithmetic the row itself shows rather than to a figure that
-     contradicts it. */
-  const fromRow = round2((Number(item.qty) || 0) * (Number(item.rate) || 0)
-                         - (Number(item.discount_amount) || 0));
-  return fromRow > 0 ? fromRow : (Number(item.line_total) || 0);
+  return Number(item.line_total) || 0;
 }
 
 const FONT = '"Noto Sans", "Noto Sans Devanagari", system-ui, sans-serif';
@@ -272,11 +268,19 @@ function dotsFor(size) {
  * A customer bill. `result` is what bill_create returned, so this draws
  * from the same numbers the server computed rather than recalculating.
  */
-export function billCanvas(result, size = '80mm') {
+export function billCanvas(result, size = '80mm', opts = {}) {
   const width = dotsFor(size);
   const narrow = width <= 384;
-  const S = narrow ? { title: 26, big: 23, body: 19, small: 16 }
-                   : { title: 32, big: 28, body: 22, small: 18 };
+  /* Thermal print is grey, not black, and it is read at arm's length
+     across a counter by people who are not looking for it. These are the
+     sizes a shop can actually read; the old ones were set to fit the most
+     on a roll, which is the wrong thing to optimise for. The shop can
+     raise them further per device, because eyesight and printers differ
+     more than any default can cover. */
+  const scale = Number(opts.scale) > 0 ? Number(opts.scale) : 1;
+  const px = (n) => Math.round(n * scale);
+  const S = narrow ? { title: px(30), big: px(26), body: px(22), small: px(18) }
+                   : { title: px(38), big: px(32), body: px(26), small: px(21) };
   const p = sheet(width);
   const bill = result.bill || {};
   const info = result.print || {};
@@ -342,7 +346,7 @@ export function billCanvas(result, size = '80mm') {
     if (cols.mrp) giveUp.mrp = true; else giveUp.discount = true;
     return billCanvas(Object.assign({}, result, {
       print: Object.assign({}, info, { folded_columns: giveUp })
-    }), size);
+    }), size, opts);
   }
 
   /* ---- who ---- */
@@ -422,11 +426,12 @@ export function billCanvas(result, size = '80mm') {
       line.push([Number(item.discount_amount) > 0 ? money(item.discount_amount) : '\u2013',
                  COL.discount, 'right']);
     }
-    /* Rate times Qty has to equal Amount, or the customer standing at the
-       counter does the sum and finds the bill wrong. When the shop's
-       prices exclude tax, the row shows the taxable value and the tax is
-       added once in the summary below; when they include tax, the rate
-       already carries it and the line total is the right figure. */
+    /* Rate times Qty is Amount. Always, with nothing taken off it.
+       A customer at the counter multiplies those two numbers in their
+       head, and a row that does not match is a row they argue about -
+       so a discount lowering the Amount, or tax raising it, both have to
+       happen further down the bill where they are labelled, not silently
+       inside this column. The totals block reconciles it. */
     line.push([money(lineAmount(item)), COL.amount, 'right']);
     p.cols(line, { size: S.body, wrapAt: cols.sno ? 1 : 0 });
 
@@ -557,7 +562,9 @@ function str(v) { return v === undefined || v === null ? '' : String(v); }
 export function kotCanvas(kot, size = '80mm') {
   const width = dotsFor(size);
   const small = width <= 384;
-  const S = small ? { h: 30, b: 24, s: 18 } : { h: 38, b: 28, s: 20 };
+  /* A kitchen ticket is read at a glance, from further away than a bill,
+     often in bad light. It can afford to be the biggest thing we print. */
+  const S = small ? { h: 34, b: 28, s: 20 } : { h: 44, b: 34, s: 23 };
   const p = sheet(width);
   const items = parseItems(kot.items_json || kot.items);
 

@@ -14,8 +14,34 @@ import {
 } from './core.js';
 import { STATE_OPTIONS, BUSINESS_TYPE_OPTIONS } from './consts.js';
 import { modulePicker, loadCatalog } from './modules.js';
+import { rememberForPin } from './device.js';
 
 let onSignedIn = () => {};
+
+/* What the person has typed, kept outside the form.
+ *
+ * The auth screen gets rebuilt from scratch by anything that re-renders it
+ * - a language change, a session event, the app deciding to show it again
+ * - and every rebuild made a new, empty <input>. Someone halfway through
+ * typing an email watched it vanish under them. The fields are restored
+ * from here, and focus is only taken when nothing is focused already, so a
+ * rebuild mid-keystroke is invisible instead of infuriating.
+ *
+ * The password is deliberately not kept past a successful sign-in or a
+ * deliberate move to another screen. */
+const draft = { email: '', password: '' };
+
+function keepTyping(node, key) {
+  node.value = draft[key] || '';
+  node.addEventListener('input', () => { draft[key] = node.value; });
+  return node;
+}
+
+/* Focus helps on a fresh screen and steals the caret on a rebuild. */
+function focusIfIdle(node) {
+  const active = document.activeElement;
+  if (!active || active === document.body) node.focus();
+}
 
 export function initAuth(handler) {
   onSignedIn = handler;
@@ -72,10 +98,10 @@ function errText(err) {
  * ==================================================================== */
 
 export function renderLogin(mount) {
-  const email = input({ type: 'email', autocomplete: 'username', placeholder: tr('you@business.com'),
-                        required: true });
-  const password = input({ type: 'password', autocomplete: 'current-password',
-                           placeholder: tr('Password'), required: true });
+  const email = keepTyping(input({ type: 'email', autocomplete: 'username',
+                                   placeholder: tr('you@business.com'), required: true }), 'email');
+  const password = keepTyping(input({ type: 'password', autocomplete: 'current-password',
+                                      placeholder: tr('Password'), required: true }), 'password');
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
   const submit = el('button', { class: 'btn btn--primary btn--lg btn--block', type: 'submit',
                                 text: tr('Sign in') });
@@ -98,7 +124,13 @@ export function renderLogin(mount) {
     try {
       const data = await api.request('login', { email: e, password: p },
                                      { allowQueue: false, retries: 1 });
+      draft.email = '';
+      draft.password = '';
       setSession(data);
+      /* The device can now offer this person a PIN next time instead of a
+         password. It is a quiet, best-effort step: a shop that never sets
+         a PIN simply carries on signing in the way it always has. */
+      rememberForPin(data).catch(() => {});
       toastOk(tr('Welcome, {name}.', { name: (data.user && data.user.full_name) || '' }));
       if (data.must_reset) {
         await forceChangePassword();
@@ -137,7 +169,7 @@ export function renderLogin(mount) {
   clear(mount).appendChild(
     authShell(tr('Welcome back'), tr('Sign in to your business account.'), form, foot)
   );
-  email.focus();
+  focusIfIdle(email);
 }
 
 /* ======================================================================

@@ -1347,6 +1347,12 @@ export const HI = {
   'this phone': 'यह फ़ोन',
   'Yes, remove': 'हाँ, हटाएँ',
   'That phone is off the account.': 'वह फ़ोन खाते से हट गया।',
+  'Email the code to the owner': 'कोड मालिक को ईमेल करें',
+  'Sending…': 'भेजा जा रहा है…',
+  'If that shop ID is right, a code is on its way to the owner.': 'अगर शॉप ID सही है तो कोड मालिक को भेज दिया गया है।',
+  'No manager nearby? Type the shop ID and the owner gets the code by email.': 'मैनेजर पास नहीं? शॉप ID डालें, कोड मालिक के ईमेल पर चला जाएगा।',
+  'Saving the bill…': 'बिल सेव हो रहा है…',
+  'That bill did not save: {why}': 'वह बिल सेव नहीं हुआ: {why}',
 };
 
 export default HI;

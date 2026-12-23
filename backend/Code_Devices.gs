@@ -96,6 +96,104 @@ function api_deviceCodeCreate_(payload, ctx) {
 }
 
 /**
+ * ACTION device_request_code - a staff phone asks the owner for a code.
+ *
+ * The other way round from device_code_create, and the one that works when
+ * the manager is not standing next to the waiter: the phone types the
+ * shop's ID, and the code goes to the owner's own inbox. Only somebody the
+ * owner is willing to read a code out to can get on the account, which is
+ * the same trust as before without the two of them being in a room.
+ *
+ * Public, because the phone has nothing yet, so it is also a way to send
+ * mail to an owner by guessing a shop ID. One request per shop every two
+ * minutes, and the reply says the same thing whether or not the shop
+ * exists, so it cannot be used to find out which IDs are real.
+ */
+function api_deviceRequestCode_(payload, ctx) {
+  requireFields_(payload, ['tenant_id']);
+  var wanted = str_(payload.tenant_id).toUpperCase().trim();
+  var vague = 'If that shop ID is right, a code is on its way to the owner\'s email.';
+
+  rateLimit_('device_request_code', str_(ctx.client_hint));
+
+  var cooldown = cacheKey_('devreq', sha256b64_(wanted).substring(0, 16));
+  if (cacheGet_(cooldown)) {
+    /* Same wording as the success case: a different one here would say
+       "this shop is real" to anyone typing IDs at it. */
+    return ok_({}, {}, vague);
+  }
+
+  var tenant = loadTenant_(wanted);
+  if (!tenant || !str_(tenant.owner_email)) return ok_({}, {}, vague);
+
+  cachePut_(cooldown, '1', 120);
+
+  var code = deviceCode_();
+  var salt = newSalt_();
+  var now = new Date();
+
+  Repo_Master().append(MT.OTPS, {
+    otp_id: newId_('DEV', 6),
+    purpose: DEVICE_CODE_PURPOSE,
+    email: '', mobile: '',
+    otp_hash: hashSecret_(code, salt),
+    otp_salt: salt,
+    payload_json: jsonString_({
+      tenant_id: tenant.tenant_id,
+      label: str_(payload.label).substring(0, 60) || 'Staff phone',
+      created_by: str_(tenant.owner_user_id)
+    }),
+    attempts: 0, max_attempts: 5,
+    expires_at: nowIso_(addMinutes_(now, DEVICE_CODE_TTL_MIN)),
+    consumed_at: '', created_at: nowIso_(now),
+    client_hint: str_(ctx.client_hint)
+  });
+
+  sendMail_(str_(tenant.owner_email),
+    'Code to put a staff phone on ' + str_(tenant.business_name),
+    '<p>Somebody is trying to put a phone on <b>' + str_(tenant.business_name)
+    + '</b>.</p><p style="font-size:28px;letter-spacing:6px;font-weight:700">'
+    + code + '</p><p>It works once, for the next ' + DEVICE_CODE_TTL_MIN
+    + ' minutes. Read it out only to someone you want working on your till.'
+    + ' If this was not expected, ignore this email and the code expires on'
+    + ' its own.</p>');
+
+  masterAudit_({
+    tenant_id: tenant.tenant_id, user_id: str_(tenant.owner_user_id),
+    action: 'DEVICE_CODE_EMAILED', entity: 'DEVICE',
+    new_value: str_(payload.label) || 'Staff phone'
+  });
+
+  return ok_({}, {}, vague);
+}
+
+/**
+ * ACTION device_enrol - this device would like to use a PIN next time.
+ *
+ * Asked for by somebody who has just signed in with their password, so no
+ * code is involved: they have already proved who they are. What comes back
+ * is the same near-powerless device token, which the phone keeps so that
+ * the next sign-in is four digits instead of an email and a password.
+ */
+function api_deviceEnrol_(payload, ctx) {
+  var made = createSession_({
+    user_id: '', tenant_id: ctx.tenant_id, role: DEVICE_ROLE,
+    email: '', full_name: str_(payload.label) || 'This device'
+  }, { hours: DEVICE_SESSION_HOURS, scope: 'DEVICE',
+       client_hint: str_(ctx.client_hint) });
+
+  masterAudit_({
+    tenant_id: ctx.tenant_id, user_id: ctx.user_id,
+    action: 'DEVICE_ENROLLED', entity: 'DEVICE',
+    new_value: str_(payload.label) || 'This device'
+  });
+
+  return ok_({ device_token: made.token,
+               business_name: str_(ctx.tenant.business_name) },
+             {}, 'You can sign in with your PIN on this device from now on.');
+}
+
+/**
  * ACTION device_join - a phone types the code and joins the shop.
  *
  * Public, because the phone has nothing yet. Rate limited hard, because this

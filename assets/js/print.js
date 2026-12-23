@@ -288,8 +288,9 @@ export async function openPrint(result, { size, drawer } = {}) {
      what made every printout come out shrunken and grey. */
   await ensurePrinterSetup();
   const chosen = paperSize(size, result) === '58mm' ? '58mm' : '80mm';
+  const scale = printerPrefs().text_scale;
   return sendCanvas(
-    () => billCanvas(result, chosen),
+    () => billCanvas(result, chosen, { scale }),
     () => printHtml(receiptHtml(result, chosen)),
     { drawer: drawer === undefined ? Number(result.bill.paid_cash) > 0 : drawer }
   );

@@ -55,6 +55,26 @@ function resetCart() {
   cart.heldId = '';
 }
 
+/* The payment dialog closes before the server answers, so a refusal has
+   to be able to put the sale back exactly as it was rather than leaving
+   the cashier to key it in again from the customer's memory. */
+let lastSale = null;
+
+function rememberSale() {
+  lastSale = JSON.parse(JSON.stringify({
+    lines: cart.lines, customer: cart.customer,
+    billDiscountType: cart.billDiscountType, billDiscountValue: cart.billDiscountValue,
+    notes: cart.notes, orderType: cart.orderType, delivery: cart.delivery
+  }));
+}
+
+function restoreSale() {
+  if (!lastSale) return false;
+  Object.assign(cart, JSON.parse(JSON.stringify(lastSale)), { heldId: '' });
+  lastSale = null;
+  return true;
+}
+
 function addToCart(product) {
   const existing = cart.lines.find((l) => l.product_id === product.product_id
                                        && l.discount_type === 'NONE');
@@ -358,7 +378,7 @@ async function renderPos(mount, params, api_) {
 
     const payBtn = el('button', {
       class: 'btn btn--primary btn--lg', disabled: !hasItems || !writable,
-      onClick: () => paymentDialog(t, afterBill)
+      onClick: () => paymentDialog(t, afterBill, () => drawCart())
     }, [`Payment \u00B7 ${money(t.net)}`]);
 
     appendAll(actionsBox, [
@@ -386,13 +406,18 @@ async function renderPos(mount, params, api_) {
     }
   }
 
+  /**
+   * Called twice for one sale: once the moment the cashier confirms, to
+   * clear the counter so the next customer can start, and again when the
+   * server's answer lands, to print it. Splitting it that way is what
+   * takes the five to seven second wait out of the cashier's way.
+   */
   async function afterBill(result) {
     resetCart();
     drawCart();
-    /* Print first: the customer is standing there. Stock catches up in the
-       background, so the next sale can start immediately. */
-    if (result && result.print) openPrint(result);
-    refreshProducts();
+    if (!result || !result.bill) return;        /* the first, empty call */
+    if (result.print) openPrint(result);
+    refreshProducts();                          /* stock moved; catch up */
   }
 
   /* ---- hold / resume ---- */
@@ -481,7 +506,9 @@ async function renderPos(mount, params, api_) {
   shortcut('f6', () => { if (cart.lines.length) holdBill(); }, 'Hold the bill');
   shortcut('f7', () => resumeDialog(), 'Hold bill resume');
   shortcut('f8', () => {
-    if (cart.lines.length && writable) paymentDialog(previewTotals(), afterBill);
+    if (cart.lines.length && writable) {
+      paymentDialog(previewTotals(), afterBill, () => drawCart());
+    }
   }, 'Payment screen');
   shortcut('f9', () => customerDialog(drawCart), 'Customer chuniye');
 
@@ -728,7 +755,11 @@ function customerDialog(redraw) {
   run();
 }
 
-function paymentDialog(totals, onDone) {
+function paymentDialog(totals, onDone, onRestore) {
+  /* The dialog closes before the server answers, so this records whether
+     it is still on screen; after it has gone, a refusal has to speak
+     through a toast instead of the dialog's error line. */
+  let closed = false;
   const net = totals.net;
   const cash = input({ type: 'number', step: '0.01', class: 'input input--num input--big',
                        value: String(net) });
@@ -825,10 +856,23 @@ function paymentDialog(totals, onDone) {
           }
 
           try {
-            const result = await api.request('bill_create', payload);
+            /* The counter moves on now. Saving a bill takes the server
+               five to seven seconds, and a cashier with a queue spent all
+               of it watching a dialog that had nothing left to say: the
+               money is counted, the change is worked out, the sale is
+               over. The invoice number and the printed receipt still come
+               from the server, and they arrive a moment later; what does
+               not have to wait is the next customer. */
+            rememberSale();
+            const pending = api.request('bill_create', payload);
             close(true);
+            closed = true;
+            toastOk(tr('Saving the bill\u2026'));
+            onDone({});                       /* clears the cart right away */
+            const result = await pending;
             toastOk(tr('Bill created: {no}', { no: (result.bill && (result.bill.invoice_no || result.bill.bill_no)) || '' }));
-            onDone(result);
+            onDone(result);                   /* prints once it has landed */
+            return;
           } catch (err) {
             if (err instanceof ApiError && err.code === 'FORBIDDEN'
                 && /pin/i.test(err.message || '')) {
@@ -847,6 +891,14 @@ function paymentDialog(totals, onDone) {
             }
             if (err instanceof ApiError && err.isQueued) {
               close(true); toastWarn(err.message); onDone({});
+              return;
+            }
+            /* The dialog is already closed and the cart already cleared,
+               so an error has nowhere to be shown except a toast, and the
+               cashier has to be able to put the sale back. */
+            if (closed) {
+              toastErr(tr('That bill did not save: {why}', { why: err.message }));
+              if (restoreSale() && typeof onRestore === 'function') onRestore();
               return;
             }
             error.textContent = err.message;

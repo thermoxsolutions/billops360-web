@@ -535,7 +535,12 @@ select.input {
   border-bottom: 1px solid var(--border);
 }
 .modal__title { flex: 1 1 auto; font-size: 1.05rem; }
-.modal__body { padding: var(--sp-4); overflow-y: auto; }
+/* A dialog body is a flex child of a box with a capped height, so without
+   min-height:0 it sizes to its content and the dialog grows past the
+   screen instead of scrolling inside it. A long settle screen or a long
+   settings pane then had its bottom - and its buttons - simply out of
+   reach, with nothing to scroll. */
+.modal__body { padding: var(--sp-4); min-height: 0; overflow-y: auto; }
 .modal__text { color: var(--text-soft); line-height: 1.55; }
 .modal__foot {
   display: flex; justify-content: flex-end; gap: var(--sp-2);
@@ -625,7 +630,10 @@ body.is-offline .offline-pill { display: block; }
 /* The view is already exactly the space below the top bar, so the counter
    simply fills it rather than recomputing the chrome's height. */
 .pos { display: grid; grid-template-columns: 1fr 390px; gap: 0; height: 100%; }
-.pos__left { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.pos__left {
+  display: flex; flex-direction: column;
+  min-width: 0; min-height: 0; overflow: hidden;
+}
 .pos__search { padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--border); background: var(--bg-raised); }
 .pos__search-row { display: flex; gap: var(--sp-2); }
 .pos__cats {
@@ -640,8 +648,12 @@ body.is-offline .offline-pill { display: block; }
 .chip:hover { background: var(--bg-sunken); }
 .chip.is-on { background: var(--accent); color: var(--accent-text); border-color: transparent; }
 
+/* min-height:0 is what lets this scroll at all. A flex child defaults to
+   min-height:auto, which is its content height, so the grid grew to fit
+   every product and pushed the bottom of the list past the screen with no
+   scrollbar anywhere - the billing screen simply could not be scrolled. */
 .pos__items {
-  flex: 1 1 auto; overflow-y: auto; padding: var(--sp-4);
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: var(--sp-4);
   display: grid; gap: var(--sp-3);
   grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
   align-content: start;
@@ -707,7 +719,7 @@ body.is-offline .offline-pill { display: block; }
 
 .cart {
   border-left: 1px solid var(--border); background: var(--bg-raised);
-  display: flex; flex-direction: column; min-width: 0;
+  display: flex; flex-direction: column; min-width: 0; min-height: 0;
 }
 .cart__head {
   padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--border);
@@ -1413,9 +1425,12 @@ kbd {
   .pos__types::-webkit-scrollbar { display: none; }
   .pos__types .chip { flex: 0 0 auto; }
 
-  /* A modal on a handheld is the screen, not a box floating on it. */
-  .modal__box { width: 100% !important; max-width: 100%; max-height: 100dvh;
-                border-radius: 0; margin: 0; }
+  /* A modal on a handheld is the screen, not a box floating on it.
+     This rule named .modal__box, which nothing has ever carried - the
+     element's class is .modal - so on every phone it did nothing at all. */
+  .modal { width: 100% !important; max-width: 100% !important; max-height: 100dvh;
+           border-radius: 0; margin: 0; }
+  .modal-overlay { padding: 0; align-items: stretch; }
   .pos--in-modal { height: calc(100dvh - 128px) !important; }
 }
 
@@ -1437,7 +1452,7 @@ body.order-open { overflow: hidden; }
 .order-screen {
   position: fixed; inset: 0; z-index: 55;
   background: var(--bg);
-  display: flex; flex-direction: column;
+  display: flex; flex-direction: column; min-height: 0;
   animation: orderIn 0.16s ease;
 }
 @keyframes orderIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; } }

@@ -181,11 +181,33 @@ function nextCreditNoteNo_(ctx, dateObj) {
   return { credit_note_no: 'CRN/' + fy + '/' + pad_(seq, 4), fy_code: fy };
 }
 
-/** Returns an existing bill when the same idempotency key is replayed. */
+/**
+ * Returns an existing document when the same idempotency key is replayed.
+ *
+ * This used to read the key column of the whole tab on every single sale.
+ * A shop's first week felt fine and its second year did not: the cost of
+ * taking money grew with every bill ever taken, and this is on the locked
+ * path, so it slowed every till in the shop at once.
+ *
+ * A replay is a retry - the same request arriving twice because a network
+ * dropped or a cashier pressed the button again. It happens within
+ * seconds, so the document it would duplicate is among the most recent
+ * ones. Scanning the tail covers every real retry at a fixed cost, and
+ * stops the hot path getting slower for ever.
+ *
+ * The window is wide enough that a till left offline through a whole
+ * shift and flushed at closing time still matches.
+ */
+var IDEMPOTENCY_WINDOW_ROWS = 600;
+
 function findByIdempotency_(ctx, tab, key) {
   var k = str_(key);
   if (!k) return null;
-  return ctx.repo.findOne(tab, 'idempotency_key', k);
+  var recent = ctx.repo.lastRows(tab, IDEMPOTENCY_WINDOW_ROWS);
+  for (var i = recent.length - 1; i >= 0; i--) {
+    if (str_(recent[i].idempotency_key) === k) return recent[i];
+  }
+  return null;
 }
 
 function resolveCustomer_(ctx, input) {

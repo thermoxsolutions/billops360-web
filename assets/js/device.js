@@ -39,6 +39,49 @@ export function forgetDevice() {
   ls.del(DEVICE_KEY);
 }
 
+/**
+ * After a password sign-in, quietly arrange for the next one to be a PIN.
+ *
+ * Two things get kept: a device token, which on its own can do almost
+ * nothing, and who just signed in, so the PIN screen can open on their
+ * name rather than a list. The password is never kept.
+ *
+ * Best effort by design. A shop with no PINs set, or an older backend, or
+ * no network at that moment, simply carries on signing in with a password.
+ */
+export async function rememberForPin(data) {
+  if (deviceJoined()) { rememberWho(data); return; }
+  const joined = await api.request('device_enrol',
+    { label: deviceLabel() }, { allowQueue: false, retries: 0, quiet: true });
+  ls.set(DEVICE_KEY, {
+    device_token: joined.device_token,
+    business_name: joined.business_name,
+    label: deviceLabel(),
+    joined_at: new Date().toISOString()
+  });
+  rememberWho(data);
+}
+
+function rememberWho(data) {
+  const user = data && data.user;
+  if (!user || !user.user_id) return;
+  const info = deviceInfo();
+  if (!info) return;
+  ls.set(DEVICE_KEY, Object.assign({}, info, {
+    last_user: { user_id: user.user_id, full_name: user.full_name, role: user.role }
+  }));
+}
+
+/* A name the owner will recognise in the devices list. */
+function deviceLabel() {
+  const ua = navigator.userAgent || '';
+  if (/Android/i.test(ua)) return 'Android device';
+  if (/iPhone|iPad/i.test(ua)) return 'iPhone or iPad';
+  if (/Windows/i.test(ua)) return 'Windows computer';
+  if (/Mac OS X/i.test(ua)) return 'Mac';
+  return 'This device';
+}
+
 /* ======================================================================
  * Screen 1: the join code
  * ==================================================================== */
@@ -121,10 +164,42 @@ export function renderJoin(mount, { onDone, onCancel } = {}) {
     }
   });
 
+  /* The other way to get a code, for when the manager is not standing
+     next to you: type the shop's ID and it goes to the owner's inbox. */
+  const askRow = el('div', { class: 'stack mt-4' });
+  const shopId = el('input', { class: 'input', placeholder: tr('TNT-10001'),
+                               autocapitalize: 'characters', autocomplete: 'off' });
+  const askBtn = el('button', { class: 'btn btn--block', type: 'button',
+                                text: tr('Email the code to the owner') });
+  askBtn.addEventListener('click', async () => {
+    const id = shopId.value.trim().toUpperCase();
+    if (!id) { shopId.focus(); return; }
+    askBtn.disabled = true;
+    askBtn.textContent = tr('Sending\u2026');
+    try {
+      const res = await api.request('device_request_code',
+        { tenant_id: id, label: 'Staff phone' }, { allowQueue: false, retries: 1 });
+      toastOk(res && res.message ? res.message
+        : tr('If that shop ID is right, a code is on its way to the owner.'));
+      boxes[0].focus();
+    } catch (err) {
+      error.textContent = err.message;
+      error.style.display = 'block';
+    } finally {
+      askBtn.disabled = false;
+      askBtn.textContent = tr('Email the code to the owner');
+    }
+  });
+  askRow.append(
+    el('p', { class: 'faint',
+              text: tr('No manager nearby? Type the shop ID and the owner gets the code by email.') }),
+    shopId, askBtn
+  );
+
   clear(mount).appendChild(shell(
     tr('Join your shop'),
     tr('Type the six character code from the shop\u2019s account.'),
-    form,
+    el('div', {}, [form, askRow]),
     onCancel
       ? el('div', { class: 'auth__foot' }, [
           el('button', { class: 'auth__link', type: 'button',
@@ -177,6 +252,13 @@ export function renderStaffPicker(mount, { onSignedIn, onUseEmail } = {}) {
           text: tr('Nobody here has a PIN yet. A manager can set one in Settings \u203A Staff.') }));
         return;
       }
+      /* The person who used this phone last is almost always the person
+         holding it now, so open straight on their PIN pad. Everyone else
+         is one tap away. */
+      const last = (info.last_user || {}).user_id;
+      const known = last && data.staff.find((p) => p.user_id === last);
+      if (known) { askPin(known); return; }
+
       const list = el('div', { class: 'who-grid' });
       for (const person of data.staff) {
         list.appendChild(el('button', { class: 'who', type: 'button',
@@ -261,6 +343,7 @@ export function renderStaffPicker(mount, { onSignedIn, onUseEmail } = {}) {
           { user_id: person.user_id, pin },
           { token: info.device_token, allowQueue: false, retries: 1 });
         setSession(data);
+        rememberWho(data);
         toastOk(tr('Welcome, {name}.', { name: data.user.full_name }));
         if (onSignedIn) onSignedIn(data);
       } catch (err) {
@@ -321,4 +404,5 @@ function roleWord(role) {
 
 void CONFIG;
 
-export default { renderJoin, renderStaffPicker, deviceJoined, deviceInfo, forgetDevice };
+export default { renderJoin, renderStaffPicker, deviceJoined, deviceInfo,
+                 forgetDevice, rememberForPin };

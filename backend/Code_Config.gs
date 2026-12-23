@@ -1642,6 +1642,7 @@ function ROUTES_() {
     'signup_verify_otp':      { auth: 'none', fn: api_signupVerifyOtp_ },
     'login':                  { auth: 'none', fn: api_login_ },
     'device_join':            { auth: 'none', fn: api_deviceJoin_ },
+    'device_request_code':    { auth: 'none', fn: api_deviceRequestCode_ },
     'forgot_password_start':  { auth: 'none', fn: api_forgotPasswordStart_ },
     'forgot_password_verify': { auth: 'none', fn: api_forgotPasswordVerify_ },
 
@@ -1658,6 +1659,7 @@ function ROUTES_() {
     'device_code_create':     { auth: 'session', roles: MGMT, fn: api_deviceCodeCreate_ },
     'device_staff':           { auth: 'session', device: true, fn: api_deviceStaff_ },
     'device_sign_in':         { auth: 'session', device: true, fn: api_deviceSignIn_ },
+    'device_enrol':           { auth: 'session', fn: api_deviceEnrol_ },
     'device_list':            { auth: 'session', roles: MGMT, fn: api_deviceList_ },
     'device_revoke':          { auth: 'session', roles: MGMT, fn: api_deviceRevoke_ },
 
