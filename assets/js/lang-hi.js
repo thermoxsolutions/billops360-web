@@ -1442,6 +1442,11 @@ export const HI = {
   'This till cannot see the money arrive by itself — that needs a payment provider account. Check your UPI app, then confirm.': 'यह सॉफ़्टवेयर खुद से पैसा आया देख नहीं सकता — उसके लिए पेमेंट प्रोवाइडर का खाता चाहिए। अपना UPI ऐप देखकर पुष्टि करें।',
   'Add your UPI ID under Settings › Invoice first.': 'पहले सेटिंग्स › इनवॉइस में अपना UPI ID डालें।',
   'There is nothing to pay yet.': 'अभी देने को कुछ नहीं है।',
+  'Sync by itself': 'खुद से सिंक करें',
+  'Every few minutes, and the moment the network comes back.': 'हर कुछ मिनट में, और जैसे ही नेटवर्क वापस आए।',
+  'Off. Work is kept on this device until you press Sync now.': 'बंद है। जब तक आप "अभी सिंक करें" नहीं दबाते, काम इसी डिवाइस पर रहेगा।',
+  'Syncing on its own again.': 'अब फिर से खुद सिंक होगा।',
+  'Now only when you press Sync now. Nothing taken offline is lost.': 'अब सिर्फ़ "अभी सिंक करें" दबाने पर। ऑफ़लाइन लिया गया कुछ भी नहीं जाएगा।',
 };
 
 export default HI;

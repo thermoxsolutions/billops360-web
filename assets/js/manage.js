@@ -8,7 +8,7 @@
 import { api } from './api.js';
 import { t as tr, LANGS, getLang, setLang } from './i18n.js';
 import * as localdb from './localdb.js';
-import { refresh as syncRefresh, syncNow, syncState } from './sync.js';
+import { refresh as syncRefresh, syncNow, syncState, autoSyncOn, setAutoSync } from './sync.js';
 import { registerView, go, applyTheme } from './app.js';
 import {
   store, can, setting, setSettings, prefs, setPref, setAccess
@@ -917,6 +917,30 @@ async function renderSettings(mount, params, ctx) {
         el('div', { class: 'set-row__control' }, [
           el('span', { class: waiting ? 'badge badge--warn' : 'faint',
                        text: waiting ? String(waiting) : tr('Nothing') })
+        ])
+      ]));
+
+      /* Auto or manual, the shop's choice. Off never risks work: whatever
+         was taken offline stays in the outbox until Sync now is pressed. */
+      const autoBox = el('input', { type: 'checkbox', class: 'switch__input' });
+      autoBox.checked = autoSyncOn();
+      autoBox.addEventListener('change', () => {
+        setAutoSync(autoBox.checked);
+        toastOk(autoBox.checked
+          ? tr('Syncing on its own again.')
+          : tr('Now only when you press Sync now. Nothing taken offline is lost.'));
+        paint();
+      });
+      rows.appendChild(el('div', { class: 'set-row' }, [
+        el('div', { class: 'set-row__main' }, [
+          el('span', { class: 'set-row__label', text: tr('Sync by itself') }),
+          el('span', { class: 'set-row__help',
+                       text: autoSyncOn()
+                         ? tr('Every few minutes, and the moment the network comes back.')
+                         : tr('Off. Work is kept on this device until you press Sync now.') })
+        ]),
+        el('div', { class: 'set-row__control' }, [
+          el('label', { class: 'switch' }, [autoBox, el('span', { class: 'switch__track' })])
         ])
       ]));
 

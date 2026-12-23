@@ -39,6 +39,7 @@ const state = {
 
 let api = null;
 let canDo = () => true;
+let listening = false;
 let timer = null;
 
 /**
@@ -173,25 +174,49 @@ export async function refresh(name) {
   }
 }
 
+/* Whether this device syncs on its own.
+ *
+ * On a metered connection, or a phone kept for billing alone, a shop may
+ * want to decide when the data moves. Turning it off never holds work
+ * hostage: anything taken offline stays in the outbox, and it still goes
+ * the moment Sync now is pressed. Per device, because one shop can have a
+ * counter on broadband and a waiter on a patchy mobile plan. */
+const AUTO_KEY = 'bo360.autosync';
+
+export function autoSyncOn() {
+  try { return localStorage.getItem(AUTO_KEY) !== 'off'; } catch (err) { return true; }
+}
+
+export function setAutoSync(on) {
+  try { localStorage.setItem(AUTO_KEY, on ? 'on' : 'off'); } catch (err) { /* ignore */ }
+  if (on) startAutoSync();
+  else stopAutoSync();
+  return autoSyncOn();
+}
+
 /** Start the background rhythm. Safe to call more than once. */
 export function startAutoSync() {
   if (timer) return;
+  if (!autoSyncOn()) return;
   timer = setInterval(() => {
-    if (navigator.onLine && !state.running) syncNow({ manual: false });
+    if (autoSyncOn() && navigator.onLine && !state.running) syncNow({ manual: false });
   }, AUTO_EVERY_MS);
 
-  onApi('online', (isOnline) => {
-    if (isOnline) syncNow({ manual: false });
-  });
+  if (!listening) {
+    listening = true;
+    onApi('online', (isOnline) => {
+      if (isOnline && autoSyncOn()) syncNow({ manual: false });
+    });
 
-  /* Coming back to the app after it was in the background is the other
-     moment the copy is most likely to be stale. */
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && navigator.onLine
-        && Date.now() - state.last_pull > AUTO_EVERY_MS) {
-      syncNow({ manual: false });
-    }
-  });
+    /* Coming back to the app after it was in the background is the other
+       moment the copy is most likely to be stale. */
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && autoSyncOn() && navigator.onLine
+          && Date.now() - state.last_pull > AUTO_EVERY_MS) {
+        syncNow({ manual: false });
+      }
+    });
+  }
 }
 
 export function stopAutoSync() {
@@ -200,5 +225,5 @@ export function stopAutoSync() {
 
 export default {
   configureSync, syncState, pull, push, syncNow, refresh,
-  startAutoSync, stopAutoSync
+  startAutoSync, stopAutoSync, autoSyncOn, setAutoSync
 };
