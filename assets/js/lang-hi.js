@@ -1294,6 +1294,21 @@ export const HI = {
   'Nothing left to bill on this table.': 'इस टेबल पर बिल करने को कुछ नहीं बचा।',
   'Cash received': 'नकद मिला',
   '…': '…',
+  '58 mm': '58 मिमी',
+  'The narrow roll, about 5.5 cm of print': 'पतला रोल, लगभग 5.5 सेमी छपाई',
+  '80 mm': '80 मिमी',
+  'The wide roll, about 7.2 cm of print': 'चौड़ा रोल, लगभग 7.2 सेमी छपाई',
+  'The printer built into this device': 'इसी डिवाइस में लगा प्रिंटर',
+  'For a POS handheld or counter machine. Needs the RawBT app.': 'POS हैंडहेल्ड या काउंटर मशीन के लिए। RawBT ऐप चाहिए।',
+  'A Bluetooth thermal printer': 'ब्लूटूथ थर्मल प्रिंटर',
+  'Pairs the first time you print.': 'पहली बार छापने पर जुड़ जाएगा।',
+  'The print dialog': 'प्रिंट डायलॉग',
+  'Works anywhere, but the receipt is scaled to fit the page.': 'हर जगह चलता है, पर रसीद पेज में फ़िट करने को छोटी हो जाती है।',
+  'Set up this printer': 'यह प्रिंटर सेट करें',
+  'Asked once, for this device only. You can change it later in Settings › Printing.': 'एक ही बार पूछा जाता है, सिर्फ़ इस डिवाइस के लिए। बाद में सेटिंग्स › छपाई में बदल सकते हैं।',
+  'What size is the paper?': 'कागज़ का साइज़ क्या है?',
+  'How should it print?': 'छपाई कैसे हो?',
+  'Print a test strip': 'टेस्ट पर्ची छापें',
 };
 
 export default HI;

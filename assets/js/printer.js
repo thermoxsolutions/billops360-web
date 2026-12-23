@@ -16,7 +16,7 @@
  * choice of transport, the reconnects and the failures live here.
  */
 
-import { ls, toastOk, toastErr, toastWarn } from './core.js';
+import { ls, el, modal, toastOk, toastErr, toastWarn } from './core.js';
 import { t as tr } from './i18n.js';
 import { jobFromCanvas, chunk } from './escpos.js';
 
@@ -36,6 +36,104 @@ const PROFILES = [
 
 let device = null;
 let characteristic = null;
+
+/**
+ * Ask the two questions that decide whether a receipt comes out crisp,
+ * once, the first time this device prints.
+ *
+ * The old default was the browser print dialog at 80 mm. On a handheld POS
+ * with a 58 mm roll that means an 80 mm bitmap handed to Android's print
+ * service, which scales it down to fit - and a scaled thermal receipt is
+ * the grey, cramped, barely readable slip shops complain about. Nothing
+ * ever told the shop to go and change it, so nobody did.
+ *
+ * Resolves once a choice is saved. Returns the saved preferences so the
+ * caller can render at the right width before anything is drawn.
+ */
+export function printerSetupDone() {
+  return !!ls.get(PREF_KEY, null);
+}
+
+export function ensurePrinterSetup() {
+  const saved = ls.get(PREF_KEY, null);
+  if (saved) return Promise.resolve(printerPrefs());
+
+  /* A POS handheld is an Android device with a printer in it, so that is
+     the route to offer first. Anything else is most likely a desktop
+     where the print dialog is genuinely the right answer. */
+  const android = /Android/i.test(navigator.userAgent || '');
+
+  return new Promise((resolve) => {
+    let width = '80mm';
+    let mode = android ? 'builtin' : 'browser';
+
+    const pick = (group, value, onPick) => (ev) => {
+      for (const b of group.querySelectorAll('button')) b.classList.remove('is-on');
+      ev.currentTarget.classList.add('is-on');
+      onPick(value);
+    };
+    const widthRow = el('div', { class: 'pick-row' });
+    const modeRow = el('div', { class: 'pick-row pick-row--stack' });
+
+    for (const [value, label, help] of [
+      ['58mm', tr('58 mm'), tr('The narrow roll, about 5.5 cm of print')],
+      ['80mm', tr('80 mm'), tr('The wide roll, about 7.2 cm of print')]
+    ]) {
+      const b = el('button', { class: `pick${value === width ? ' is-on' : ''}` }, [
+        el('span', { class: 'pick__big', text: label }),
+        el('span', { class: 'pick__help', text: help })
+      ]);
+      b.addEventListener('click', pick(widthRow, value, (v) => { width = v; }));
+      widthRow.appendChild(b);
+    }
+
+    for (const [value, label, help] of [
+      ['builtin', tr('The printer built into this device'),
+       tr('For a POS handheld or counter machine. Needs the RawBT app.')],
+      ['bluetooth', tr('A Bluetooth thermal printer'),
+       tr('Pairs the first time you print.')],
+      ['browser', tr('The print dialog'),
+       tr('Works anywhere, but the receipt is scaled to fit the page.')]
+    ]) {
+      const b = el('button', { class: `pick${value === mode ? ' is-on' : ''}` }, [
+        el('span', { class: 'pick__big', text: label }),
+        el('span', { class: 'pick__help', text: help })
+      ]);
+      b.addEventListener('click', pick(modeRow, value, (v) => { mode = v; }));
+      modeRow.appendChild(b);
+    }
+
+    modal({
+      title: tr('Set up this printer'),
+      dismissable: false,
+      width: '560px',
+      body: el('div', {}, [
+        el('p', { class: 'faint',
+                  text: tr('Asked once, for this device only. You can change it later in Settings \u203A Printing.') }),
+        el('h4', { class: 'mt-4', text: tr('What size is the paper?') }),
+        widthRow,
+        el('h4', { class: 'mt-4', text: tr('How should it print?') }),
+        modeRow
+      ]),
+      actions: [
+        /* Not calling close() leaves the dialog up, so the shop can try a
+           width, look at the paper, and try the other one. */
+        { label: tr('Print a test strip'), class: 'btn',
+          onClick: async () => {
+            savePrinterPrefs({ mode, width });
+            try { await testPrint(width); }
+            catch (err) { toastErr(err.message); }
+          } },
+        { label: tr('Save'), class: 'btn btn--primary',
+          onClick: (close) => {
+            const next = savePrinterPrefs({ mode, width });
+            close(true);
+            resolve(next);
+          } }
+      ]
+    });
+  });
+}
 
 export function printerPrefs() {
   const saved = ls.get(PREF_KEY, null);
@@ -167,12 +265,19 @@ function sendToBuiltIn(bytes) {
  * Print a canvas. Returns the transport that actually took it, so a caller
  * can tell the person what happened rather than guess.
  */
+/* What was last sent to a printer, so a shop on the phone to support can
+   be asked "what did it say?" rather than guessed at. */
+let lastPrint = null;
+export function lastPrintInfo() { return lastPrint; }
+
 export async function printCanvas(canvas, { drawer = false, cut, onBrowser } = {}) {
   const prefs = printerPrefs();
   const bytes = jobFromCanvas(canvas, {
     cut: cut === undefined ? prefs.cut !== false : cut,
     drawer
   });
+  lastPrint = { dots: canvas.width, rows: canvas.height, mode: prefs.mode,
+                paper: prefs.width, at: new Date().toISOString() };
 
   if (prefs.mode === 'bluetooth') {
     await writeBytes(bytes);

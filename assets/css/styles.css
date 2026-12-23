@@ -741,6 +741,21 @@ body.is-offline .offline-pill { display: block; }
   .line--pending .line__name::after { animation: none; opacity: 0.8; }
 }
 
+/* Big tap targets for a question asked once on a handheld, where a radio
+   button is a 12 px circle and nobody hits it first time. */
+.pick-row { display: flex; gap: var(--sp-2); margin-top: var(--sp-2); }
+.pick-row--stack { flex-direction: column; }
+.pick {
+  flex: 1 1 0; display: flex; flex-direction: column; gap: 3px;
+  text-align: left; padding: 12px 14px; cursor: pointer; font: inherit;
+  border: 1.5px solid var(--border-strong); border-radius: var(--radius);
+  background: var(--bg-raised); color: var(--text);
+}
+.pick:hover { border-color: var(--accent); }
+.pick.is-on { border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
+.pick__big { font-weight: 660; font-size: 0.96rem; }
+.pick__help { font-size: 0.76rem; opacity: 0.75; line-height: 1.35; }
+
 .qty-ctl { display: inline-flex; align-items: center; gap: 1px; }
 .qty-ctl button {
   width: 24px; height: 24px; border: 1px solid var(--border-strong);

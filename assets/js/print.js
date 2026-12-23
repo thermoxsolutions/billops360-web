@@ -14,7 +14,7 @@ import {
 import { t as tr } from './i18n.js';
 import { prefs, setPref } from './store.js';
 import { CONFIG } from './config.js';
-import { printCanvas } from './printer.js';
+import { printCanvas, printerPrefs, ensurePrinterSetup } from './printer.js';
 import { billCanvas, kotCanvas, parkingCanvas } from './receipt-canvas.js';
 
 /* ======================================================================
@@ -256,7 +256,11 @@ function printHtml(html) {
  * remain the fallback for a browser with no canvas.
  */
 function paperSize(size, result) {
+  /* The width this device's printer actually takes wins. It is the one
+     the shop was asked about and the one the paper is; the app-wide
+     setting is the fallback for a device that was never set up. */
   return size
+    || printerPrefs().width
     || prefs().print_width
     || ((result && result.print && result.print.default_size) === '58MM' ? '58mm' : '80mm');
 }
@@ -277,8 +281,12 @@ async function sendCanvas(makeCanvas, htmlFallback, opts = {}) {
 }
 
 /** Prints a customer bill. result = { bill, items, print } */
-export function openPrint(result, { size, drawer } = {}) {
-  if (!result || !result.bill) return Promise.resolve('none');
+export async function openPrint(result, { size, drawer } = {}) {
+  if (!result || !result.bill) return 'none';
+  /* Settled before anything is drawn: the answer decides the width the
+     receipt is rendered at, and rendering at 80 mm for a 58 mm roll is
+     what made every printout come out shrunken and grey. */
+  await ensurePrinterSetup();
   const chosen = paperSize(size, result) === '58mm' ? '58mm' : '80mm';
   return sendCanvas(
     () => billCanvas(result, chosen),
