@@ -20,6 +20,11 @@ import { emitApi, onApi } from './api.js';
 import * as localdb from './localdb.js';
 import { DATASETS } from './localdb.js';
 
+/** A dataset whose query depends on today has it as a function. */
+function resolvePayload(payload) {
+  return typeof payload === 'function' ? payload() : payload;
+}
+
 /* Apps Script caps a batch; the server rejects more and says so. */
 const BATCH_MAX = 12;
 const AUTO_EVERY_MS = 5 * 60 * 1000;
@@ -82,7 +87,7 @@ export async function pull({ quiet = true } = {}) {
   for (const group of groups) {
     const calls = group.map((name) => ({
       action: DATASETS[name].action,
-      payload: DATASETS[name].payload
+      payload: resolvePayload(DATASETS[name].payload)
     }));
     let results;
     try {
@@ -160,7 +165,7 @@ export async function refresh(name) {
   const def = DATASETS[name];
   if (!def || !canDo(def.action)) return false;
   try {
-    const data = await api.request(def.action, def.payload, { quiet: true });
+    const data = await api.request(def.action, resolvePayload(def.payload), { quiet: true });
     await localdb.put(name, data);
     return true;
   } catch (err) {

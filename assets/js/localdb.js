@@ -45,8 +45,19 @@ export const DATASETS = {
   suppliers:       { action: 'suppliers_list',      payload: {},             pick: 'suppliers' },
   parking_rates:   { action: 'parking_rates_list',  payload: {},             pick: 'rates' },
   staff:           { action: 'staff_list',          payload: {},             pick: 'staff' },
-  reports_catalog: { action: 'reports_catalog',     payload: {},             pick: 'reports' }
+  reports_catalog: { action: 'reports_catalog',     payload: {},             pick: 'reports' },
+  /* Today's bills only. History grows without limit and nobody needs last
+     March at the till, but today's are what get reprinted, voided and
+     checked against the drawer, so they belong on the device. */
+  bills_today:     { action: 'bills_list',          payload: todayRange,     pick: 'bills' }
 };
+
+/** Rebuilt on each pull so a till left open overnight moves to the new day. */
+function todayRange() {
+  const d = new Date();
+  const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return { from: iso, to: iso, status: '', source: '', search: '', limit: 300 };
+}
 
 /* Held in memory so a read costs nothing. IndexedDB is the copy that
    survives a reload; memory is what the screens actually touch. */

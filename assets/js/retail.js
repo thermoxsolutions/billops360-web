@@ -890,8 +890,13 @@ async function renderBills(mount, params, ctx) {
       from: from.value, to: to.value, status: status.value,
       source: source.value, search: search.value.trim(), limit: 300
     };
+    /* Today's bills are on the device, so the screen opens at once for the
+       range a till actually uses. Any other range is history and comes
+       from the server, which is where history belongs. */
+    const isToday = query.from === todayStr() && query.to === todayStr()
+                    && !query.search && !query.status && !query.source;
     const cached = api.cache.peek('bills_list', query);
-    if (!cached) clear(listBox).appendChild(spinner());
+    const canPaintLocally = !cached && isToday && localdb.has('bills_today');
     const paint = (data) => {
       const bills = (data && data.bills) || [];
       const totals = (data && data.totals) || {};
@@ -927,6 +932,17 @@ async function renderBills(mount, params, ctx) {
         rowClick: (b) => openBill(b.bill_id, load)
       }));
     };
+
+    if (canPaintLocally) {
+      const held = localdb.rows('bills_today');
+      paint({ bills: held, totals: held.reduce((acc, b) => {
+        acc.bills = (acc.bills || 0) + 1;
+        acc.net = (acc.net || 0) + (Number(b.net_amount) || 0);
+        return acc;
+      }, { bills: 0, net: 0 }) });
+    } else if (!cached) {
+      clear(listBox).appendChild(spinner());
+    }
 
     try {
       await api.swr('bills_list', query, paint, { ttl: 30000 });
