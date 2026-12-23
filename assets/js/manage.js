@@ -765,7 +765,8 @@ async function renderSettings(mount, params, ctx) {
     const map = {
       settings: 'Settings', order_types: 'Order types', products: 'Products',
       menu: 'Menu', customers: 'Customers', tables: 'Tables', suppliers: 'Suppliers',
-      parking_rates: 'Parking rates', staff: 'Staff', reports_catalog: 'Reports'
+      parking_rates: 'Parking rates', staff: 'Staff', reports_catalog: 'Reports',
+      bills_today: "Today's bills"
     };
     return map[name] || name;
   }

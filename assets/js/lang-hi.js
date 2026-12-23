@@ -1250,6 +1250,7 @@ export const HI = {
   '1 hour ago': '1 घंटा पहले',
   '1 day ago': '1 दिन पहले',
   'This browser will not let the app store anything. Work taken offline is kept only until this tab is closed. A private window often causes this.': 'यह ब्राउज़र ऐप को कुछ भी स्टोर नहीं करने देता। ऑफ़लाइन में किया काम सिर्फ़ इस टैब के बंद होने तक रहेगा। अक्सर प्राइवेट विंडो से ऐसा होता है।',
+  'Today\'s bills': 'आज के बिल',
 };
 
 export default HI;
