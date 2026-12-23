@@ -1373,6 +1373,19 @@ export const HI = {
   'Call': 'कॉल',
   'Done.': 'हो गया।',
   '1 item': '1 चीज़',
+  'Staff? Sign in with your shop ID': 'स्टाफ़? अपनी शॉप ID से साइन इन करें',
+  'Your shop ID is printed on every bill. Ask the owner if you cannot find it.': 'आपकी शॉप ID हर बिल पर छपी होती है। न मिले तो मालिक से पूछें।',
+  'Which shop?': 'कौन सी दुकान?',
+  'Type your shop ID once. This phone will remember it.': 'शॉप ID एक बार डालें। यह फ़ोन याद रख लेगा।',
+  'This is a different shop': 'यह दूसरी दुकान है',
+  'Use a different shop ID': 'दूसरी शॉप ID डालें',
+  'All names': 'सारे नाम',
+  'What they can open': 'यह क्या-क्या खोल सकते हैं',
+  'Untick anything this person should not see. Their role still applies on top.': 'जो इन्हें नहीं दिखना चाहिए उसका टिक हटा दें। इनका रोल फिर भी लागू रहेगा।',
+  'The owner always has the whole app.': 'मालिक के पास हमेशा पूरा ऐप रहता है।',
+  'Reset by a manager': 'मैनेजर ने रीसेट किया',
+  'Saved. They will be asked to sign in again.': 'सेव हो गया। इन्हें दोबारा साइन इन करना होगा।',
+  'Staff edit': 'स्टाफ़ बदलें',
 };
 
 export default HI;

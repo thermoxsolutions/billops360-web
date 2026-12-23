@@ -149,15 +149,12 @@ export function renderLogin(mount) {
     /* The way staff get on. An owner signs in with an email; a waiter
        should never have to type one on a phone. */
     el('button', { class: 'auth__link', type: 'button',
-                   text: tr('Staff? Join with a shop code'),
+                   text: tr('Staff? Sign in with your shop ID'),
                    onClick: async () => {
-                     const { renderJoin, renderStaffPicker } = await import('./device.js');
-                     renderJoin(mount, {
-                       onDone: () => renderStaffPicker(mount, {
-                         onSignedIn: (data) => onSignedIn(data),
-                         onUseEmail: () => renderLogin(mount)
-                       }),
-                       onCancel: () => renderLogin(mount)
+                     const { renderStaffPicker } = await import('./device.js');
+                     renderStaffPicker(mount, {
+                       onSignedIn: (data) => onSignedIn(data),
+                       onUseEmail: () => renderLogin(mount)
                      });
                    } }),
     el('button', { class: 'auth__link', type: 'button', text: tr('Forgot password?'),

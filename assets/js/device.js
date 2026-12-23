@@ -49,157 +49,98 @@ export function forgetDevice() {
  * Best effort by design. A shop with no PINs set, or an older backend, or
  * no network at that moment, simply carries on signing in with a password.
  */
+/**
+ * After a password sign-in, remember which shop this device is at.
+ *
+ * Only the shop, never who signed in. An owner signing in on a laptop by
+ * email should get the email form back when they sign out, not a wall of
+ * their staff's names; the shortcut to the PIN screen is earned by
+ * somebody actually using a PIN here, which is what sets last_user.
+ */
 export async function rememberForPin(data) {
-  if (deviceJoined()) { rememberWho(data); return; }
-  const joined = await api.request('device_enrol',
-    { label: deviceLabel() }, { allowQueue: false, retries: 0, quiet: true });
-  ls.set(DEVICE_KEY, {
-    device_token: joined.device_token,
-    business_name: joined.business_name,
-    label: deviceLabel(),
-    joined_at: new Date().toISOString()
+  const tenant = data && data.tenant;
+  if (!tenant || !tenant.tenant_id) return;
+  const known = knownShop() || {};
+  ls.set(SHOP_KEY, {
+    shop_id: tenant.tenant_id,
+    business_name: tenant.business_name,
+    /* Kept if it was already there - a shared till does not forget its
+       waiter because the owner signed in once to change a price. */
+    last_user: known.shop_id === tenant.tenant_id ? (known.last_user || '') : ''
   });
-  rememberWho(data);
 }
 
-function rememberWho(data) {
-  const user = data && data.user;
-  if (!user || !user.user_id) return;
-  const info = deviceInfo();
-  if (!info) return;
-  ls.set(DEVICE_KEY, Object.assign({}, info, {
-    last_user: { user_id: user.user_id, full_name: user.full_name, role: user.role }
-  }));
-}
-
-/* A name the owner will recognise in the devices list. */
-function deviceLabel() {
-  const ua = navigator.userAgent || '';
-  if (/Android/i.test(ua)) return 'Android device';
-  if (/iPhone|iPad/i.test(ua)) return 'iPhone or iPad';
-  if (/Windows/i.test(ua)) return 'Windows computer';
-  if (/Mac OS X/i.test(ua)) return 'Mac';
-  return 'This device';
+/* True only once somebody has signed in with a PIN on this device. */
+export function pinUsedHere() {
+  const shop = knownShop();
+  return !!(shop && shop.shop_id && shop.last_user);
 }
 
 /* ======================================================================
- * Screen 1: the join code
+ * Screen 1: which shop
+ * ----------------------------------------------------------------------
+ * The shop's ID, which is printed on every bill it issues. It is not a
+ * secret and is not standing in for a password; it only says which shop
+ * this phone is at. The PIN on the next screen is the credential.
  * ==================================================================== */
 
-export function renderJoin(mount, { onDone, onCancel } = {}) {
-  const boxes = [];
-  const row = el('div', { class: 'code-row' });
+const SHOP_KEY = 'bo360.shop';
 
-  /* Six separate boxes rather than one field. On a phone it makes the
-     length obvious without being told, and it means a mistyped character
-     is one tap to fix instead of a cursor hunt. */
-  for (let i = 0; i < 6; i++) {
-    const box = el('input', {
-      class: 'code-box', type: 'text', inputmode: 'latin', maxlength: '1',
-      autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false',
-      'aria-label': tr('Character {n} of the code', { n: i + 1 })
-    });
-    box.addEventListener('input', () => {
-      box.value = box.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
-      if (box.value && i < 5) boxes[i + 1].focus();
-      submit.disabled = code().length !== 6;
-    });
-    box.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Backspace' && !box.value && i > 0) boxes[i - 1].focus();
-    });
-    /* Pasting the whole code into any box should just work. */
-    box.addEventListener('paste', (ev) => {
-      const text = String((ev.clipboardData || {}).getData
-        ? ev.clipboardData.getData('text') : '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-      if (!text) return;
-      ev.preventDefault();
-      for (let j = 0; j < 6; j++) boxes[j].value = text.charAt(j) || '';
-      boxes[Math.min(text.length, 5)].focus();
-      submit.disabled = code().length !== 6;
-    });
-    boxes.push(box);
-    row.appendChild(box);
-  }
+export function knownShop() {
+  return ls.get(SHOP_KEY, null);
+}
 
-  const code = () => boxes.map((b) => b.value).join('');
+export function forgetShop() {
+  ls.del(SHOP_KEY);
+}
 
+export function renderShopId(mount, { onDone, onCancel } = {}) {
+  const known = knownShop() || {};
+  const shopId = el('input', {
+    class: 'input input--big', value: known.shop_id || '',
+    placeholder: 'TNT-10001', autocapitalize: 'characters',
+    autocomplete: 'off', spellcheck: 'false'
+  });
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
   const submit = el('button', {
-    class: 'btn btn--primary btn--lg btn--block', type: 'submit',
-    text: tr('Join this shop'), disabled: true
+    class: 'btn btn--primary btn--lg btn--block', type: 'submit', text: tr('Continue')
   });
 
   const form = el('form', { class: 'stack' }, [
     error,
     el('p', { class: 'faint',
-              text: tr('Ask a manager to open Settings \u203A Devices and read you the code.') }),
-    row,
+              text: tr('Your shop ID is printed on every bill. Ask the owner if you cannot find it.') }),
+    shopId,
     submit
   ]);
 
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     error.style.display = 'none';
+    const id = shopId.value.trim().toUpperCase();
+    if (!id) { shopId.focus(); return; }
     submit.disabled = true;
-    submit.textContent = tr('Joining\u2026');
+    submit.textContent = tr('Checking\u2026');
     try {
-      const data = await api.request('device_join', { code: code() },
+      const data = await api.request('shop_staff', { shop_id: id },
                                      { allowQueue: false, retries: 1 });
-      ls.set(DEVICE_KEY, {
-        device_token: data.device_token,
-        business_name: data.business_name,
-        label: data.label,
-        joined_at: new Date().toISOString()
-      });
-      toastOk(tr('This phone is now on {name}.', { name: data.business_name }));
+      ls.set(SHOP_KEY, { shop_id: data.shop_id, business_name: data.business_name });
       if (onDone) onDone(data);
     } catch (err) {
       error.textContent = err.message;
       error.style.display = 'block';
-      for (const b of boxes) b.value = '';
-      boxes[0].focus();
+      shopId.focus();
+      shopId.select();
     } finally {
-      submit.disabled = code().length !== 6;
-      submit.textContent = tr('Join this shop');
+      submit.disabled = false;
+      submit.textContent = tr('Continue');
     }
   });
-
-  /* The other way to get a code, for when the manager is not standing
-     next to you: type the shop's ID and it goes to the owner's inbox. */
-  const askRow = el('div', { class: 'stack mt-4' });
-  const shopId = el('input', { class: 'input', placeholder: tr('TNT-10001'),
-                               autocapitalize: 'characters', autocomplete: 'off' });
-  const askBtn = el('button', { class: 'btn btn--block', type: 'button',
-                                text: tr('Email the code to the owner') });
-  askBtn.addEventListener('click', async () => {
-    const id = shopId.value.trim().toUpperCase();
-    if (!id) { shopId.focus(); return; }
-    askBtn.disabled = true;
-    askBtn.textContent = tr('Sending\u2026');
-    try {
-      const res = await api.request('device_request_code',
-        { tenant_id: id, label: 'Staff phone' }, { allowQueue: false, retries: 1 });
-      toastOk(res && res.message ? res.message
-        : tr('If that shop ID is right, a code is on its way to the owner.'));
-      boxes[0].focus();
-    } catch (err) {
-      error.textContent = err.message;
-      error.style.display = 'block';
-    } finally {
-      askBtn.disabled = false;
-      askBtn.textContent = tr('Email the code to the owner');
-    }
-  });
-  askRow.append(
-    el('p', { class: 'faint',
-              text: tr('No manager nearby? Type the shop ID and the owner gets the code by email.') }),
-    shopId, askBtn
-  );
 
   clear(mount).appendChild(shell(
-    tr('Join your shop'),
-    tr('Type the six character code from the shop\u2019s account.'),
-    el('div', {}, [form, askRow]),
+    tr('Which shop?'),
+    tr('Type your shop ID once. This phone will remember it.'),
+    form,
     onCancel
       ? el('div', { class: 'auth__foot' }, [
           el('button', { class: 'auth__link', type: 'button',
@@ -207,7 +148,7 @@ export function renderJoin(mount, { onDone, onCancel } = {}) {
         ])
       : null
   ));
-  boxes[0].focus();
+  shopId.focus();
 }
 
 /* ======================================================================
@@ -215,27 +156,35 @@ export function renderJoin(mount, { onDone, onCancel } = {}) {
  * ==================================================================== */
 
 export function renderStaffPicker(mount, { onSignedIn, onUseEmail } = {}) {
-  const info = deviceInfo() || {};
+  const shop = knownShop();
+  if (!shop) {
+    renderShopId(mount, {
+      onDone: () => renderStaffPicker(mount, { onSignedIn, onUseEmail }),
+      onCancel: onUseEmail
+    });
+    return;
+  }
+
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
-  const body = el('div', { class: 'stack' }, [error, el('p', { class: 'faint',
-    text: tr('Loading the staff list\u2026') })]);
+  const body = el('div', { class: 'stack' }, [error, spinnerLine()]);
 
   const foot = el('div', { class: 'auth__foot' }, [
     el('button', { class: 'auth__link', type: 'button',
                    text: tr('Sign in with an email instead'),
                    onClick: () => { if (onUseEmail) onUseEmail(); } }),
     el('button', { class: 'auth__link', type: 'button',
-                   text: tr('Take this phone off the shop'),
+                   text: tr('This is a different shop'),
                    onClick: () => {
-                     forgetDevice();
-                     renderJoin(mount, { onDone: () => renderStaffPicker(mount,
-                                           { onSignedIn, onUseEmail }),
-                                         onCancel: onUseEmail });
+                     forgetShop();
+                     renderShopId(mount, {
+                       onDone: () => renderStaffPicker(mount, { onSignedIn, onUseEmail }),
+                       onCancel: onUseEmail
+                     });
                    } })
   ]);
 
   clear(mount).appendChild(shell(
-    info.business_name || tr('Sign in'),
+    shop.business_name || tr('Sign in'),
     tr('Tap your name, then type your PIN.'),
     body, foot));
 
@@ -243,8 +192,8 @@ export function renderStaffPicker(mount, { onSignedIn, onUseEmail } = {}) {
 
   async function loadStaff() {
     try {
-      const data = await api.request('device_staff', {},
-        { token: info.device_token, allowQueue: false, retries: 1 });
+      const data = await api.request('shop_staff', { shop_id: shop.shop_id },
+                                     { allowQueue: false, retries: 1 });
       clear(body);
       body.appendChild(error);
       if (!data.staff.length) {
@@ -252,10 +201,11 @@ export function renderStaffPicker(mount, { onSignedIn, onUseEmail } = {}) {
           text: tr('Nobody here has a PIN yet. A manager can set one in Settings \u203A Staff.') }));
         return;
       }
+
       /* The person who used this phone last is almost always the person
          holding it now, so open straight on their PIN pad. Everyone else
          is one tap away. */
-      const last = (info.last_user || {}).user_id;
+      const last = (knownShop() || {}).last_user;
       const known = last && data.staff.find((p) => p.user_id === last);
       if (known) { askPin(known); return; }
 
@@ -274,20 +224,17 @@ export function renderStaffPicker(mount, { onSignedIn, onUseEmail } = {}) {
       body.appendChild(error);
       error.textContent = err.message;
       error.style.display = 'block';
-      /* A revoked or expired device is not a transient error: the phone has
-         to be put back on the account before anyone can sign in. */
-      if (/sign in|expired|no longer/i.test(err.message)) {
-        body.appendChild(el('button', {
-          class: 'btn btn--primary btn--lg btn--block mt-4',
-          text: tr('Join with a new code'),
-          onClick: () => {
-            forgetDevice();
-            renderJoin(mount, { onDone: () => renderStaffPicker(mount,
-                                  { onSignedIn, onUseEmail }),
-                                onCancel: onUseEmail });
-          }
-        }));
-      }
+      body.appendChild(el('button', {
+        class: 'btn btn--lg btn--block mt-4',
+        text: tr('Use a different shop ID'),
+        onClick: () => {
+          forgetShop();
+          renderShopId(mount, {
+            onDone: () => renderStaffPicker(mount, { onSignedIn, onUseEmail }),
+            onCancel: onUseEmail
+          });
+        }
+      }));
     }
   }
 
@@ -339,11 +286,11 @@ export function renderStaffPicker(mount, { onSignedIn, onUseEmail } = {}) {
       go.disabled = true;
       go.textContent = tr('Checking\u2026');
       try {
-        const data = await api.request('device_sign_in',
-          { user_id: person.user_id, pin },
-          { token: info.device_token, allowQueue: false, retries: 1 });
+        const data = await api.request('pin_sign_in',
+          { shop_id: shop.shop_id, user_id: person.user_id, pin },
+          { allowQueue: false, retries: 1 });
+        ls.set(SHOP_KEY, Object.assign({}, knownShop(), { last_user: person.user_id }));
         setSession(data);
-        rememberWho(data);
         toastOk(tr('Welcome, {name}.', { name: data.user.full_name }));
         if (onSignedIn) onSignedIn(data);
       } catch (err) {
@@ -360,6 +307,16 @@ export function renderStaffPicker(mount, { onSignedIn, onUseEmail } = {}) {
 
     clear(body);
     body.append(
+      /* The way back to the list of names, in the same place as every
+         other back arrow in the app. */
+      el('button', { class: 'auth__back', type: 'button',
+                     'aria-label': tr('Back'),
+                     onClick: () => {
+                       ls.set(SHOP_KEY,
+                              Object.assign({}, knownShop(), { last_user: '' }));
+                       renderStaffPicker(mount, { onSignedIn, onUseEmail });
+                     } },
+         [el('span', { text: '\u2190' }), el('span', { text: tr('All names') })]),
       error,
       el('div', { class: 'who who--chosen' }, [
         el('span', { class: 'who__initials', text: initials(person.full_name) }),
@@ -369,6 +326,10 @@ export function renderStaffPicker(mount, { onSignedIn, onUseEmail } = {}) {
     );
     draw();
   }
+}
+
+function spinnerLine() {
+  return el('p', { class: 'faint', text: tr('Loading the staff list\u2026') });
 }
 
 /* ======================================================================
@@ -404,5 +365,5 @@ function roleWord(role) {
 
 void CONFIG;
 
-export default { renderJoin, renderStaffPicker, deviceJoined, deviceInfo,
-                 forgetDevice, rememberForPin };
+export default { renderShopId, renderStaffPicker, knownShop, forgetShop, pinUsedHere,
+                 deviceJoined, deviceInfo, forgetDevice, rememberForPin };

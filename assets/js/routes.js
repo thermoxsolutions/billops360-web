@@ -46,6 +46,12 @@ export const ROUTES = {
   "device_request_code": {
     "auth": "none"
   },
+  "shop_staff": {
+    "auth": "none"
+  },
+  "pin_sign_in": {
+    "auth": "none"
+  },
   "forgot_password_start": {
     "auth": "none"
   },
@@ -1099,6 +1105,10 @@ export const ROUTES = {
 };
 
 export const TENANT_ROLES = ["OWNER","MANAGER","CASHIER","WAITER","KITCHEN","DELIVERY","PARKING_OP","ACCOUNTANT"];
+
+/* The screens an owner may switch off for one member of staff, generated
+   from the backend's own list so the two cannot drift. */
+export const DENIABLE_SCREENS = ["DASHBOARD","REPORTS","PRODUCTS","CUSTOMERS","BILLS","RETAIL","DINING","KDS","DELIVERIES","PARKING","SETTINGS"];
 
 export const ROLE_LABEL = {
   OWNER: 'Owner',

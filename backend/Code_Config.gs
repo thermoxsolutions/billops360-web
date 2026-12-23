@@ -94,7 +94,11 @@ var CODE = {
   RATE_LIMITED: 'RATE_LIMITED',
   VALIDATION_ERROR: 'VALIDATION_ERROR',
   SERVER_ERROR: 'SERVER_ERROR',
-  CONFLICT: 'CONFLICT'
+  CONFLICT: 'CONFLICT',
+  /* Asked for something that is not there, as opposed to something the
+     caller may not have. Referenced before it existed, which made four
+     handlers answer SERVER_ERROR for an ordinary miss. */
+  NOT_FOUND: 'NOT_FOUND'
 };
 
 var ROLE = {
@@ -200,7 +204,7 @@ MASTER_SCHEMA[MT.USERS] = [
   'user_id', 'tenant_id', 'full_name', 'email', 'mobile', 'role', 'pass_hash',
   'pass_salt', 'pin_hash', 'pin_salt', 'status', 'email_verified', 'must_reset',
   'failed_attempts', 'locked_until', 'last_login_at', 'created_at', 'updated_at',
-  'created_by', 'notes'
+  'created_by', 'notes', 'denied_screens'
 ];
 MASTER_SCHEMA[MT.SESSIONS] = [
   'session_id', 'token_hash', 'user_id', 'tenant_id', 'role', 'email',
@@ -1597,6 +1601,14 @@ function handleRequest_(body) {
       'Your role (' + session.role + ') is not allowed to perform this action.');
   }
 
+  /* An owner can switch individual screens off for one person on top of
+     their role. Enforced here rather than only in the sidebar, because a
+     hidden menu item is a suggestion and this is meant to be a rule. */
+  if (!supportView && screenDenied_(action, sessionDeniedScreens_(session))) {
+    throw appError_(CODE.FORBIDDEN,
+      'Your account does not have access to that part of the app.');
+  }
+
   if (route.module && !moduleEnabled_(tenant, route.module)) {
     throw appError_(CODE.FORBIDDEN,
       'The ' + route.module + ' module is not enabled for this business.');
@@ -1624,6 +1636,66 @@ function handleRequest_(body) {
  *            (these are the ones blocked by soft-lock)
  *   module : 'retail' | 'dining' | 'parking' | 'whatsapp_api' | 'claude_reports'
  */
+/**
+ * What each screen in the app is allowed to ask the server for.
+ *
+ * A role decides the baseline; an owner can then switch individual screens
+ * off for one person - "Ravi takes orders, Ravi does not see the day's
+ * takings". Hiding the sidebar entry alone would be decoration, so the
+ * same list is enforced here: an action belonging only to a screen that
+ * person has been denied is refused, whatever the UI did.
+ *
+ * Prefixes, because a screen's actions share one. Anything not listed is
+ * not screen-specific and is governed by the role matrix alone.
+ */
+var SCREEN_ACTIONS = {
+  DASHBOARD:  ['dashboard_summary'],
+  REPORTS:    ['report_', 'reports_catalog', 'gst_summary', 'report_pack'],
+  PRODUCTS:   ['product', 'stock_', 'supplier', 'purchase'],
+  CUSTOMERS:  ['customer', 'khata_'],
+  BILLS:      ['bills_list', 'bill_void', 'bill_get'],
+  RETAIL:     ['bill_create', 'bill_hold', 'bill_resume'],
+  DINING:     ['table', 'kot_', 'order_', 'dining_'],
+  KDS:        ['kds_'],
+  DELIVERIES: ['delivery_'],
+  PARKING:    ['parking_'],
+  SETTINGS:   ['settings_update']
+};
+
+/** The screens an owner may switch off for one member of staff. */
+function deniableScreens_() {
+  return Object.keys(SCREEN_ACTIONS);
+}
+
+/**
+ * The screens this session's user has been switched off.
+ *
+ * Read from the session cache where possible: this runs on every single
+ * request, and reading a user row from the master sheet each time would
+ * put a sheet read in front of every call in the app.
+ */
+function sessionDeniedScreens_(session) {
+  if (session.denied_screens !== undefined) return session.denied_screens || [];
+  /* Only a session issued before this existed gets here, and only once:
+     the answer is kept on the session object for the rest of the call. */
+  var user = Repo_Master().findOne(MT.USERS, 'user_id', str_(session.user_id));
+  session.denied_screens = user ? (jsonParse_(user.denied_screens, []) || []) : [];
+  return session.denied_screens;
+}
+
+/** True when this action belongs to a screen this person has been denied. */
+function screenDenied_(action, deniedList) {
+  if (!deniedList || !deniedList.length) return false;
+  for (var i = 0; i < deniedList.length; i++) {
+    var prefixes = SCREEN_ACTIONS[str_(deniedList[i])];
+    if (!prefixes) continue;
+    for (var p = 0; p < prefixes.length; p++) {
+      if (action.indexOf(prefixes[p]) === 0) return true;
+    }
+  }
+  return false;
+}
+
 function ROUTES_() {
   var ALL = TENANT_ROLES;
   var MGMT = [ROLE.OWNER, ROLE.MANAGER];
@@ -1648,6 +1720,9 @@ function ROUTES_() {
     'login':                  { auth: 'none', fn: api_login_ },
     'device_join':            { auth: 'none', fn: api_deviceJoin_ },
     'device_request_code':    { auth: 'none', fn: api_deviceRequestCode_ },
+    /* The plain way in: the shop's ID, a name, a PIN. */
+    'shop_staff':             { auth: 'none', fn: api_shopStaff_ },
+    'pin_sign_in':            { auth: 'none', fn: api_pinSignIn_ },
     'forgot_password_start':  { auth: 'none', fn: api_forgotPasswordStart_ },
     'forgot_password_verify': { auth: 'none', fn: api_forgotPasswordVerify_ },
 

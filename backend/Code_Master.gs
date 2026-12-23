@@ -269,7 +269,11 @@ function createSession_(user, opts) {
     user_id: session.user_id, tenant_id: session.tenant_id, role: session.role,
     email: session.email, full_name: session.full_name,
     expires_at: session.expires_at, scope: session.scope,
-    session_id: session.session_id
+    session_id: session.session_id,
+    /* Carried on the session so the per-person screen rules cost nothing
+       to enforce: without this every single request would read a row
+       from the master sheet before it could do anything. */
+    denied_screens: jsonParse_(user.denied_screens, []) || []
   }, APP.CACHE_TTL.SESSION);
 
   return { token: raw, session: session };
@@ -997,7 +1001,8 @@ function publicUser_(user) {
     user_id: user.user_id, tenant_id: str_(user.tenant_id), full_name: user.full_name,
     email: user.email, mobile: user.mobile, role: user.role,
     status: user.status, has_pin: !!str_(user.pin_hash),
-    last_login_at: str_(user.last_login_at)
+    last_login_at: str_(user.last_login_at),
+    denied_screens: jsonParse_(user.denied_screens, []) || []
   };
 }
 
@@ -1534,6 +1539,30 @@ function api_staffUpdate_(payload, ctx) {
     patch.role = oneOf_(payload.role, STAFF_ROLES, 'role');
   }
   if (payload.notes !== undefined) patch.notes = str_(payload.notes);
+
+  /* Which parts of the app this person may not open, on top of whatever
+     their role already allows. The owner's own access is not theirs to
+     restrict - that would be a way to lock the only full account out of
+     its own settings. */
+  if (payload.denied_screens !== undefined) {
+    if (user.role === ROLE.OWNER) {
+      throw appError_(CODE.FORBIDDEN, 'The owner always has the whole app.');
+    }
+    var wanted = payload.denied_screens || [];
+    var allowed = deniableScreens_();
+    var clean = [];
+    for (var d = 0; d < wanted.length; d++) {
+      var screen = str_(wanted[d]).toUpperCase();
+      if (allowed.indexOf(screen) === -1) {
+        throw appError_(CODE.VALIDATION_ERROR, 'There is no screen called ' + screen + '.');
+      }
+      if (clean.indexOf(screen) === -1) clean.push(screen);
+    }
+    patch.denied_screens = jsonString_(clean);
+    /* The rule rides on the session, so an open one has to be dropped or
+       the change would not take effect until they next signed in. */
+    revokeUserSessions_(str_(user.user_id));
+  }
 
   repo.updateRow(MT.USERS, rowNum, patch);
   if (patch.role && patch.role !== user.role) {

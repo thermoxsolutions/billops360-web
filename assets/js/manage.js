@@ -24,7 +24,7 @@ import {
 } from './printer.js';
 import { icon } from './icons.js';
 import { STATE_OPTIONS, STATION_OPTIONS } from './consts.js';
-import { ROLE_LABEL } from './routes.js';
+import { ROLE_LABEL, DENIABLE_SCREENS } from './routes.js';
 import { modulePicker } from './modules.js';
 import { setPrintSize } from './print.js';
 
@@ -99,6 +99,28 @@ function staffDialog(existing, onSave) {
   const notes = input({ value: u.notes || '' });
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
 
+  /* The role sets the baseline; these switch individual screens off on top
+     of it. An owner's own access is not editable - locking the only full
+     account out of its own settings is not a thing to allow by accident. */
+  const SCREEN_NAME = {
+    DASHBOARD: tr('Dashboard'), REPORTS: tr('Reports'), PRODUCTS: tr('Products & Stock'),
+    CUSTOMERS: tr('Customers & Credit'), BILLS: tr('Bills'), RETAIL: tr('Billing'),
+    DINING: tr('Dining'), KDS: tr('Kitchen'), DELIVERIES: tr('Deliveries'),
+    PARKING: tr('Parking'), SETTINGS: tr('Settings')
+  };
+  const denied = new Set(u.denied_screens || []);
+  const screenBoxes = {};
+  const accessGrid = el('div', { class: 'access-grid' });
+  for (const key of DENIABLE_SCREENS) {
+    const box = el('input', { type: 'checkbox' });
+    box.checked = !denied.has(key);
+    screenBoxes[key] = box;
+    accessGrid.appendChild(el('label', { class: 'check' }, [
+      box, el('span', { text: SCREEN_NAME[key] || key })
+    ]));
+  }
+  const isOwner = (u.role || '') === 'OWNER';
+
   const body = el('div', {}, [
     error,
     field(tr('Full name'), name),
@@ -108,6 +130,14 @@ function staffDialog(existing, onSave) {
     isNew ? el('label', { class: 'check' }, [
       mustReset, el('span', { text: tr('Must change password on first sign-in') })
     ]) : null,
+    isNew || isOwner ? null : el('div', { class: 'mt-4' }, [
+      el('p', { class: 'field__label', text: tr('What they can open') }),
+      el('p', { class: 'set-row__help',
+                text: tr('Untick anything this person should not see. Their role still applies on top.') }),
+      accessGrid
+    ]),
+    isOwner ? el('p', { class: 'set-row__help mt-3',
+                        text: tr('The owner always has the whole app.') }) : null,
     field(tr('Note'), notes)
   ]);
 
@@ -121,7 +151,7 @@ function staffDialog(existing, onSave) {
         if (!np) return;
         try {
           await api.request('staff_reset_password', {
-            user_id: u.user_id, new_password: np, reason: 'Manager ne reset kiya'
+            user_id: u.user_id, new_password: np, reason: tr('Reset by a manager')
           });
           toastOk(tr('Password reset.'));
           close(true);
@@ -166,18 +196,28 @@ function staffDialog(existing, onSave) {
           });
           toastOk(tr('Staff member added.'));
         } else {
-          await api.request('staff_update', {
+          const patch = {
             user_id: u.user_id, full_name: name.value.trim(), mobile: mob,
             role: role.value, notes: notes.value.trim(), reason: 'Profile update'
-          });
-          toastOk(tr('Staff member updated.'));
+          };
+          if (!isOwner) {
+            patch.denied_screens = DENIABLE_SCREENS
+              .filter((key) => !screenBoxes[key].checked);
+          }
+          await api.request('staff_update', patch);
+          /* Changing what someone may open drops their open session on the
+             server, so say that rather than letting them wonder why they
+             were signed out mid-shift. */
+          toastOk(patch.denied_screens && patch.denied_screens.length !== denied.size
+            ? tr('Saved. They will be asked to sign in again.')
+            : tr('Staff member updated.'));
         }
         close(true); onSave();
       } catch (err) { showErr(error, err.message); }
     }
   });
 
-  modal({ title: isNew ? tr('New staff member') : 'Staff edit', body, width: '560px', actions });
+  modal({ title: isNew ? tr('New staff member') : tr('Staff edit'), body, width: '560px', actions });
 }
 
 function promptPassword() {

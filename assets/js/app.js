@@ -20,7 +20,7 @@ import { icon } from './icons.js';
 import * as localdb from './localdb.js';
 import { configureSync, syncNow, startAutoSync, syncState } from './sync.js';
 import { renderLogin, initAuth, logout, forceChangePassword } from './auth.js';
-import { renderStaffPicker, deviceJoined } from './device.js';
+import { renderStaffPicker, pinUsedHere } from './device.js';
 import { ROLE_LABEL } from './routes.js';
 
 /* ======================================================================
@@ -99,11 +99,24 @@ function buildShell() {
   const queuePill = el('span', { class: 'badge badge--warn', id: 'queue-pill',
                                  style: 'display:none' });
 
+  /* One back arrow, in the same place on every screen, like the one on the
+     dining till. On a handheld the sidebar is behind a menu button, so
+     without this the only way back from a screen is to open the menu and
+     find the previous entry - which is not how anyone expects a phone to
+     work. Hidden on the screen a person lands on, because there is
+     nothing behind it. */
+  const back = el('button', {
+    class: 'topbar__back', 'aria-label': tr('Back'), id: 'topbar-back',
+    onClick: () => goBack()
+  }, [icon('menu', 16)]);
+  back.replaceChildren(el('span', { text: '\u2190' }));
+
   const topbar = el('header', { class: 'topbar' }, [
     el('button', {
       class: 'btn btn--ghost btn--sm nav-toggle', 'aria-label': 'Menu',
       onClick: () => document.body.classList.toggle('nav-open')
     }, [icon('menu', 16)]),
+    back,
     el('div', {}, [title, sub]),
     el('div', { class: 'spacer' }),
     queuePill,
@@ -115,9 +128,37 @@ function buildShell() {
   shell = {
     node: el('div', { class: 'app' }, [nav, el('div', { class: 'main' }, [topbar, view])]),
     navList, bizName, bizSub, userName, userRole, avatar,
-    title, sub, actions, view, queuePill, themeBtn
+    title, sub, actions, view, queuePill, themeBtn, back
   };
   return shell;
+}
+
+/**
+ * Where the back arrow goes.
+ *
+ * Browser history, when there is somewhere in this app to go back to.
+ * Otherwise the screen this person lands on, which is the one place that
+ * is always behind everything else for them. Never off the app entirely:
+ * a waiter tapping back twice should not end up on a blank tab.
+ */
+function goBack() {
+  const landing = (store.state.landing || 'DASHBOARD').toLowerCase();
+  if (hadHistory && window.history.length > 1) { window.history.back(); return; }
+  go(landing.toUpperCase());
+}
+
+/* True once this session has moved between screens, so the first screen
+   does not send the person back to whatever was open before the app. */
+let hadHistory = false;
+
+/* The arrow is pointless on the screen a person lands on, and confusing
+   on the one they cannot leave, so it only appears once there is
+   somewhere to go. */
+function drawBack() {
+  if (!shell || !shell.back) return;
+  const landing = String(store.state.landing || 'DASHBOARD').toUpperCase();
+  const show = hadHistory && currentKey && currentKey !== landing;
+  shell.back.style.display = show ? '' : 'none';
 }
 
 /* ======================================================================
@@ -417,8 +458,10 @@ async function handleRoute() {
     currentCleanup = null;
   }
 
+  if (currentKey && currentKey !== target) hadHistory = true;
   currentKey = target;
   renderNav();
+  drawBack();
   clearShortcuts();
 
   shell.title.textContent = def.title ? tr(def.title) : target;
@@ -565,7 +608,10 @@ function showAuth() {
      and PIN screen. Asking a waiter for an email address at the start of
      every shift is the thing this whole arrangement exists to avoid, and
      the phone has already answered which shop it belongs to. */
-  if (deviceJoined()) {
+  /* A phone that already knows its shop goes straight to the names.
+     Typing an email address on a phone at the start of every shift is the
+     thing this whole arrangement exists to avoid. */
+  if (pinUsedHere()) {
     renderStaffPicker(root(), {
       onSignedIn: () => startFresh(),
       onUseEmail: () => renderLogin(root())
@@ -587,7 +633,7 @@ function startFresh() {
   if (location.hash && location.hash !== '#/') {
     /* Replace rather than push, so Back does not go to the last person's
        screen, and let the router pick the landing from the empty hash. */
-    history.replaceState(null, '', location.pathname + location.search);
+    window.history.replaceState(null, '', location.pathname + location.search);
   }
   return showApp();
 }

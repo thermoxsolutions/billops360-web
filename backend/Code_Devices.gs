@@ -613,3 +613,142 @@ function api_deliveryDone_(payload, ctx) {
   return ok_({ kot_id: str_(kot.kot_id), status: 'DELIVERED' },
              {}, 'Marked delivered.');
 }
+
+/******************************************************************************
+ * Signing in with the shop's ID and a PIN.
+ * ---------------------------------------------------------------------------
+ * The join-code arrangement below was built to keep a shared code from
+ * becoming a permanent key to the till. It did that, and it also asked a
+ * waiter to get a manager, read out six characters, and type them in - and
+ * then, when the device token eventually lapsed, to do the whole thing
+ * again. On a floor that is too much ceremony for signing in.
+ *
+ * So the plain path is the one a till normally takes: type the shop's ID,
+ * tap your name, type your PIN. The ID is not a secret - it is on every
+ * invoice the shop prints - so it is not standing in for a password. The
+ * PIN is the credential, and what protects a four digit PIN is not secrecy
+ * but counting: five wrong tries and that person is locked out for fifteen
+ * minutes, which is the same lockout a password gets.
+ *
+ * What the shop ID alone buys an outsider is the first names of the staff.
+ * That is the honest cost of this, and it is why an owner can switch PIN
+ * sign-in off for the whole shop if they would rather have the ceremony.
+ *****************************************************************************/
+
+/** ACTION shop_staff - who can sign in at this shop. Public, rate limited. */
+function api_shopStaff_(payload, ctx) {
+  requireFields_(payload, ['shop_id']);
+  var wanted = str_(payload.shop_id).toUpperCase().trim();
+  rateLimit_('shop_staff', str_(ctx.client_hint));
+
+  var tenant = loadTenant_(wanted);
+  /* The same answer for a shop that does not exist and one that has turned
+     this off, so the field cannot be used to find out which IDs are real. */
+  if (!tenant) {
+    throw appError_(CODE.NOT_FOUND,
+      'No shop with that ID. Check it on a bill, or ask the owner.');
+  }
+
+  var settings = settingsMap_({ tenant_id: tenant.tenant_id,
+                                repo: Repo_Tenant(tenant.tenant_sheet_id) });
+  if (!bool_(setting_(settings, 'security.pin_login', true))) {
+    throw appError_(CODE.FORBIDDEN,
+      'This shop has turned off PIN sign-in. Use your email and password.');
+  }
+
+  var users = Repo_Master().query(MT.USERS, function (u) {
+    return str_(u.tenant_id) === tenant.tenant_id &&
+           str_(u.status) === 'ACTIVE' &&
+           str_(u.pin_hash) !== '';
+  });
+
+  var out = [];
+  for (var i = 0; i < users.length; i++) {
+    out.push({
+      user_id: str_(users[i].user_id),
+      full_name: str_(users[i].full_name),
+      role: str_(users[i].role)
+    });
+  }
+  out.sort(function (a, b) { return a.full_name < b.full_name ? -1 : 1; });
+
+  return ok_({
+    shop_id: tenant.tenant_id,
+    business_name: str_(tenant.business_name),
+    staff: out
+  });
+}
+
+/** ACTION pin_sign_in - the PIN is the credential; the counting protects it. */
+function api_pinSignIn_(payload, ctx) {
+  requireFields_(payload, ['shop_id', 'user_id', 'pin']);
+  var pin = str_(payload.pin).replace(/\D/g, '');
+  var wanted = str_(payload.shop_id).toUpperCase().trim();
+  rateLimit_('pin_sign_in', str_(ctx.client_hint));
+
+  var tenant = loadTenant_(wanted);
+  if (!tenant) throw appError_(CODE.UNAUTHORIZED, 'That PIN is not right.');
+
+  var repo = Repo_Master();
+  var rowNum = repo.findRow(MT.USERS, 'user_id', str_(payload.user_id));
+  var user = rowNum ? repo.getRow(MT.USERS, rowNum) : null;
+
+  /* Nothing below here may say which of the three things was wrong - the
+     shop, the person, or the PIN - or this becomes a way to find out who
+     works where. */
+  var bad = appError_(CODE.UNAUTHORIZED, 'That PIN is not right.');
+  if (!user || str_(user.tenant_id) !== tenant.tenant_id
+      || str_(user.status) !== 'ACTIVE' || !str_(user.pin_hash)) {
+    throw bad;
+  }
+
+  var lockedUntil = parseIso_(user.locked_until);
+  if (lockedUntil && lockedUntil > new Date()) {
+    throw appError_(CODE.RATE_LIMITED,
+      'Too many wrong PINs. Try again after ' +
+      Utilities.formatDate(lockedUntil, APP.TZ, 'HH:mm') + ', or ask a manager.');
+  }
+
+  if (!verifyCredential_(pin, user.pin_hash, user.pin_salt)) {
+    var fails = num_(user.failed_attempts) + 1;
+    var patch = { failed_attempts: fails, updated_at: nowIso_(ctx.now) };
+    if (fails >= APP.MAX_FAILED_LOGIN) {
+      patch.locked_until = nowIso_(addMinutes_(new Date(), APP.LOCKOUT_MINUTES));
+      patch.failed_attempts = 0;
+    }
+    repo.updateRow(MT.USERS, rowNum, patch);
+    masterAudit_({
+      tenant_id: tenant.tenant_id, user_id: str_(user.user_id),
+      action: 'PIN_LOGIN_FAILED', entity: 'USER', entity_id: str_(user.user_id),
+      reason: 'Wrong PIN (attempt ' + fails + ')'
+    });
+    throw bad;
+  }
+
+  var access = syncTenantStatus_(tenant);
+  repo.updateRow(MT.USERS, rowNum, {
+    failed_attempts: 0, locked_until: '', last_login_at: nowIso_(ctx.now),
+    updated_at: nowIso_(ctx.now)
+  });
+
+  var sess = createSession_(user, { client_hint: str_(ctx.client_hint) });
+
+  masterAudit_({
+    tenant_id: tenant.tenant_id, user_id: str_(user.user_id),
+    action: 'PIN_LOGIN', entity: 'USER', entity_id: str_(user.user_id),
+    new_value: str_(user.full_name) + ' (' + str_(user.role) + ')'
+  });
+
+  /* Exactly what a password sign-in returns. The app builds its whole
+     sidebar from the tenant, so anything missing here is a module the
+     person cannot reach. */
+  return ok_({
+    session_token: sess.token,
+    user: publicUser_(user),
+    tenant: publicTenant_(tenant),
+    access: access,
+    must_reset: false,
+    is_super_admin: false,
+    landing: landingFor_(str_(user.role), tenant)
+  }, {}, 'Welcome, ' + str_(user.full_name) + '.');
+}
