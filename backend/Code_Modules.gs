@@ -256,13 +256,30 @@ function createBillCore_(ctx, args) {
   var placeOfSupply = customer.state_code || homeState;
   var interstate = (placeOfSupply !== homeState) && !!customer.state_code;
 
+  /* Charges are decided by how the order was sold, in one place, so a
+     takeaway can never pick up a dine-in service charge by accident. */
+  var billOrderType = str_(args.order_type || '').toUpperCase();
+  if (ORDER_TYPES.indexOf(billOrderType) === -1) billOrderType = '';
+  var typeCharges = billOrderType
+    ? orderTypeCharges_(settings, billOrderType, {
+        taxable: 0,
+        packaging_charge: args.packaging_charge,
+        delivery_charge: args.delivery_charge
+      })
+    : { service_charge: 0, packaging_charge: 0, delivery_charge: 0 };
+
+  var packaging = billOrderType ? typeCharges.packaging_charge : args.packaging_charge;
+  var delivery = billOrderType ? typeCharges.delivery_charge : round2_(num_(args.delivery_charge));
+
   var computed = computeBill_(args.items, {
     is_interstate: interstate,
     bill_discount_type: args.bill_discount_type,
     bill_discount_value: args.bill_discount_value,
     service_charge_pct: args.service_charge_pct,
     service_charge_amount: args.service_charge_amount,
-    packaging_charge: args.packaging_charge,
+    /* Delivery rides along with packaging so it is taxed and totalled
+       exactly the same way, rather than bolted on after the maths. */
+    packaging_charge: round2_(num_(packaging) + num_(delivery)),
     tip_amount: args.tip_amount,
     round_off_enabled: setting_(settings, 'tax.round_off', true)
   });
@@ -359,7 +376,12 @@ function createBillCore_(ctx, args) {
       igst_amount: computed.totals.igst_amount,
       cess_amount: computed.totals.cess_amount,
       service_charge_amount: computed.totals.service_charge_amount,
-      packaging_charge: computed.totals.packaging_charge,
+      packaging_charge: round2_(num_(packaging)),
+      order_type: billOrderType,
+      order_token: str_(args.order_token),
+      delivery_charge: round2_(num_(delivery)),
+      delivery_address: str_(args.delivery_address),
+      delivery_rider: str_(args.delivery_rider),
       tip_amount: computed.totals.tip_amount,
       round_off: computed.totals.round_off,
       net_amount: net,
@@ -1034,6 +1056,20 @@ function api_billCreate_(payload, ctx) {
     }
   }
 
+  /* The billing screen sells counter, takeaway and delivery too, not just
+     walk-up retail, and each brings its own charges. A business that never
+     set order types up sends nothing and keeps the old plain behaviour. */
+  var billType = '';
+  if (payload.order_type) billType = requireOrderType_(settings, payload.order_type);
+
+  var token = str_(payload.order_token);
+  if (!token && billType && orderTypeDef_(billType).gives_token) {
+    token = nextOrderToken_(repo, settings, billType, ctx.now);
+  }
+  if (billType && orderTypeDef_(billType).needs_address && !str_(payload.delivery_address)) {
+    throw appError_(CODE.VALIDATION_ERROR, 'A delivery needs an address.');
+  }
+
   var result = createBillCore_(ctx, {
     source: 'RETAIL',
     items: items,
@@ -1044,6 +1080,13 @@ function api_billCreate_(payload, ctx) {
     manager_pin: payload.manager_pin,
     idempotency_key: payload.idempotency_key,
     notes: payload.notes,
+    order_type: billType,
+    order_token: token,
+    delivery_address: payload.delivery_address,
+    delivery_rider: payload.delivery_rider,
+    delivery_charge: payload.delivery_charge,
+    packaging_charge: payload.packaging_charge,
+    tip_amount: payload.tip_amount,
     bill_status: 'COMPLETED',
     affect_stock: true
   });
@@ -1599,11 +1642,15 @@ function api_menuList_(payload, ctx) {
   var rows = menuCached_(ctx);
   var q = str_(payload.search).toLowerCase();
   var category = str_(payload.category);
+  /* The price and even the list of items depend on how it is being sold. */
+  var orderType = str_(payload.order_type || '').toUpperCase();
+  if (orderType && ORDER_TYPES.indexOf(orderType) === -1) orderType = '';
   var out = [], categories = {};
   for (var i = 0; i < rows.length; i++) {
     var m = rows[i];
     if (str_(m.category)) categories[str_(m.category)] = true;
     if (!bool_(m.is_active) && !payload.include_inactive) continue;
+    if (orderType && !menuAvailableFor_(m, orderType)) continue;
     if (category && str_(m.category) !== category) continue;
     if (q) {
       var hay = (str_(m.name) + ' ' + str_(m.code) + ' ' + str_(m.category)).toLowerCase();
@@ -1615,7 +1662,11 @@ function api_menuList_(payload, ctx) {
       variants: jsonParse_(m.variants_json, []) || [],
       addons: jsonParse_(m.addons_json, []) || [],
       combo: jsonParse_(m.combo_json, []) || [],
-      price: num_(m.price), gst_rate: num_(m.gst_rate), hsn_code: str_(m.hsn_code),
+      price: orderType ? menuPriceFor_(m, orderType) : num_(m.price),
+      base_price: num_(m.price),
+      price_takeaway: num_(m.price_takeaway), price_delivery: num_(m.price_delivery),
+      available_in: str_(m.available_in),
+      gst_rate: num_(m.gst_rate), hsn_code: str_(m.hsn_code),
       station: str_(m.station) || 'KITCHEN', prep_minutes: num_(m.prep_minutes),
       is_sold_out: bool_(m.is_sold_out), is_active: bool_(m.is_active),
       description: str_(m.description), sort_order: num_(m.sort_order)
@@ -1626,7 +1677,11 @@ function api_menuList_(payload, ctx) {
     return a.sort_order - b.sort_order;
   });
   return ok_({ menu: out, categories: Object.keys(categories).sort(),
-               stations: KOT_STATIONS, count: out.length });
+               stations: KOT_STATIONS, count: out.length,
+               order_type: orderType || '',
+               /* So a client can tell "nothing matched your filter" apart from
+                  "this business has not built a menu yet". */
+               total_items: rows.length });
 }
 
 function api_menuItemSave_(payload, ctx) {
@@ -1641,6 +1696,9 @@ function api_menuItemSave_(payload, ctx) {
     addons_json: jsonString_(payload.addons || []),
     combo_json: jsonString_(payload.combo || []),
     price: round2_(payload.price),
+    price_takeaway: round2_(num_(payload.price_takeaway)),
+    price_delivery: round2_(num_(payload.price_delivery)),
+    available_in: normalizeAvailableIn_(payload.available_in),
     gst_rate: num_(payload.gst_rate, num_(setting_(settings, 'tax.default_gst_rate', 5))),
     hsn_code: str_(payload.hsn_code) || '996331',
     station: oneOf_(payload.station || 'KITCHEN', KOT_STATIONS, 'station'),
@@ -1665,6 +1723,84 @@ function api_menuItemSave_(payload, ctx) {
   tenantAudit_(ctx, { module: 'DINING', action: 'MENU_SAVE', entity: 'MENU_ITEM',
                       entity_id: str_(saved.item_id), new_value: record.name });
   return ok_({ item: saved }, {}, 'Menu item saved.');
+}
+
+/**
+ * Bring the product list into the menu, in one go.
+ *
+ * Most shops that turn dining on already have their items typed in once, as
+ * products. Making them type everything a second time is how a dining screen
+ * ends up empty, which is exactly what it should never be. This copies them
+ * across and is safe to run again: an item already in the menu, matched on
+ * code or name, is left alone rather than duplicated.
+ */
+function api_menuImportProducts_(payload, ctx) {
+  var repo = ctx.repo;
+  var settings = settingsMap_(ctx);
+  var products = repo.readAll(TT.PRODUCTS);
+  var existing = repo.readAll(TT.MENU);
+
+  var seen = {};
+  for (var e = 0; e < existing.length; e++) {
+    var ecode = str_(existing[e].code).toUpperCase();
+    var ename = str_(existing[e].name).toLowerCase();
+    if (ecode) seen['c:' + ecode] = true;
+    if (ename) seen['n:' + ename] = true;
+  }
+
+  var onlyCategory = str_(payload.category);
+  var added = [], skipped = 0, inactive = 0;
+
+  for (var i = 0; i < products.length; i++) {
+    var p = products[i];
+    if (!bool_(p.is_active)) { inactive++; continue; }
+    if (onlyCategory && str_(p.category) !== onlyCategory) continue;
+
+    var code = str_(p.sku).toUpperCase();
+    var name = str_(p.name);
+    if (!name) continue;
+    if ((code && seen['c:' + code]) || seen['n:' + name.toLowerCase()]) { skipped++; continue; }
+
+    var record = {
+      item_id: newId_('MNU', 5),
+      code: str_(p.sku) || ('M' + pad_(nextCounter_(repo, 'counter.menu'), 3)),
+      name: name,
+      category: str_(p.category) || 'General',
+      food_type: 'VEG',
+      variants_json: '[]', addons_json: '[]', combo_json: '[]',
+      price: round2_(num_(p.selling_price)),
+      price_takeaway: 0, price_delivery: 0, available_in: '',
+      gst_rate: num_(p.gst_rate, num_(setting_(settings, 'tax.default_gst_rate'))),
+      hsn_code: str_(p.hsn_code) || '996331',
+      station: 'KITCHEN',
+      prep_minutes: 10,
+      is_sold_out: false, is_active: true,
+      description: '', sort_order: 99,
+      created_at: nowIso_(ctx.now), updated_at: nowIso_(ctx.now)
+    };
+    repo.append(TT.MENU, record);
+    added.push({ item_id: record.item_id, name: record.name, price: record.price });
+    seen['n:' + name.toLowerCase()] = true;
+    if (code) seen['c:' + code] = true;
+  }
+
+  invalidateTenantCache_(ctx.tenant_id, 'menu');
+  tenantAudit_(ctx, { module: 'DINING', action: 'MENU_IMPORT', entity: 'MENU_ITEM',
+                      entity_id: '', new_value: added.length + ' items' });
+
+  var message = added.length
+    ? ('Added ' + added.length + ' item' + (added.length === 1 ? '' : 's') + ' to the menu'
+       + (skipped ? ', and left ' + skipped + ' already there alone.' : '.'))
+    : (products.length
+        ? 'Every product is already on the menu.'
+        : 'There are no products to bring across yet. Add a few under Products & Stock.');
+
+  return ok_({
+    added: added, added_count: added.length,
+    skipped: skipped, inactive_skipped: inactive,
+    products_seen: products.length,
+    menu_total: existing.length + added.length
+  }, {}, message);
 }
 
 function api_menuSetSoldOut_(payload, ctx) {
@@ -1750,8 +1886,16 @@ function api_kotCreate_(payload, ctx) {
   requireFields_(payload, ['items']);
   var repo = ctx.repo;
   var settings = settingsMap_(ctx);
-  var orderType = oneOf_(payload.order_type || 'DINE_IN',
-                         ['DINE_IN', 'TAKEAWAY', 'DELIVERY'], 'order_type');
+  var orderType = requireOrderType_(settings, payload.order_type || 'DINE_IN');
+  var typeDef = orderTypeDef_(orderType);
+
+  /* A counter sale is rung up and handed over. There is no kitchen ticket
+     to print, so sending one here would be a ticket nobody collects. */
+  if (!typeDef.makes_kot) {
+    throw appError_(CODE.VALIDATION_ERROR,
+      'A ' + typeDef.name.toLowerCase() + ' sale is billed straight away, '
+      + 'so it has no kitchen ticket. Use the billing screen for it.');
+  }
 
   var replay = findByIdempotency_(ctx, TT.KOT, payload.idempotency_key);
   if (replay) {
@@ -1764,8 +1908,18 @@ function api_kotCreate_(payload, ctx) {
       'This business puts every order on a table. Pick a table, or turn that off in Settings.');
   }
 
+  /* Delivery without somewhere to deliver to is a lost order. */
+  var deliveryAddress = str_(payload.delivery_address);
+  if (typeDef.needs_address && !deliveryAddress) {
+    throw appError_(CODE.VALIDATION_ERROR, 'A delivery needs an address.');
+  }
+  if (typeDef.needs_customer && !str_(payload.customer_mobile) && !str_(payload.customer_name)) {
+    throw appError_(CODE.VALIDATION_ERROR,
+      'A delivery needs a name or a mobile number to reach the customer.');
+  }
+
   var table = null, tableRow = 0;
-  if (orderType === 'DINE_IN') {
+  if (typeDef.needs_table) {
     requireFields_(payload, ['table_id']);
     tableRow = repo.findRow(TT.TABLES, 'table_id', str_(payload.table_id));
     if (!tableRow) throw appError_(CODE.VALIDATION_ERROR, 'Table not found.');
@@ -1797,6 +1951,13 @@ function api_kotCreate_(payload, ctx) {
   var created = withLock_(function () {
     var rows = [];
     var stamp = compactStamp_(ctx.now);
+    /* One token for the whole order, not one per station, or a customer
+       waiting on two counters hears two different numbers called. */
+    var orderToken = str_(payload.order_token);
+    if (!orderToken && typeDef.gives_token) {
+      var prior = existing.length ? str_(existing[0].order_token) : '';
+      orderToken = prior || nextOrderToken_(repo, settings, orderType, ctx.now);
+    }
     for (var station in byStation) {
       if (!Object.prototype.hasOwnProperty.call(byStation, station)) continue;
       var seq = nextCounter_(repo, 'counter.kot.' + stamp);
@@ -1807,8 +1968,9 @@ function api_kotCreate_(payload, ctx) {
         kot_round: round,
         order_type: orderType,
         table_id: table ? str_(table.table_id) : '',
-        table_name: table ? str_(table.table_name) : (orderType === 'TAKEAWAY' ? 'Takeaway' : 'Delivery'),
-        section_name: table ? str_(table.section_name) : orderType,
+        table_name: table ? str_(table.table_name)
+                          : (orderToken ? typeDef.short + ' ' + orderToken : typeDef.name),
+        section_name: table ? str_(table.section_name) : typeDef.name,
         waiter_user_id: str_(payload.waiter_user_id) || ctx.session.user_id,
         waiter_name: ctx.session.full_name,
         station: station,
@@ -1821,6 +1983,10 @@ function api_kotCreate_(payload, ctx) {
         customer_name: str_(payload.customer_name),
         customer_mobile: normalizeMobile_(payload.customer_mobile),
         bill_id: '',
+        order_token: orderToken,
+        delivery_address: deliveryAddress,
+        delivery_rider: str_(payload.delivery_rider),
+        delivery_mobile: normalizeMobile_(payload.delivery_mobile),
         idempotency_key: str_(payload.idempotency_key),
         notes: str_(payload.notes)
       });
@@ -2122,10 +2288,12 @@ function api_diningSettle_(payload, ctx) {
     bill_discount_value: payload.bill_discount_value,
     service_charge_pct: serviceEnabled
       ? num_(payload.service_charge_pct, num_(setting_(settings, 'dining.service_charge_pct', 0))) : 0,
-    packaging_charge: payload.packaging_charge !== undefined
-      ? round2_(payload.packaging_charge)
-      : (str_(first.order_type) !== 'DINE_IN'
-          ? num_(setting_(settings, 'dining.packaging_charge', 0)) : 0),
+    order_type: str_(first.order_type) || 'DINE_IN',
+    order_token: str_(first.order_token),
+    delivery_address: str_(first.delivery_address),
+    delivery_rider: str_(first.delivery_rider),
+    delivery_charge: payload.delivery_charge,
+    packaging_charge: payload.packaging_charge,
     tip_amount: payload.tip_amount,
     payments: payload.payments,
     manager_pin: payload.manager_pin,

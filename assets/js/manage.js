@@ -16,6 +16,10 @@ import {
   toastErr, modal, emptyState, spinner, normalizeMobile, prettyMobile,
   fmtDateTime, debounce
 } from './core.js';
+import {
+  printerPrefs, savePrinterPrefs, bluetoothSupported, builtInLikely,
+  connectBluetooth, connectedPrinterName, testPrint
+} from './printer.js';
 import { icon } from './icons.js';
 import { STATE_OPTIONS, STATION_OPTIONS } from './consts.js';
 import { ROLE_LABEL } from './routes.js';
@@ -241,6 +245,8 @@ async function renderSettings(mount, params, ctx) {
       blurb: 'What you pay for, and what you can add.' },
     { key: 'staff', name: 'Staff & roles', icon: 'people',
       blurb: 'Who can sign in, and what each person may do.' },
+    { key: 'printing', name: 'Printing', icon: 'print',
+      blurb: 'Connect the printer this device prints on.' },
     { key: 'data', name: 'Data & backup', icon: 'download',
       blurb: 'Take your data out whenever you want. It is yours.' },
     { key: 'support', name: 'Support', icon: 'help',
@@ -415,15 +421,26 @@ async function renderSettings(mount, params, ctx) {
     }, { force, ttl: 60 * 1000 });
   }
 
+  let drawToken = 0;
+
   async function draw() {
+    /* Each section loads at its own speed. Without this, clicking two in
+       quick succession can leave the slower one's content on screen under
+       the other one's heading. */
+    const mine = ++drawToken;
+    const stale = () => mine !== drawToken;
+
     clear(paneBox).appendChild(spinner());
     try {
       const group = schema.find((g) => g.key === section);
+      if (stale()) return;
       if (group) {
         clear(paneBox).appendChild(drawSettingsGroup(group));
       } else if (section === 'plan') {
-        clear(paneBox);
-        await drawBilling(paneBox);
+        const host = el('div');
+        await drawBilling(host);
+        if (stale()) return;
+        clear(paneBox).appendChild(host);
       } else if (section === 'staff') {
         clear(paneBox).append(
           el('div', { class: 'set-head' }, [
@@ -433,17 +450,153 @@ async function renderSettings(mount, params, ctx) {
           el('button', { class: 'btn btn--primary', text: tr('Open staff'),
                          onClick: () => go('STAFF') })
         );
+      } else if (section === 'printing') {
+        clear(paneBox).appendChild(drawPrinting());
       } else if (section === 'data') {
         clear(paneBox).appendChild(drawData());
       } else if (section === 'support') {
-        clear(paneBox);
-        await drawSupport(paneBox);
+        const host = el('div');
+        await drawSupport(host);
+        if (stale()) return;
+        clear(paneBox).appendChild(host);
       } else {
         clear(paneBox).appendChild(drawAccount());
       }
     } catch (err) {
+      if (stale()) return;
       clear(paneBox).appendChild(emptyState(tr('Could not load.'), err.message));
     }
+  }
+
+  /**
+   * Printing is set per device, not per business: the tablet at the
+   * counter has a Bluetooth printer, the owner's phone has none, and the
+   * back office prints to A4. So this lives in local settings and the
+   * section says so plainly rather than leaving someone wondering why
+   * their choice did not reach the other till.
+   */
+  function drawPrinting() {
+    const current = printerPrefs();
+    const box = el('div', {}, [
+      el('div', { class: 'set-head' }, [
+        el('h3', { text: tr('Printing') }),
+        el('p', { class: 'faint',
+                  text: tr('These settings are for this device only. Each till and phone has its own printer.') })
+      ])
+    ]);
+
+    const rows = el('div', { class: 'set-rows' });
+    const status = el('p', { class: 'set-row__help' });
+
+    function refreshStatus() {
+      const name = connectedPrinterName();
+      const mode = printerPrefs().mode;
+      status.textContent = mode === 'bluetooth'
+        ? (name ? tr('Connected to {name}.', { name })
+                : tr('Saved, but not connected right now. It reconnects on the first print.'))
+        : mode === 'builtin'
+          ? tr('Jobs go to the printer built into this device, through RawBT.')
+          : tr('Jobs open the print dialog.');
+    }
+
+    const modeSelect = select([
+      { value: 'browser', label: tr('Print dialog (works everywhere)') },
+      { value: 'bluetooth', label: tr('Bluetooth thermal printer') },
+      { value: 'builtin', label: tr('Built-in printer on this POS device') }
+    ], {});
+    modeSelect.value = current.mode;
+    modeSelect.addEventListener('change', () => {
+      savePrinterPrefs({ mode: modeSelect.value });
+      refreshStatus();
+      drawPrintRows();
+    });
+
+    const widthSelect = select([
+      { value: '58mm', label: tr('58 mm thermal') },
+      { value: '80mm', label: tr('80 mm thermal') }
+    ], {});
+    widthSelect.value = current.width;
+    widthSelect.addEventListener('change', () => {
+      savePrinterPrefs({ width: widthSelect.value });
+      setPrintSize(widthSelect.value);
+    });
+
+    const cutBox = el('input', { type: 'checkbox', class: 'switch__input' });
+    cutBox.checked = current.cut !== false;
+    cutBox.addEventListener('change', () => savePrinterPrefs({ cut: cutBox.checked }));
+
+    function settingRow(label, help, control) {
+      return el('div', { class: 'set-row' }, [
+        el('div', { class: 'set-row__main' }, [
+          el('span', { class: 'set-row__label', text: label }),
+          help ? el('span', { class: 'set-row__help', text: help }) : null
+        ]),
+        el('div', { class: 'set-row__control' }, [control])
+      ]);
+    }
+
+    function drawPrintRows() {
+      clear(rows);
+      rows.appendChild(settingRow(tr('How this device prints'), '', modeSelect));
+      rows.appendChild(el('div', { class: 'set-row' }, [
+        el('div', { class: 'set-row__main' }, [
+          el('span', { class: 'set-row__label', text: tr('Status') }), status
+        ]),
+        el('div', { class: 'set-row__control' }, [
+          printerPrefs().mode === 'bluetooth' ? el('button', {
+            class: 'btn btn--sm btn--primary',
+            text: connectedPrinterName() ? tr('Connect another') : tr('Connect a printer'),
+            onClick: async (ev) => {
+              const btn = ev.currentTarget;
+              btn.disabled = true;
+              try {
+                const name = await connectBluetooth();
+                toastOk(tr('Connected to {name}.', { name }));
+              } catch (err) {
+                toastErr(err.message);
+              }
+              btn.disabled = false;
+              refreshStatus();
+              drawPrintRows();
+            }
+          }) : el('span', { class: 'faint', text: '\u2014' })
+        ])
+      ]));
+      rows.appendChild(settingRow(tr('Paper width'),
+        tr('58 mm is the small roll, 80 mm the wide one.'), widthSelect));
+      rows.appendChild(settingRow(tr('Cut the paper after each receipt'),
+        tr('Turn off if your printer has no cutter.'),
+        el('label', { class: 'switch' }, [cutBox, el('span', { class: 'switch__track' })])));
+      rows.appendChild(settingRow(tr('Check it works'), '',
+        el('button', {
+          class: 'btn btn--sm', text: tr('Print a test receipt'),
+          onClick: async (ev) => {
+            const btn = ev.currentTarget;
+            btn.disabled = true;
+            try { await testPrint(printerPrefs().width); }
+            catch (err) { toastErr(err.message); }
+            btn.disabled = false;
+          }
+        })));
+
+      if (!bluetoothSupported() && printerPrefs().mode === 'bluetooth') {
+        rows.appendChild(el('div', { class: 'banner banner--warn' }, [
+          el('span', { class: 'banner__text',
+                       text: tr('This browser cannot talk to Bluetooth printers. Chrome on Android or a desktop Chrome can.') })
+        ]));
+      }
+      if (printerPrefs().mode === 'builtin' && !builtInLikely()) {
+        rows.appendChild(el('div', { class: 'banner banner--warn' }, [
+          el('span', { class: 'banner__text',
+                       text: tr('The built-in printer path needs an Android POS device with RawBT installed.') })
+        ]));
+      }
+    }
+
+    refreshStatus();
+    drawPrintRows();
+    box.appendChild(rows);
+    return box;
   }
 
   function drawData() {
@@ -517,6 +670,150 @@ async function renderSettings(mount, params, ctx) {
           ])
         ])
       ])
+    ]);
+  }
+
+  /**
+   * A module the business does not have yet can be bought from here.
+   *
+   * No money changes hands here: the order is created as PENDING, and it
+   * par hi module chalu hota hai. Kabhi ye dikhawa nahi karte ki payment ho
+   * gaya jab hua nahi.
+   */
+  function addonSection() {
+    const box = el('div', { class: 'card mb-3' }, [
+      el('div', { class: 'card__head' }, [
+        el('span', { class: 'card__title', text: tr('Add more modules') })
+      ]),
+      spinner()
+    ]);
+
+    (async () => {
+      let data;
+      try {
+        data = await api.request('addon_catalog', {});
+      } catch (err) {
+        clear(box).appendChild(el('div', { class: 'banner banner--err' },
+          [el('span', { class: 'banner__text', text: err.message })]));
+        return;
+      }
+
+      const owned = Object.keys(data.owned || {}).filter((k) => data.owned[k] === true);
+      const pending = list(data, 'pending_orders');
+      const available = list(data, 'available');
+
+      const head = el('div', { class: 'card__head' }, [
+        el('span', { class: 'card__title', text: tr('Add more modules') }),
+        el('span', { class: 'card__hint',
+                     text: tr('{n} active', { n: owned.length }) })
+      ]);
+
+      if (!available.length) {
+        clear(box).append(head, el('p', { class: 'muted',
+          text: tr('You already have every module. Nothing left to add.') }));
+        return;
+      }
+
+      const buy = el('button', {
+        class: 'btn btn--primary', type: 'button', disabled: true,
+        text: tr('Request these modules')
+      });
+      const note = el('p', { class: 'faint' });
+
+      let quote = null;
+      const picker = modulePicker({
+        catalog: available, quoteAction: 'addon_quote',
+        onQuote: (q) => {
+          quote = q;
+          buy.disabled = !q;
+          buy.textContent = q
+            ? tr('Request these modules \u00B7 {amount}', { amount: q.display.total })
+            : tr('Request these modules');
+        }
+      });
+
+      buy.addEventListener('click', async () => {
+        if (!quote) return;
+        buy.disabled = true;
+        try {
+          const res = await api.request('addon_purchase',
+            { modules: picker.selection, billing_cycle: picker.cycle });
+          toastOk(tr('Order {no} recorded.', { no: res.order_id }));
+          draw();
+        } catch (err) {
+          toastErr(err.message);
+          buy.disabled = false;
+        }
+      });
+
+      note.textContent = tr('Nothing is charged here. Your order is recorded and the '
+        + 'module turns on once it is activated.');
+
+      clear(box).append(
+        head,
+        pending.length ? el('div', { class: 'banner banner--warn mb-3' }, [
+          el('span', { class: 'banner__text',
+                       text: tr('{n} order(s) waiting to be activated.',
+                                { n: pending.length }) })
+        ]) : null,
+        el('div', { class: 'row mb-3' },
+           owned.map((k) => badge(k, 'ok'))),
+        picker.node,
+        el('div', { class: 'btn-row mt-3' }, [buy]),
+        note
+      );
+    })();
+
+    return box;
+  }
+
+  function ticketDialog(onDone) {
+    const subject = input({ placeholder: tr('A short heading') });
+    const category = select([
+      { value: 'BILLING', label: tr('Billing / payment') },
+      { value: 'BUG', label: tr('Something is not working') },
+      { value: 'FEATURE', label: tr('I need a new feature') },
+      { value: 'DATA', label: tr('Data / report') },
+      { value: 'OTHER', label: tr('Something else') }
+    ]);
+    const priority = select([
+      { value: 'LOW', label: tr('Low') },
+      { value: 'NORMAL', label: tr('Normal') },
+      { value: 'HIGH', label: tr('High - work is blocked') }
+    ], { value: 'NORMAL' });
+    const message = textarea({ rows: '5', placeholder: tr('Describe it fully') });
+    const error = el('div', { class: 'banner banner--err', style: 'display:none' });
+
+    modal({
+      title: tr('New support ticket'), width: '560px',
+      body: el('div', {}, [
+        error, field(tr('Subject'), subject),
+        el('div', { class: 'field-row' }, [field(tr('Category'), category), field(tr('Priority'), priority)]),
+        field(tr('Detail'), message)
+      ]),
+      actions: [
+        { label: tr('Cancel'), class: 'btn--ghost' },
+        { label: tr('Send'), class: 'btn--primary', onClick: async (close) => {
+            if (!subject.value.trim() || !message.value.trim()) {
+              showErr(error, tr('Please write both a subject and the detail.')); return;
+            }
+            try {
+              await api.request('ticket_create', {
+                subject: subject.value.trim(), category: category.value,
+                priority: priority.value, message: message.value.trim()
+              });
+              toastOk(tr('Ticket submitted.'));
+              close(true); onDone();
+            } catch (err) { showErr(error, err.message); }
+          } }
+      ]
+    });
+  }
+
+  function tile(label, value) {
+    return el('div', { class: 'stat' }, [
+      el('p', { class: 'stat__label', text: label }),
+      el('p', { class: 'stat__value', style: 'font-size:1.2rem', text: String(value) })
     ]);
   }
 

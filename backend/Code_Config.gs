@@ -273,7 +273,9 @@ TENANT_SCHEMA[TT.BILLS] = [
   'igst_amount', 'cess_amount', 'service_charge_amount', 'packaging_charge',
   'tip_amount', 'round_off', 'net_amount', 'paid_cash', 'paid_upi', 'paid_card',
   'paid_credit', 'change_returned', 'payment_status', 'bill_status', 'void_reason',
-  'order_id', 'table_name', 'waiter_user_id', 'ticket_id', 'shift_id', 'counter_id',
+  'order_id', 'order_type', 'order_token', 'delivery_charge',
+  'delivery_address', 'delivery_rider',
+  'table_name', 'waiter_user_id', 'ticket_id', 'shift_id', 'counter_id',
   'user_id', 'user_name', 'idempotency_key', 'created_at', 'updated_at', 'notes'
 ];
 TENANT_SCHEMA[TT.BILL_ITEMS] = [
@@ -297,7 +299,8 @@ TENANT_SCHEMA[TT.TABLES] = [
 ];
 TENANT_SCHEMA[TT.MENU] = [
   'item_id', 'code', 'name', 'category', 'food_type', 'variants_json',
-  'addons_json', 'combo_json', 'price', 'gst_rate', 'hsn_code', 'station',
+  'addons_json', 'combo_json', 'price', 'price_takeaway', 'price_delivery',
+  'available_in', 'gst_rate', 'hsn_code', 'station',
   'prep_minutes', 'is_sold_out', 'is_active', 'description', 'sort_order',
   'created_at', 'updated_at'
 ];
@@ -306,7 +309,8 @@ TENANT_SCHEMA[TT.KOT] = [
   'table_name', 'section_name', 'waiter_user_id', 'waiter_name', 'station',
   'items_json', 'status', 'placed_at', 'preparing_at', 'ready_at', 'served_at',
   'cancelled_at', 'cancel_reason', 'approved_by', 'guest_count', 'customer_name',
-  'customer_mobile', 'bill_id', 'idempotency_key', 'notes'
+  'customer_mobile', 'bill_id', 'order_token', 'delivery_address',
+  'delivery_rider', 'delivery_mobile', 'idempotency_key', 'notes'
 ];
 TENANT_SCHEMA[TT.PARK_RATES] = [
   'rate_id', 'category_code', 'category_name', 'rate_type', 'flat_rate',
@@ -1686,6 +1690,9 @@ function ROUTES_() {
     'table_merge':            { auth: 'session', module: 'dining', roles: FLOOR, write: true, fn: api_tableMerge_ },
     'table_transfer':         { auth: 'session', module: 'dining', roles: FLOOR, write: true, fn: api_tableTransfer_ },
     'menu_list':              { auth: 'session', module: 'dining', roles: ALL, fn: api_menuList_ },
+    'order_types':            { auth: 'session', module: 'dining', fn: api_orderTypes_ },
+    'menu_import_products':   { auth: 'session', module: 'dining', roles: MGMT, write: true,
+                                fn: api_menuImportProducts_ },
     'menu_item_save':         { auth: 'session', module: 'dining', roles: MGMT, write: true, fn: api_menuItemSave_ },
     'menu_set_sold_out':      { auth: 'session', module: 'dining', roles: FLOOR, write: true, fn: api_menuSetSoldOut_ },
     'kot_create':             { auth: 'session', module: 'dining', roles: FLOOR, write: true, fn: api_kotCreate_ },

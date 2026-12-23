@@ -131,7 +131,19 @@ function SETTINGS_GROUPS_() {
       key: 'dining', name: 'Dining', icon: 'dining', module: 'dining',
       blurb: 'Tables, kitchen tickets and restaurant charges.',
       settings: [
+        { key: 'dining.order_types', label: 'Ways you sell', type: 'MULTI',
+          def: 'DINE_IN,TAKEAWAY,DELIVERY,COUNTER',
+          options: [['DINE_IN', 'Dine-in'], ['TAKEAWAY', 'Takeaway'],
+                    ['DELIVERY', 'Delivery'], ['COUNTER', 'Counter']],
+          help: 'Only the ones you pick appear on the order screen.' },
         { key: 'dining.kot_prefix', label: 'KOT prefix', type: 'TEXT', def: 'KOT', max: 10 },
+        { key: 'dining.token_prefix', label: 'Token prefix', type: 'TEXT', def: 'T', max: 6,
+          help: 'Takeaway and delivery orders get a token such as T-0031, reset daily.' },
+        { key: 'dining.delivery_charge', label: 'Delivery charge', type: 'NUMBER',
+          def: 0, min: 0, max: 10000, unit: '₹' },
+        { key: 'dining.auto_print_kot', label: 'Print the kitchen ticket automatically',
+          type: 'BOOL', def: true,
+          help: 'Off if your kitchen reads the KDS screen instead of paper.' },
         { key: 'dining.table_required', label: 'Every order must name a table',
           type: 'BOOL', def: false, help: 'Turn off if you also do takeaway from the same screen.' },
         { key: 'dining.service_charge_enabled', label: 'Add a service charge', type: 'BOOL', def: false },
@@ -270,6 +282,28 @@ function coerceSetting_(def, raw) {
         throw appError_(CODE.VALIDATION_ERROR, label + ' cannot be above ' + def.max + '.');
       }
       return round2_(n);
+    }
+
+    case 'MULTI': {
+      /* Stored as a CSV so it reads plainly in the sheet. An empty pick is
+         refused: a business that sells no way at all cannot take an order. */
+      var allowedMulti = [];
+      for (var mi = 0; mi < def.options.length; mi++) allowedMulti.push(String(def.options[mi][0]));
+      var picked = Array.isArray(raw) ? raw : String(raw === undefined ? '' : raw).split(',');
+      var keptMulti = [];
+      for (var mj = 0; mj < picked.length; mj++) {
+        var one = str_(picked[mj]).toUpperCase();
+        if (!one) continue;
+        if (allowedMulti.indexOf(one) === -1) {
+          throw appError_(CODE.VALIDATION_ERROR,
+            label + ': ' + picked[mj] + ' is not one of ' + allowedMulti.join(', ') + '.');
+        }
+        if (keptMulti.indexOf(one) === -1) keptMulti.push(one);
+      }
+      if (!keptMulti.length) {
+        throw appError_(CODE.VALIDATION_ERROR, label + ': pick at least one.');
+      }
+      return keptMulti.join(',');
     }
 
     case 'SELECT': {

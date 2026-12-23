@@ -1,0 +1,254 @@
+/**
+ * printer.js - getting a receipt out of the device in front of you.
+ *
+ * Three ways, because a shop is never only one of them:
+ *
+ *   browser    the print dialog. Works everywhere, needs a human to press
+ *              a button, and is the only option on a desktop with a USB
+ *              printer behind a driver.
+ *   bluetooth  Web Bluetooth straight to a thermal printer. No dialog, no
+ *              app, no driver. Chrome on Android and desktop, over HTTPS.
+ *   builtin    the printer inside an Android POS or handheld. Those have
+ *              no web API, so the bytes go through RawBT, the companion
+ *              app these devices are usually sold with.
+ *
+ * Everything above this module hands over a canvas and says "print". The
+ * choice of transport, the reconnects and the failures live here.
+ */
+
+import { ls, toastOk, toastErr, toastWarn } from './core.js';
+import { t as tr } from './i18n.js';
+import { jobFromCanvas, chunk } from './escpos.js';
+
+const PREF_KEY = 'bo360.printer';
+
+/* The service and characteristic almost every ESC/POS Bluetooth printer
+   exposes. A handful use the second pair, so both are tried. */
+const PROFILES = [
+  { service: 0x18f0, characteristic: 0x2af1 },
+  { service: '000018f0-0000-1000-8000-00805f9b34fb',
+    characteristic: '00002af1-0000-1000-8000-00805f9b34fb' },
+  { service: '0000ff00-0000-1000-8000-00805f9b34fb',
+    characteristic: '0000ff02-0000-1000-8000-00805f9b34fb' },
+  { service: '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+    characteristic: '49535343-8841-43f4-a8d4-ecbe34729bb3' }
+];
+
+let device = null;
+let characteristic = null;
+
+export function printerPrefs() {
+  const saved = ls.get(PREF_KEY, null);
+  return Object.assign({ mode: 'browser', width: '80mm', device_name: '', cut: true },
+                       saved || {});
+}
+
+export function savePrinterPrefs(patch) {
+  const next = Object.assign(printerPrefs(), patch || {});
+  ls.set(PREF_KEY, next);
+  return next;
+}
+
+export function bluetoothSupported() {
+  return typeof navigator !== 'undefined'
+    && !!navigator.bluetooth
+    && typeof navigator.bluetooth.requestDevice === 'function';
+}
+
+/**
+ * RawBT is an Android app that owns the built-in or USB printer and takes
+ * jobs over a URL scheme. There is no way to ask whether it is installed,
+ * so this reports whether we are even on a device where it could be.
+ */
+export function builtInLikely() {
+  return typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '');
+}
+
+export function connectedPrinterName() {
+  return device && device.gatt && device.gatt.connected ? (device.name || tr('Printer')) : '';
+}
+
+/**
+ * Ask the person to pick a printer. The browser shows its own chooser, so
+ * this can only run from a click; calling it in the background throws.
+ */
+export async function connectBluetooth() {
+  if (!bluetoothSupported()) {
+    throw new Error(tr('This browser cannot talk to Bluetooth printers. Chrome on Android or a desktop Chrome can.'));
+  }
+  const picked = await navigator.bluetooth.requestDevice({
+    filters: PROFILES.filter((p) => typeof p.service === 'number')
+      .map((p) => ({ services: [p.service] })),
+    optionalServices: PROFILES.map((p) => p.service)
+  }).catch((err) => {
+    if (err && err.name === 'NotFoundError') {
+      throw new Error(tr('No printer was chosen.'));
+    }
+    throw err;
+  });
+
+  device = picked;
+  device.addEventListener('gattserverdisconnected', () => {
+    characteristic = null;
+    toastWarn(tr('The printer disconnected.'));
+  });
+
+  characteristic = await findCharacteristic(device);
+  savePrinterPrefs({ mode: 'bluetooth', device_name: device.name || '' });
+  return device.name || tr('Printer');
+}
+
+async function findCharacteristic(dev) {
+  const server = await dev.gatt.connect();
+  let lastError = null;
+  for (const profile of PROFILES) {
+    try {
+      const service = await server.getPrimaryService(profile.service);
+      const ch = await service.getCharacteristic(profile.characteristic);
+      return ch;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  /* Nothing matched the known profiles. Rather than give up, take the
+     first writable characteristic the printer offers. */
+  try {
+    const services = await server.getPrimaryServices();
+    for (const service of services) {
+      const chars = await service.getCharacteristics();
+      for (const ch of chars) {
+        if (ch.properties.write || ch.properties.writeWithoutResponse) return ch;
+      }
+    }
+  } catch (err) {
+    lastError = err;
+  }
+  throw new Error(tr('That device does not look like a receipt printer.')
+    + (lastError && lastError.message ? ` (${lastError.message})` : ''));
+}
+
+async function ensureConnected() {
+  if (characteristic && device && device.gatt && device.gatt.connected) return characteristic;
+  if (!device) {
+    throw new Error(tr('No printer is connected. Connect one under Settings, Printing.'));
+  }
+  characteristic = await findCharacteristic(device);
+  return characteristic;
+}
+
+async function writeBytes(bytes) {
+  const ch = await ensureConnected();
+  /* Many printers lose data if the writes arrive faster than they can
+     feed paper, so each chunk waits for the last one. */
+  for (const part of chunk(bytes, 180)) {
+    if (ch.writeValueWithoutResponse) await ch.writeValueWithoutResponse(part);
+    else await ch.writeValue(part);
+    await new Promise((r) => setTimeout(r, 12));
+  }
+}
+
+/** Hand a job to RawBT on Android, which owns the built-in printer. */
+function sendToBuiltIn(bytes) {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  const base64 = btoa(binary);
+  /* The intent form is what RawBT documents, and Chrome on Android hands
+     it straight to the app. Nothing navigates away from the page. */
+  const url = 'intent:base64,' + encodeURIComponent(base64)
+    + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;';
+  const frame = document.createElement('iframe');
+  frame.style.display = 'none';
+  frame.src = url;
+  document.body.appendChild(frame);
+  setTimeout(() => frame.remove(), 4000);
+}
+
+/**
+ * Print a canvas. Returns the transport that actually took it, so a caller
+ * can tell the person what happened rather than guess.
+ */
+export async function printCanvas(canvas, { drawer = false, cut, onBrowser } = {}) {
+  const prefs = printerPrefs();
+  const bytes = jobFromCanvas(canvas, {
+    cut: cut === undefined ? prefs.cut !== false : cut,
+    drawer
+  });
+
+  if (prefs.mode === 'bluetooth') {
+    await writeBytes(bytes);
+    return 'bluetooth';
+  }
+  if (prefs.mode === 'builtin') {
+    sendToBuiltIn(bytes);
+    return 'builtin';
+  }
+  if (typeof onBrowser === 'function') { onBrowser(); return 'browser'; }
+  printCanvasViaDialog(canvas);
+  return 'browser';
+}
+
+/**
+ * The fallback: drop the bitmap into a page sized to the paper and open
+ * the print dialog. Same pixels, different road out.
+ */
+export function printCanvasViaDialog(canvas) {
+  const widthMm = canvas.width <= 384 ? 58 : 80;
+  const frame = document.createElement('iframe');
+  frame.setAttribute('aria-hidden', 'true');
+  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0';
+  document.body.appendChild(frame);
+  const doc = frame.contentWindow.document;
+  doc.open();
+  doc.write(`<!doctype html><html><head><meta charset="utf-8">
+    <style>
+      @page { size: ${widthMm}mm auto; margin: 0; }
+      html,body { margin:0; padding:0; background:#fff; }
+      img { display:block; width:${widthMm}mm; }
+    </style></head>
+    <body><img src="${canvas.toDataURL('image/png')}"></body></html>`);
+  doc.close();
+  const fire = () => {
+    try {
+      frame.contentWindow.focus();
+      frame.contentWindow.print();
+    } catch (err) {
+      toastErr(tr('Could not open the print dialog. Use the browser\'s print (Ctrl+P) instead.'));
+    }
+    setTimeout(() => frame.remove(), 60000);
+  };
+  const img = doc.images[0];
+  if (img && !img.complete) img.onload = () => setTimeout(fire, 60);
+  else setTimeout(fire, 120);
+}
+
+/** A strip that proves the paper, the width and the connection all work. */
+export async function testPrint(width = printerPrefs().width) {
+  const { billCanvas } = await import('./receipt-canvas.js');
+  const canvas = billCanvas({
+    bill: {
+      invoice_no: 'TEST/0001', bill_date: new Date().toISOString().slice(0, 10),
+      bill_time: new Date().toTimeString().slice(0, 8),
+      gross_amount: 100, taxable_amount: 95.24, cgst_amount: 2.38, sgst_amount: 2.38,
+      net_amount: 100, paid_cash: 100, customer_name: tr('Test print')
+    },
+    items: [{ name: tr('Test item'), qty: 1, unit: 'pcs', rate: 100, line_total: 100 }],
+    print: { business: { name: tr('Printer test') },
+             amount_in_words: tr('If you can read this, printing works.') }
+  }, width);
+  const how = await printCanvas(canvas, { cut: true });
+  toastOk(how === 'browser' ? tr('Sent to the print dialog.') : tr('Sent to the printer.'));
+  return how;
+}
+
+export function disconnectPrinter() {
+  try { if (device && device.gatt && device.gatt.connected) device.gatt.disconnect(); }
+  catch (err) { /* already gone */ }
+  device = null;
+  characteristic = null;
+}
+
+export default {
+  printerPrefs, savePrinterPrefs, bluetoothSupported, builtInLikely,
+  connectBluetooth, connectedPrinterName, printCanvas, printCanvasViaDialog,
+  testPrint, disconnectPrinter
+};

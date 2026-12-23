@@ -1136,3 +1136,90 @@ kbd {
 }
 
 .nav__gap { height: var(--sp-3); }
+
+/* ======================================================================
+ * 22. Order type picker
+ * ==================================================================== */
+
+.pos__types {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  padding: 0 0 var(--sp-2);
+}
+.chip.is-locked { cursor: default; opacity: 0.9; }
+.ml-2 { margin-left: var(--sp-2); }
+.mt-2 { margin-top: var(--sp-2); }
+
+/* ======================================================================
+ * 23. Handheld POS
+ * ----------------------------------------------------------------------
+ * A Sunmi, an Imin or a phone: a 5 to 6 inch portrait screen, used with a
+ * thumb, often standing up, often one-handed. Two things matter there and
+ * nowhere else: the total must always be visible, and the thing you tap
+ * next must be big enough to hit without looking.
+ * ==================================================================== */
+
+/* Anything driven by a finger rather than a mouse gets bigger targets.
+   This is on pointer type, not width, so a 10-inch till tablet gets them
+   too and a small laptop window does not. */
+@media (pointer: coarse) {
+  .btn { min-height: 42px; padding-inline: 14px; }
+  .btn--sm { min-height: 36px; }
+  .input, select.input, .input-unit .input { min-height: 44px; font-size: 1rem; }
+  .chip { min-height: 36px; padding: 0 14px; }
+  .prod { min-height: 78px; }
+  .cart__line .qty-btn { min-width: 38px; min-height: 38px; }
+  .set-item, .report-item { padding: 12px 11px; }
+  .table-wrap td, .table-wrap th { padding-block: 10px; }
+}
+
+@media (max-width: 860px) {
+  /* The cart becomes a sheet that lives at the bottom of the screen. The
+     bar is always there with the total on it; tapping opens the rest. */
+  .pos { position: relative; --cart-peek: 64px; }
+
+  .cart {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+    max-height: 78dvh;
+    border: 0; border-top: 1px solid var(--border);
+    border-radius: var(--radius) var(--radius) 0 0;
+    box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.32);
+    transform: translateY(calc(100% - var(--cart-peek, 64px)));
+    transition: transform 0.22s ease;
+  }
+  .cart.is-open { transform: none; }
+
+  .cart__peek {
+    display: flex; align-items: center; gap: var(--sp-3);
+    height: var(--cart-peek, 64px);
+    padding: 0 var(--sp-3);
+    cursor: pointer; user-select: none;
+  }
+  .cart__peek-count {
+    min-width: 30px; height: 30px; border-radius: 15px;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: var(--accent); color: #fff; font-weight: 700; font-size: 0.86rem;
+  }
+  .cart__peek-total { font-size: 1.12rem; font-weight: 700; }
+  .cart__peek-hint { margin-left: auto; font-size: 0.82rem; color: var(--text-faint); }
+
+  /* Room under the item grid so the sheet never covers the last row. */
+  .pos__left { padding-bottom: calc(var(--cart-peek, 64px) + var(--sp-3)); }
+
+  /* The order type chips scroll sideways rather than wrapping into
+     three rows and pushing the menu off screen. */
+  .pos__types {
+    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+    padding-bottom: var(--sp-2);
+  }
+  .pos__types::-webkit-scrollbar { display: none; }
+  .pos__types .chip { flex: 0 0 auto; }
+
+  /* A modal on a handheld is the screen, not a box floating on it. */
+  .modal__box { width: 100% !important; max-width: 100%; max-height: 100dvh;
+                border-radius: 0; margin: 0; }
+  .pos--in-modal { height: calc(100dvh - 128px) !important; }
+}
+
+/* The peek bar only exists on small screens. */
+.cart__peek { display: none; }
+@media (max-width: 860px) { .cart__peek { display: flex; } }

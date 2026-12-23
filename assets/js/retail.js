@@ -35,7 +35,11 @@ const cart = {
   billDiscountType: 'NONE',
   billDiscountValue: 0,
   notes: '',
-  heldId: ''
+  heldId: '',
+  /* Blank means "a plain sale", which is what a shop that never set up
+     order types gets. Picking one adds its charges on the server. */
+  orderType: '',
+  delivery: { address: '', rider: '', mobile: '' }
 };
 
 function resetCart() {
@@ -44,6 +48,8 @@ function resetCart() {
   cart.billDiscountType = 'NONE';
   cart.billDiscountValue = 0;
   cart.notes = '';
+  cart.orderType = '';
+  cart.delivery = { address: '', rider: '', mobile: '' };
   cart.heldId = '';
 }
 
@@ -213,6 +219,13 @@ async function renderPos(mount, params, api_) {
           }
           addToCart(p);
           drawCart();
+
+  if (can('order_types')) {
+    api.tryRequest('order_types', {}).then((data) => {
+      orderTypes = (data && data.order_types) || [];
+      drawTypes();
+    });
+  }
         }
       }, [
         el('div', { class: 'prod__name', text: p.name }),
@@ -221,7 +234,8 @@ async function renderPos(mount, params, api_) {
         el('div', { class: 'prod__price', text: money(p.selling_price) }),
         Number.isFinite(stock)
           ? el('div', { class: 'prod__stock',
-                        text: isOut ? 'Stock khatam' : `Stock: ${fmtQty(stock)} ${p.unit || ''}` })
+                        text: isOut ? tr('Out of stock')
+                                   : tr('Stock: {n}', { n: `${fmtQty(stock)} ${p.unit || ''}`.trim() }) })
           : null
       ]));
     }
@@ -285,8 +299,17 @@ async function renderPos(mount, params, api_) {
       : 'Walk-in customer';
   }
 
+  let openedOnce = false;
   function drawTotals() {
     const t = previewTotals();
+    drawPeek(t);
+    /* The first item added is the moment someone wants to see the cart.
+       After that they decide; it never reopens on its own. */
+    if (!openedOnce && cart.lines.length === 1 && window.matchMedia
+        && window.matchMedia('(max-width: 860px)').matches) {
+      openedOnce = true;
+      toggleCart(true);
+    }
     clear(totalsBox);
     const row = (label, value, cls = '') =>
       el('div', { class: `total-row ${cls}` }, [
@@ -437,9 +460,95 @@ async function renderPos(mount, params, api_) {
   }, 'Payment screen');
   shortcut('f9', () => customerDialog(drawCart), 'Customer chuniye');
 
+  /* ---- the sheet handle on a handheld ----
+     On a phone or a 5-inch POS the cart is a sheet pinned to the bottom.
+     This bar is the part that is always visible: how many lines and what
+     it comes to, so nobody has to open it to know the total. */
+  const peekBar = el('div', { class: 'cart__peek' });
+
+  function drawPeek(totals) {
+    const count = cart.lines.length;
+    clear(peekBar).append(
+      el('span', { class: 'cart__peek-count', text: String(count) }),
+      el('span', { class: 'cart__peek-total',
+                   text: money(totals ? totals.net : 0) }),
+      el('span', { class: 'cart__peek-hint',
+                   text: cartOpen ? tr('Tap to close') : tr('Tap to open') })
+    );
+  }
+
+  let cartOpen = false;
+  function toggleCart(force) {
+    cartOpen = force === undefined ? !cartOpen : force;
+    const node = mount.querySelector('.cart');
+    if (node) node.classList.toggle('is-open', cartOpen);
+    drawPeek(previewTotals());
+  }
+  peekBar.addEventListener('click', () => toggleCart());
+
+  /* ---- how this sale is being made ----
+     A shop that only sells over the counter never configured order types
+     and sees nothing here. One that also does parcels and delivery gets a
+     row of chips, and the server adds the right charges to the bill. */
+  const typeRow = el('div', { class: 'pos__types' });
+  let orderTypes = [];
+
+  function drawTypes() {
+    clear(typeRow);
+    if (orderTypes.length < 2) return;
+    typeRow.appendChild(el('button', {
+      class: `chip${cart.orderType === '' ? ' is-on' : ''}`, text: tr('Plain sale'),
+      onClick: () => { cart.orderType = ''; drawTypes(); drawCart(); }
+    }));
+    for (const type of orderTypes) {
+      typeRow.appendChild(el('button', {
+        class: `chip${cart.orderType === type.key ? ' is-on' : ''}`,
+        text: tr(type.name),
+        onClick: () => {
+          cart.orderType = type.key;
+          drawTypes();
+          drawCart();
+          if (type.needs_address && !cart.delivery.address) deliveryDialog();
+        }
+      }));
+    }
+    const picked = orderTypes.find((x) => x.key === cart.orderType);
+    if (picked && picked.needs_address) {
+      typeRow.appendChild(el('button', {
+        class: `btn btn--sm ${cart.delivery.address ? '' : 'btn--primary'}`,
+        text: cart.delivery.address ? tr('Change address') : tr('Add address'),
+        onClick: deliveryDialog
+      }));
+    }
+  }
+
+  function deliveryDialog() {
+    const addr = el('textarea', { class: 'input', rows: 3 });
+    addr.value = cart.delivery.address;
+    const rider = input({ value: cart.delivery.rider });
+    modal({
+      title: tr('Delivery details'), width: '440px',
+      body: el('div', {}, [
+        field(tr('Address'), addr, { hint: tr('Where the order has to reach.') }),
+        field(tr('Rider'), rider, { hint: tr('Optional.') })
+      ]),
+      actions: [
+        { label: tr('Cancel'), class: 'btn--ghost', value: false },
+        { label: tr('Save'), class: 'btn--primary', onClick: (close) => {
+            if (!addr.value.trim()) { toastErr(tr('A delivery needs an address.')); return; }
+            cart.delivery.address = addr.value.trim();
+            cart.delivery.rider = rider.value.trim();
+            drawTypes();
+            close(true);
+          } }
+      ]
+    });
+  }
+
   /* ---- layout ---- */
   clear(mount).appendChild(el('div', { class: 'pos' }, [
     el('div', { class: 'pos__left' }, [
+      typeRow,
       el('div', { class: 'pos__search' }, [
         el('div', { class: 'pos__search-row' }, [
           searchBox,
@@ -452,6 +561,7 @@ async function renderPos(mount, params, api_) {
       grid
     ]),
     el('aside', { class: 'cart' }, [
+      peekBar,
       el('div', { class: 'cart__head' }, [
         customerBtn,
         el('div', { class: 'spacer' }),
@@ -683,6 +793,11 @@ function paymentDialog(totals, onDone) {
             bill_discount_value: cart.billDiscountValue,
             notes: notes.value.trim()
           };
+          if (cart.orderType) {
+            payload.order_type = cart.orderType;
+            payload.delivery_address = cart.delivery.address;
+            payload.delivery_rider = cart.delivery.rider;
+          }
 
           try {
             const result = await api.request('bill_create', payload);

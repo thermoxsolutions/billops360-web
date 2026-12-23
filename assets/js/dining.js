@@ -9,6 +9,7 @@
 
 import { api, ApiError } from './api.js';
 import { t as tr } from './i18n.js';
+import { menuForType } from './order-types.js';
 import { registerView } from './app.js';
 import { can, whyNot, settingBool, settingNum } from './store.js';
 import {
@@ -127,20 +128,43 @@ async function renderDining(mount, params, ctx) {
     orderScreen(t, load);
   }
 
-  ctx.setActions([
-    el('button', { class: 'btn btn--sm', title: tr('Refresh'), onClick: load },
-       [icon('refresh', 15)]),
-    can('kot_create') ? el('button', {
-      class: 'btn btn--sm', text: tr('Takeaway / Parcel'),
-      onClick: () => orderScreen({ table_id: '', table_name: 'Takeaway',
-                                   order_type: 'TAKEAWAY' }, load)
-    }) : null,
-    can('table_save') ? el('button', {
-      class: 'btn btn--sm btn--primary', onClick: () => tableDialog(null, load)
-    }, [icon('plus', 15), tr('New table')]) : null
-  ]);
+  /* Loaded once for the screen, so the buttons can be drawn immediately. */
+  let screenTypes = [];
+
+  function offTableButtons() {
+    if (!can('kot_create')) return [];
+    const usable = screenTypes.filter((x) => x.makes_kot && !x.needs_table);
+    const fallback = [{ key: 'TAKEAWAY', name: 'Takeaway', makes_kot: true,
+                        needs_table: false }];
+    return (usable.length ? usable : fallback).map((type) => el('button', {
+      class: 'btn btn--sm', text: tr(type.name),
+      onClick: () => orderScreen({ table_id: '', table_name: tr(type.name),
+                                   order_type: type.key }, load)
+    }));
+  }
+
+  function drawActions() {
+    ctx.setActions([
+      el('button', { class: 'btn btn--sm', title: tr('Refresh'), onClick: load },
+         [icon('refresh', 15)]),
+      /* One button per way of selling that does not need a table, drawn from
+         what the business actually switched on rather than hard-coded. */
+      ...offTableButtons(),
+      can('table_save') ? el('button', {
+        class: 'btn btn--sm btn--primary', onClick: () => tableDialog(null, load)
+      }, [icon('plus', 15), tr('New table')]) : null
+    ]);
+  }
+
+  drawActions();
 
   appendAll(clear(mount), [counts, sectionRow, grid]);
+
+  if (can('order_types')) {
+    const types = await api.tryRequest('order_types', {});
+    screenTypes = (types && types.order_types) || [];
+    drawActions();
+  }
   await load();
 
   timer = setInterval(() => { load().catch(() => {}); }, 30000);
@@ -171,14 +195,20 @@ function askGuests(t) {
 
 async function orderScreen(t, onClose) {
   let menu = [];
+  let menuTotal = 0;
   let categories = [];
   let activeCat = '';
   let orderId = t.order_id || '';
   let openLines = [];
   let kots = [];
+  let orderTypes = [];
+  /* A table means dine-in. Anything else starts as whatever opened it. */
+  let orderType = t.order_type || (t.table_id ? 'DINE_IN' : 'TAKEAWAY');
+  const delivery = { address: '', rider: '', mobile: '' };
   const draft = [];
 
   const search = input({ placeholder: tr('Search the menu...') });
+  const typeRow = el('div', { class: 'pos__types' });
   const catsRow = el('div', { class: 'pos__cats' });
   const grid = el('div', { class: 'pos__items' });
   const draftBox = el('div', { class: 'cart__lines' });
@@ -191,6 +221,7 @@ async function orderScreen(t, onClose) {
     width: '1140px',
     body: el('div', { class: 'pos', style: 'height:min(76dvh,720px)' }, [
       el('div', { class: 'pos__left' }, [
+        typeRow,
         el('div', { class: 'pos__search' }, [search]),
         catsRow, grid
       ]),
@@ -212,17 +243,34 @@ async function orderScreen(t, onClose) {
     onClose: () => { if (onClose) onClose(); }
   });
 
+  /**
+   * The whole menu is fetched once, with every item's overrides, and the
+   * order type is applied here. That makes switching between dine-in and
+   * delivery instant instead of a round trip, and it means a handheld that
+   * has lost signal can still take an order of any type from its cache.
+   */
+  let allItems = [];
+
+  function applyType() {
+    menu = menuForType(allItems, orderType);
+    const set = new Set();
+    for (const m of menu) if (m.category) set.add(m.category);
+    categories = Array.from(set).sort();
+    if (activeCat && !categories.includes(activeCat)) activeCat = '';
+    drawCats();
+    drawMenu();
+  }
+
   async function loadMenu() {
     if (!api.cache.peek('menu_list', {})) {
       clear(grid).appendChild(spinner(tr('Loading the menu...')));
     }
     await api.swr('menu_list', {}, (data) => {
-      menu = list(data, 'items').length ? list(data, 'items') : list(data, 'menu');
-      const set = new Set();
-      for (const m of menu) if (m.category) set.add(m.category);
-      categories = Array.from(set).sort();
-      drawCats();
-      drawMenu();
+      allItems = list(data, 'items').length ? list(data, 'items') : list(data, 'menu');
+      /* The server tells us whether the menu itself is empty or whether this
+         order type simply has nothing on it. They need different answers. */
+      menuTotal = Number(data && data.total_items) || allItems.length;
+      applyType();
     });
   }
 
@@ -233,6 +281,82 @@ async function orderScreen(t, onClose) {
     openLines = data.open_lines || [];
     kots = data.kots || [];
     drawRunning(data.preview);
+  }
+
+  /**
+   * Switching the way an order is sold changes the prices and sometimes the
+   * items themselves, so the menu is fetched again for the new type rather
+   * than re-labelled. A table is always dine-in, so the row stays out of the
+   * way there and only shows what it is.
+   */
+  async function loadTypes() {
+    if (!can('order_types')) { drawTypes(); return; }
+    const data = await api.tryRequest('order_types', {});
+    orderTypes = (data && data.order_types) || [];
+    if (!t.table_id && orderTypes.length
+        && !orderTypes.some((x) => x.key === orderType)) {
+      orderType = orderTypes[0].key;
+    }
+    drawTypes();
+  }
+
+  function drawTypes() {
+    clear(typeRow);
+    if (t.table_id) {
+      typeRow.appendChild(el('span', { class: 'chip is-on is-locked',
+                                       text: tr('Dine-in') }));
+      typeRow.appendChild(el('span', { class: 'faint ml-2', text: t.table_name }));
+      return;
+    }
+    const usable = orderTypes.filter((x) => x.makes_kot);
+    if (usable.length < 2) return;
+    for (const type of usable) {
+      typeRow.appendChild(el('button', {
+        class: `chip${type.key === orderType ? ' is-on' : ''}`,
+        text: tr(type.name),
+        onClick: async () => {
+          if (type.key === orderType) return;
+          orderType = type.key;
+          drawTypes();
+          drawTotals();
+          applyType();
+        }
+      }));
+    }
+    const def = orderTypes.find((x) => x.key === orderType);
+    if (def && def.needs_address) {
+      typeRow.appendChild(el('button', {
+        class: `btn btn--sm ${delivery.address ? '' : 'btn--primary'}`,
+        text: delivery.address ? tr('Change address') : tr('Add address'),
+        onClick: deliveryDialog
+      }));
+    }
+  }
+
+  function deliveryDialog() {
+    const addr = el('textarea', { class: 'input', rows: 3 });
+    addr.value = delivery.address;
+    const rider = input({ value: delivery.rider });
+    const mob = input({ value: delivery.mobile, inputmode: 'tel' });
+    modal({
+      title: tr('Delivery details'), width: '440px',
+      body: el('div', {}, [
+        field(tr('Address'), addr, { hint: tr('Where the order has to reach.') }),
+        field(tr('Customer mobile'), mob),
+        field(tr('Rider'), rider, { hint: tr('Optional.') })
+      ]),
+      actions: [
+        { label: tr('Cancel'), class: 'btn--ghost', value: false },
+        { label: tr('Save'), class: 'btn--primary', onClick: (close) => {
+            if (!addr.value.trim()) { toastErr(tr('A delivery needs an address.')); return; }
+            delivery.address = addr.value.trim();
+            delivery.rider = rider.value.trim();
+            delivery.mobile = mob.value.trim();
+            drawTypes();
+            close(true);
+          } }
+      ]
+    });
   }
 
   function drawCats() {
@@ -257,7 +381,7 @@ async function orderScreen(t, onClose) {
 
     clear(grid);
     if (!visible.length) {
-      grid.appendChild(emptyState(tr('No items found.')));
+      grid.appendChild(emptyMenuState(term));
       return;
     }
     for (const m of visible.slice(0, 300)) {
@@ -274,6 +398,61 @@ async function orderScreen(t, onClose) {
         soldOut ? el('div', { class: 'prod__stock', text: tr('Sold out') }) : null
       ]));
     }
+  }
+
+  /**
+   * Three different nothings, and each wants a different next step:
+   * the search found nothing, this order type has nothing on it, or the
+   * business has never built a menu. The last one is the one that made
+   * Dining look broken, so it gets a button that fixes it.
+   */
+  function emptyMenuState(term) {
+    if (term) {
+      return emptyState(tr('Nothing matches "{term}".', { term }),
+                        tr('Try a shorter word, or clear the search.'));
+    }
+    if (menuTotal > 0) {
+      return emptyState(
+        tr('Nothing on the menu for {type} yet.', { type: typeName(orderType) }),
+        tr('Items are limited to certain order types under Products & Menu.'));
+    }
+
+    const box = el('div', { class: 'empty' }, [
+      el('p', { class: 'empty__title', text: tr('Your menu is empty.') }),
+      el('p', { class: 'empty__hint',
+                text: tr('Dining serves from the menu, which is separate from your product list. Bring your products across, or add items one by one.') })
+    ]);
+    if (can('menu_import_products')) {
+      box.appendChild(el('button', {
+        class: 'btn btn--primary mt-3',
+        onClick: async (ev) => {
+          const btn = ev.currentTarget;
+          btn.disabled = true;
+          try {
+            const res = await api.request('menu_import_products', {});
+            toastOk(res && res.added_count
+              ? tr('{n} items added to the menu.', { n: res.added_count })
+              : tr('Nothing new to bring across.'));
+            await loadMenu();
+          } catch (err) {
+            toastErr(err.message);
+            btn.disabled = false;
+          }
+        }
+      }, [icon('download', 15), tr('Bring my products across')]));
+    }
+    if (can('menu_item_save')) {
+      box.appendChild(el('button', {
+        class: 'btn mt-2', text: tr('Add an item by hand'),
+        onClick: () => go('CATALOG', { tab: 'menu' })
+      }));
+    }
+    return box;
+  }
+
+  function typeName(key) {
+    const found = (orderTypes || []).find((t) => t.key === key);
+    return found ? tr(found.name) : tr('this order type');
   }
 
   function addDraft(m) {
@@ -390,11 +569,22 @@ async function orderScreen(t, onClose) {
 
   async function sendKot() {
     if (!draft.length) return;
+    const def = orderTypes.find((x) => x.key === orderType);
+    if (def && def.needs_address && !delivery.address) {
+      toastErr(tr('A delivery needs an address.'));
+      deliveryDialog();
+      return;
+    }
+
     const payload = {
       order_id: orderId,
       table_id: t.table_id || '',
-      order_type: t.order_type || (t.table_id ? 'DINE_IN' : 'TAKEAWAY'),
+      order_type: orderType,
       guest_count: t.guest_count || 0,
+      delivery_address: delivery.address,
+      delivery_rider: delivery.rider,
+      delivery_mobile: delivery.mobile,
+      customer_mobile: delivery.mobile,
       items: draft.map((d) => ({
         item_id: d.item_id, code: d.code, qty: d.qty,
         variant: d.variant || '', addons: d.addons || [], notes: d.notes || ''
@@ -404,8 +594,14 @@ async function orderScreen(t, onClose) {
       const result = await api.request('kot_create', payload);
       orderId = result.order_id || (result.kot && result.kot.order_id) || orderId;
       draft.length = 0;
-      toastOk(`KOT ${(result.kot && result.kot.kot_no) || ''} bhej diya.`);
-      if (settingBool('dining.auto_print_kot', false) && result.kot) printKot(result.kot);
+      const sent = (result.kots && result.kots[0]) || result.kot || {};
+      /* The token is what the customer is actually called by, so say it. */
+      toastOk(sent.order_token
+        ? tr('KOT sent. Token {token}.', { token: sent.order_token })
+        : tr('KOT {no} sent.', { no: sent.kot_no || '' }));
+      if (settingBool('dining.auto_print_kot', false)) {
+        for (const k of (result.kots || (result.kot ? [result.kot] : []))) printKot(k);
+      }
       drawDraft();
       await loadOrder();
     } catch (err) {
@@ -417,6 +613,7 @@ async function orderScreen(t, onClose) {
 
   search.addEventListener('input', debounce(drawMenu, 180));
 
+  await loadTypes();
   await loadMenu();
   await loadOrder();
   drawDraft();

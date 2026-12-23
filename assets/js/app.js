@@ -549,6 +549,9 @@ function warmupSpecs() {
   if (can('products_list')) specs.push({ action: 'products_list', payload: { limit: 500 } });
   if (can('tables_list')) specs.push({ action: 'tables_list', payload: {} });
   if (can('menu_list')) specs.push({ action: 'menu_list', payload: {} });
+  /* Which ways this business sells, so a handheld that drops off the
+     network can still start a takeaway or a delivery from cache. */
+  if (can('order_types')) specs.push({ action: 'order_types', payload: {} });
   if (can('parking_rates_list')) specs.push({ action: 'parking_rates_list', payload: {} });
   if (can('parking_live_list')) specs.push({ action: 'parking_live_list', payload: {} });
   if (can('customers_list')) specs.push({ action: 'customers_list', payload: { limit: 400 } });
@@ -566,7 +569,7 @@ async function warmCache() {
   }
 }
 
-/** Nav par maus aate hi us screen ka data chupchaap le aate hain. */
+/** Hovering a nav item quietly fetches that screen's data. */
 const prefetched = new Set();
 function prefetchFor(key) {
   if (prefetched.has(key) || !navigator.onLine) return;

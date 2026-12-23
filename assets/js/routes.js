@@ -439,6 +439,19 @@ export const ROUTES = {
     ],
     "module": "dining"
   },
+  "order_types": {
+    "auth": "session",
+    "module": "dining"
+  },
+  "menu_import_products": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER"
+    ],
+    "write": true,
+    "module": "dining"
+  },
   "menu_item_save": {
     "auth": "session",
     "roles": [

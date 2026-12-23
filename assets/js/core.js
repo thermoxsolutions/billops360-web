@@ -408,11 +408,23 @@ export function pinBox(message = tr('Enter the manager PIN')) {
 
 let dbPromise = null;
 
+/**
+ * Some browsers have no usable IndexedDB: private windows, a few older
+ * Android WebViews, a device low on storage. The app still has to bill.
+ * So a missing database is not an error here, it simply means no disk
+ * cache and no offline queue; everything else carries on in memory.
+ */
 function openDb() {
   if (dbPromise) return dbPromise;
-  dbPromise = new Promise((resolve, reject) => {
-    if (!('indexedDB' in window)) { reject(new Error(tr('IndexedDB is not available'))); return; }
-    const req = indexedDB.open(CONFIG.QUEUE_DB_NAME, CONFIG.QUEUE_DB_VERSION);
+  dbPromise = new Promise((resolve) => {
+    let req;
+    try {
+      if (typeof indexedDB === 'undefined' || !indexedDB) { resolve(null); return; }
+      req = indexedDB.open(CONFIG.QUEUE_DB_NAME, CONFIG.QUEUE_DB_VERSION);
+    } catch (err) {
+      resolve(null);
+      return;
+    }
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(CONFIG.QUEUE_STORE)) {
@@ -424,13 +436,20 @@ function openDb() {
       }
     };
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onerror = () => resolve(null);
+    req.onblocked = () => resolve(null);
   });
   return dbPromise;
 }
 
+/** True when this browser gave us a working database. */
+export async function hasLocalDb() {
+  return (await openDb()) !== null;
+}
+
 function tx(storeName, mode, fn) {
   return openDb().then((db) => new Promise((resolve, reject) => {
+    if (!db) { resolve(undefined); return; }
     const transaction = db.transaction(storeName, mode);
     const store = transaction.objectStore(storeName);
     let result;
@@ -442,6 +461,11 @@ function tx(storeName, mode, fn) {
   }));
 }
 
+/**
+ * Every method keeps its promised shape even when there is no database:
+ * a list is an empty list, a count is zero, a lookup is undefined. A caller
+ * that sorts or iterates the result must not have to know.
+ */
 export const idb = {
   async put(storeName, value) {
     await tx(storeName, 'readwrite', (store) => store.put(value));
@@ -451,7 +475,8 @@ export const idb = {
     return tx(storeName, 'readonly', (store) => store.get(key));
   },
   async all(storeName) {
-    return tx(storeName, 'readonly', (store) => store.getAll());
+    const rows = await tx(storeName, 'readonly', (store) => store.getAll());
+    return Array.isArray(rows) ? rows : [];
   },
   async del(storeName, key) {
     return tx(storeName, 'readwrite', (store) => store.delete(key));
@@ -460,11 +485,12 @@ export const idb = {
     return tx(storeName, 'readwrite', (store) => store.clear());
   },
   async count(storeName) {
-    return tx(storeName, 'readonly', (store) => store.count());
+    const n = await tx(storeName, 'readonly', (store) => store.count());
+    return typeof n === 'number' ? n : 0;
   }
 };
 
-/* localStorage ka safe wrapper - private mode mein throw nahi karta */
+/* A safe wrapper around localStorage: it does not throw in private mode. */
 export const ls = {
   get(key, fallback = null) {
     try {

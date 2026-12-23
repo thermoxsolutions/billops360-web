@@ -9,11 +9,13 @@
  *************************************************************************/
 
 import {
-  qty as fmtQty, fmtDateTime, escapeHtml, prettyMobile, toastErr
+  qty as fmtQty, fmtDateTime, escapeHtml, prettyMobile, toastErr, toastOk
 } from './core.js';
 import { t as tr } from './i18n.js';
 import { prefs, setPref } from './store.js';
 import { CONFIG } from './config.js';
+import { printCanvas } from './printer.js';
+import { billCanvas, kotCanvas, parkingCanvas } from './receipt-canvas.js';
 
 /* ======================================================================
  * Receipt HTML
@@ -239,7 +241,7 @@ function printHtml(html) {
     } catch (err) {
       toastErr(tr('Could not open the print dialog. Use the browser\'s print (Ctrl+P) instead.'));
     }
-    /* Dialog band hone ka reliable event nahi hai, isliye thodi der baad hata dete hain */
+    /* There is no reliable "dialog closed" event, so clean up later. */
     setTimeout(() => frame.remove(), 60000);
   };
 
@@ -247,26 +249,65 @@ function printHtml(html) {
   else frame.contentWindow.addEventListener('load', () => setTimeout(fire, 120));
 }
 
-/** Bill receipt print karta hai. result = { bill, items, print } */
-export function openPrint(result, { size } = {}) {
-  if (!result || !result.bill) return;
-  const chosen = size
+/**
+ * Everything printable now goes out as a bitmap drawn at the printer's own
+ * resolution, so a Bluetooth printer, a POS device's built-in printer and
+ * the browser dialog all produce the same receipt. The HTML versions above
+ * remain the fallback for a browser with no canvas.
+ */
+function paperSize(size, result) {
+  return size
     || prefs().print_width
-    || ((result.print && result.print.default_size) === '58MM' ? '58mm' : '80mm');
-  printHtml(receiptHtml(result, chosen === '58mm' ? '58mm' : '80mm'));
+    || ((result && result.print && result.print.default_size) === '58MM' ? '58mm' : '80mm');
+}
+
+async function sendCanvas(makeCanvas, htmlFallback, opts = {}) {
+  try {
+    const canvas = makeCanvas();
+    const how = await printCanvas(canvas, opts);
+    if (how !== 'browser') toastOk(tr('Sent to the printer.'));
+    return how;
+  } catch (err) {
+    /* A printer that is off, out of range or out of paper must not cost
+       the shop the sale. Say what happened and fall back to the dialog. */
+    toastErr(err.message || tr('The printer did not take the job.'));
+    try { htmlFallback(); } catch (inner) { /* nothing more to try */ }
+    return 'browser';
+  }
+}
+
+/** Prints a customer bill. result = { bill, items, print } */
+export function openPrint(result, { size, drawer } = {}) {
+  if (!result || !result.bill) return Promise.resolve('none');
+  const chosen = paperSize(size, result) === '58mm' ? '58mm' : '80mm';
+  return sendCanvas(
+    () => billCanvas(result, chosen),
+    () => printHtml(receiptHtml(result, chosen)),
+    { drawer: drawer === undefined ? Number(result.bill.paid_cash) > 0 : drawer }
+  );
 }
 
 export function printKot(kot) {
-  if (!kot) return;
-  printHtml(kotHtml(kot));
+  if (!kot) return Promise.resolve('none');
+  const chosen = paperSize(null, null) === '58mm' ? '58mm' : '80mm';
+  return sendCanvas(
+    () => kotCanvas(kot, chosen),
+    () => printHtml(kotHtml(kot)),
+    { drawer: false }
+  );
 }
 
 export function printParkingTicket(ticket) {
-  if (!ticket) return;
-  printHtml(parkingHtml(ticket));
+  if (!ticket) return Promise.resolve('none');
+  const chosen = paperSize(null, null) === '58mm' ? '58mm' : '80mm';
+  return sendCanvas(
+    () => parkingCanvas(ticket, chosen),
+    () => printHtml(parkingHtml(ticket)),
+    { drawer: false }
+  );
 }
 
-/** Kisi bhi DOM node ko A4 par print karta hai (reports ke liye). */
+/** Prints any DOM node on A4, which is what the reports want. */
 export function printNode(node, title = 'Report') {
   const css = `
     @page { margin: 12mm; size: A4; }
