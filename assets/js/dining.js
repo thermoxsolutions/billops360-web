@@ -1389,7 +1389,8 @@ function ticketCard(k, onChange) {
 
 async function renderDeliveries(mount, params, ctx) {
   const list = el('div', { class: 'stack' });
-  const counts = el('div', { class: 'stat-row' });
+  /* Four numbers a rider glances at, not four cards they scroll past. */
+  const counts = el('div', { class: 'deliv-counts' });
   const onlyMine = el('input', { type: 'checkbox', class: 'switch__input' });
   onlyMine.checked = ctx.role === 'DELIVERY';
 
@@ -1434,9 +1435,9 @@ async function renderDeliveries(mount, params, ctx) {
   }
 
   function stat(label, n) {
-    return el('div', { class: 'stat' }, [
-      el('div', { class: 'stat__label', text: label }),
-      el('div', { class: 'stat__value', text: String(n) })
+    return el('div', { class: `deliv-count${n ? ' is-live' : ''}` }, [
+      el('span', { class: 'deliv-count__n', text: String(n) }),
+      el('span', { class: 'deliv-count__label', text: label })
     ]);
   }
 
@@ -1469,7 +1470,8 @@ async function renderDeliveries(mount, params, ctx) {
         el('div', { class: 'deliv__addr', text: o.address || tr('No address on this order') }),
         el('div', { class: 'deliv__meta', text: [
           o.customer_name, prettyMobile(o.customer_mobile),
-          tr('{n} items', { n: o.item_count }), money(o.amount)
+          o.item_count === 1 ? tr('1 item') : tr('{n} items', { n: o.item_count }),
+          money(o.amount)
         ].filter(Boolean).join('  \u00B7  ') })
       ]),
       el('div', { class: 'deliv__act' }, [

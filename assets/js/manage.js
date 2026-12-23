@@ -89,7 +89,8 @@ function staffDialog(existing, onSave) {
   const name = input({ value: u.full_name || '' });
   const email = input({ type: 'email', value: u.email || '', readonly: !isNew });
   const mobile = input({ type: 'tel', value: u.mobile || '' });
-  const roles = ['MANAGER', 'CASHIER', 'WAITER', 'KITCHEN', 'PARKING_OP', 'ACCOUNTANT'];
+  const roles = ['MANAGER', 'CASHIER', 'WAITER', 'KITCHEN', 'DELIVERY',
+                 'PARKING_OP', 'ACCOUNTANT'];
   const role = select(roles.map((r) => ({ value: r, label: ROLE_LABEL[r] || r })),
                       { value: u.role || 'CASHIER' });
   const password = input({ type: 'password', placeholder: tr('At least 8 characters') });

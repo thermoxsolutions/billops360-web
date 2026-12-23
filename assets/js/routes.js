@@ -1106,6 +1106,7 @@ export const ROLE_LABEL = {
   CASHIER: 'Cashier',
   WAITER: 'Waiter',
   KITCHEN: 'Kitchen',
+  DELIVERY: 'Delivery',
   PARKING_OP: 'Parking Operator',
   ACCOUNTANT: 'Accountant',
   SUPER_ADMIN: 'Super Admin'

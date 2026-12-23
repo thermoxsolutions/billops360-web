@@ -1372,6 +1372,7 @@ export const HI = {
   '{n} items': '{n} चीज़ें',
   'Call': 'कॉल',
   'Done.': 'हो गया।',
+  '1 item': '1 चीज़',
 };
 
 export default HI;

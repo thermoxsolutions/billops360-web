@@ -783,6 +783,26 @@ body.is-offline .offline-pill { display: block; }
   color: var(--text);
 }
 
+/* Four numbers across the top, not four cards to scroll past. */
+.deliv-counts {
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  gap: var(--sp-2); margin-bottom: var(--sp-3);
+}
+.deliv-count {
+  padding: 10px 12px; border-radius: var(--radius);
+  border: 1.5px solid var(--border-strong); background: var(--bg-raised);
+  display: flex; flex-direction: column; gap: 1px;
+}
+.deliv-count.is-live { border-color: var(--accent); }
+.deliv-count__n { font-size: 1.5rem; font-weight: 740; line-height: 1.1; }
+.deliv-count__label {
+  font-size: 0.7rem; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--text-faint);
+}
+@media (max-width: 560px) {
+  .deliv-counts { grid-template-columns: repeat(2, 1fr); }
+}
+
 /* A delivery row is read outside, on a phone, in one hand, often in the
    dark. The address is the biggest thing on it and the one button that is
    next is the only one that looks like a button. */

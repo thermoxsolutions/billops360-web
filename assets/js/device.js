@@ -396,8 +396,8 @@ function initials(name) {
 function roleWord(role) {
   const map = {
     OWNER: tr('Owner'), MANAGER: tr('Manager'), CASHIER: tr('Cashier'),
-    WAITER: tr('Waiter'), KITCHEN: tr('Kitchen'), PARKING_OP: tr('Parking'),
-    ACCOUNTANT: tr('Accounts')
+    WAITER: tr('Waiter'), KITCHEN: tr('Kitchen'), DELIVERY: tr('Delivery'),
+    PARKING_OP: tr('Parking'), ACCOUNTANT: tr('Accounts')
   };
   return map[role] || role;
 }
