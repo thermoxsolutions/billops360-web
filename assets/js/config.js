@@ -22,6 +22,8 @@ export const CONFIG = {
 
   /* Network */
   REQUEST_TIMEOUT_MS: 45000,
+  /* The server refuses a batch longer than this. */
+  MAX_BATCH_CALLS: 12,
   RETRY_ATTEMPTS: 2,
   RETRY_BASE_DELAY_MS: 800,
 

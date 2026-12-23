@@ -20,6 +20,68 @@ import { idb, ls, uuid, sleep, toast } from './core.js';
 import * as cache from './cache.js';
 import { ROUTES } from './routes.js';
 
+/* Reads waiting on an answer right now, keyed by what was asked for. */
+const sharedReads = new Map();
+
+/* Reads raised in the same moment, waiting to travel together.
+ *
+ * A screen asks for several things at once - the floor plan wants the
+ * tables, the menu and the settings - and each one on its own costs
+ * about two and a half seconds of Apps Script overhead before the
+ * handler does any work at all. Sent together they cost that once. The
+ * wait is a few milliseconds, which is long enough for everything one
+ * screen asks for on mount and far too short to notice. */
+const BATCH_WINDOW_MS = 14;
+let pendingReads = [];
+let batchTimer = null;
+
+function readOne(action, payload, opts, key) {
+  if (opts && opts.noBatch) return api._send(action, payload, opts);
+  return new Promise((resolve, reject) => {
+    pendingReads.push({ action, payload, opts, resolve, reject });
+    if (batchTimer) return;
+    batchTimer = setTimeout(flushReads, BATCH_WINDOW_MS);
+  });
+}
+
+async function flushReads() {
+  batchTimer = null;
+  const group = pendingReads;
+  pendingReads = [];
+  if (!group.length) return;
+
+  /* One of anything is not worth wrapping. */
+  if (group.length === 1) {
+    const only = group[0];
+    try { only.resolve(await api._send(only.action, only.payload, only.opts)); }
+    catch (err) { only.reject(err); }
+    return;
+  }
+
+  /* The server refuses a batch beyond its limit, so send it in lots. */
+  const LIMIT = CONFIG.MAX_BATCH_CALLS || 12;
+  for (let i = 0; i < group.length; i += LIMIT) {
+    const lot = group.slice(i, i + LIMIT);
+    try {
+      const results = await batch(lot.map((r) => ({ action: r.action, payload: r.payload || {} })),
+                                  { quiet: true, retries: 0 });
+      lot.forEach((r, n) => {
+        const res = results[n];
+        if (res && res.ok) r.resolve(res.data);
+        else if (res) r.reject(new ApiError(res.code || 'SERVER_ERROR', res.message || '',
+                                            { action: r.action }));
+        /* No answer for this one: fall back to asking on its own rather
+           than failing a screen because its neighbour was the problem. */
+        else api._send(r.action, r.payload, r.opts).then(r.resolve, r.reject);
+      });
+    } catch (err) {
+      /* The batch itself did not get through. Each read falls back to
+         its own request, which is what it would have done anyway. */
+      lot.forEach((r) => api._send(r.action, r.payload, r.opts).then(r.resolve, r.reject));
+    }
+  }
+}
+
 /* ======================================================================
  * Errors
  * ==================================================================== */
@@ -292,6 +354,35 @@ export const api = {
    * ok hone par .data return karta hai, warna ApiError throw karta hai.
    */
   async request(action, payload = {}, opts = {}) {
+    const { retries = CONFIG.RETRY_ATTEMPTS, allowQueue = true, signal = null,
+            quiet = false, token: asToken = null } = opts;
+
+    /* Two screens asking for the same thing at the same moment.
+     *
+     * Every call to Apps Script costs about two and a half seconds of
+     * pure overhead whatever the handler does, so a request made twice
+     * is two and a half seconds of a shopkeeper's day thrown away. The
+     * floor plan was doing exactly that - tables_list went out twice on
+     * every visit - and so was the dashboard. Reads that are already in
+     * flight now share the one answer.
+     *
+     * Only reads. Two writes that look identical are two real pieces of
+     * work, and the idempotency key is what makes a repeat safe, not
+     * this. */
+    const route = ROUTES[action];
+    if (route && !route.write && !signal) {
+      const key = action + '|' + JSON.stringify(payload) + '|' + (asToken || '');
+      const running = sharedReads.get(key);
+      if (running) return running;
+      const p = readOne(action, payload, opts, key)
+        .finally(() => sharedReads.delete(key));
+      sharedReads.set(key, p);
+      return p;
+    }
+    return this._send(action, payload, opts);
+  },
+
+  async _send(action, payload = {}, opts = {}) {
     const { retries = CONFIG.RETRY_ATTEMPTS, allowQueue = true, signal = null,
             quiet = false, token: asToken = null } = opts;
 
