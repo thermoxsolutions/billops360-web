@@ -720,6 +720,18 @@ async function renderSettings(mount, params, ctx) {
         ]));
       }
 
+      /* Where the copy actually lives. People ask, and they are right to:
+         "it is saved on your device" is not an answer you can check. */
+      rows.appendChild(el('div', { class: 'set-row' }, [
+        el('div', { class: 'set-row__main' }, [
+          el('span', { class: 'set-row__label', text: tr('Where this copy is kept') }),
+          el('span', { class: 'set-row__help', text: storageExplainer() })
+        ]),
+        el('div', { class: 'set-row__control' }, [
+          el('span', { class: 'faint', text: durable ? 'IndexedDB' : tr('Memory only') })
+        ])
+      ]));
+
       /* What is actually held, so nobody has to take it on trust. */
       const held = localdb.summary().filter((d) => d.held);
       rows.appendChild(el('div', { class: 'set-row' }, [
@@ -759,6 +771,21 @@ async function renderSettings(mount, params, ctx) {
     paint();
     readQueue();
     return box;
+  }
+
+  /**
+   * Plain words for where the local copy sits, in terms of the thing the
+   * person is holding rather than in terms of browser internals.
+   */
+  function storageExplainer() {
+    const ua = navigator.userAgent || '';
+    const where = /Android/i.test(ua) ? tr('this Android device')
+                : /iPhone|iPad/i.test(ua) ? tr('this iPhone or iPad')
+                : /Windows/i.test(ua) ? tr('this Windows computer')
+                : /Mac OS X/i.test(ua) ? tr('this Mac')
+                : tr('this device');
+    return tr('In the browser\u2019s own storage on {where}. It stays when you close the app and after a restart. It is not on anyone else\u2019s machine, and clearing the browser\u2019s site data removes it.',
+              { where });
   }
 
   function datasetLabel(name) {

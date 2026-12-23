@@ -1266,6 +1266,14 @@ export const HI = {
   'Only useful where you sell below MRP and want the customer to see it.': 'तभी काम का है जब आप MRP से कम पर बेचते हैं और ग्राहक को दिखाना चाहते हैं।',
   'Give discount its own column': 'छूट के लिए अलग कॉलम',
   'Off keeps the bill narrow and prints a discount under the item instead.': 'बंद रखने पर बिल पतला रहता है और छूट आइटम के नीचे छपती है।',
+  'Where this copy is kept': 'यह कॉपी कहाँ रखी है',
+  'Memory only': 'सिर्फ़ मेमोरी में',
+  'this Android device': 'इस Android डिवाइस',
+  'this iPhone or iPad': 'इस iPhone या iPad',
+  'this Windows computer': 'इस Windows कंप्यूटर',
+  'this Mac': 'इस Mac',
+  'this device': 'इस डिवाइस',
+  'In the browser’s own storage on {where}. It stays when you close the app and after a restart. It is not on anyone else’s machine, and clearing the browser’s site data removes it.': '{where} पर ब्राउज़र की अपनी स्टोरेज में। ऐप बंद करने और रीस्टार्ट के बाद भी रहती है। किसी और की मशीन पर नहीं है, और ब्राउज़र का साइट डेटा साफ़ करने पर हट जाती है।',
 };
 
 export default HI;
