@@ -238,9 +238,14 @@ async function renderPos(mount, params, api_) {
           addToCart(p);
           drawCart();
 
-  if (can('order_types')) {
-    api.tryRequest('order_types', {}).then((data) => {
-      orderTypes = (data && data.order_types) || [];
+  const heldTypes = localdb.whole('order_types');
+  orderTypes = (heldTypes && heldTypes.order_types) || [];
+  drawTypes();
+  if (!orderTypes.length && can('order_types')) {
+    api.tryRequest('order_types', {}).then(async (data) => {
+      if (!data) return;
+      await localdb.put('order_types', data);
+      orderTypes = data.order_types || [];
       drawTypes();
     });
   }

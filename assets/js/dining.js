@@ -168,10 +168,18 @@ async function renderDining(mount, params, ctx) {
 
   appendAll(clear(mount), [counts, sectionRow, grid]);
 
-  if (can('order_types')) {
-    const types = await api.tryRequest('order_types', {});
-    screenTypes = (types && types.order_types) || [];
-    drawActions();
+  /* Off the device. Awaiting the server here held the whole table map
+     behind a two-second round trip for a list of four words. */
+  const heldTypes = localdb.whole('order_types');
+  screenTypes = (heldTypes && heldTypes.order_types) || [];
+  drawActions();
+  if (!screenTypes.length && can('order_types')) {
+    api.tryRequest('order_types', {}).then(async (types) => {
+      if (!types) return;
+      await localdb.put('order_types', types);
+      screenTypes = types.order_types || [];
+      drawActions();
+    });
   }
   await load();
 
@@ -313,10 +321,9 @@ async function orderScreen(t, onClose) {
    * than re-labelled. A table is always dine-in, so the row stays out of the
    * way there and only shows what it is.
    */
-  async function loadTypes() {
-    if (!can('order_types')) { drawTypes(); return; }
-    const data = await api.tryRequest('order_types', {});
-    orderTypes = (data && data.order_types) || [];
+  function loadTypes() {
+    const held = localdb.whole('order_types');
+    orderTypes = (held && held.order_types) || [];
     if (!t.table_id && orderTypes.length
         && !orderTypes.some((x) => x.key === orderType)) {
       orderType = orderTypes[0].key;
@@ -661,7 +668,7 @@ async function orderScreen(t, onClose) {
 
   search.addEventListener('input', debounce(drawMenu, 180));
 
-  await loadTypes();
+  loadTypes();
   loadMenu();
   await loadOrder();
   drawDraft();
