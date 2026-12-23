@@ -12,6 +12,7 @@
 
 import { api, ApiError } from './api.js';
 import { t as tr } from './i18n.js';
+import { qrButton } from './payqr.js';
 import * as localdb from './localdb.js';
 import { refresh as syncRefresh } from './sync.js';
 import { registerView, shortcut } from './app.js';
@@ -819,6 +820,20 @@ function paymentDialog(totals, onDone, onRestore) {
         hint: cart.customer ? tr('Into {name}\'s account', { name: cart.customer.name }) : tr('A customer must be chosen')
       })
     ]),
+    /* The customer scans what is still owed, not the whole bill, so a
+       part-cash part-UPI split lands on the right figure. */
+    qrButton({
+      amountFn: () => {
+        const paid = round2(num(cash) + num(upi) + num(card) + num(credit));
+        const left = round2(net - paid);
+        return left > 0 ? left : net;
+      },
+      noteFn: () => (cart.customer && cart.customer.name) || '',
+      onPaid: (amount) => {
+        upi.value = round2((Number(upi.value) || 0) + amount);
+        recalc();
+      }
+    }),
     field(tr('Note'), notes),
     summary
   ]);

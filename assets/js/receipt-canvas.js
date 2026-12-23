@@ -9,6 +9,7 @@
  */
 
 import { PAPER } from './escpos.js';
+import { encode as qrEncode, upiUri } from './qr.js';
 import { money, fmtDate } from './core.js';
 import { t as tr } from './i18n.js';
 
@@ -197,6 +198,29 @@ function sheet(width) {
         api.transcript.push(extraLine);
         y += lineHeight;
       }
+    },
+
+    /* A square block of modules, centred. Drawn as filled rectangles
+       rather than a scaled image so every module lands on a whole printer
+       dot - a half-dot edge is what makes a printed QR refuse to scan. */
+    matrix(rows, target) {
+      const n = rows.length;
+      const room = width - pad * 2;
+      const scale = Math.max(1, Math.floor(Math.min(target || room, room) / (n + 8)));
+      const side = (n + 8) * scale;
+      const left = Math.round((width - side) / 2);
+      grow(side + 8);
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(left, y, side, side);
+      ctx.fillStyle = '#000';
+      for (let r = 0; r < n; r += 1) {
+        for (let c = 0; c < n; c += 1) {
+          if (!rows[r][c]) continue;
+          ctx.fillRect(left + (c + 4) * scale, y + (r + 4) * scale, scale, scale);
+        }
+      }
+      y += side + 8;
+      return side;
     },
 
     rule(style = 'dash') {
@@ -549,6 +573,18 @@ export function billCanvas(result, size = '80mm', opts = {}) {
   if (info.terms) { p.rule(); p.text(info.terms, { size: S.small }); }
   p.gap(6);
   if (info.upi_id) {
+    /* The code carries the exact amount, so a customer paying from the
+       printed bill cannot key in the wrong figure. */
+    if (info.show_upi_qr && Number(result.bill.net_amount) > 0) {
+      try {
+        const uri = upiUri({
+          upiId: info.upi_id, payeeName: biz.legal_name || biz.name,
+          amount: Number(result.bill.net_amount), note: str(result.bill.invoice_no)
+        });
+        p.text(tr('Scan to pay'), { size: S.small, align: 'center' });
+        p.matrix(qrEncode(uri), Math.round(width * 0.62));
+      } catch (err) { /* a malformed UPI ID just prints as text below */ }
+    }
     p.text(tr('Pay by UPI: {id}', { id: info.upi_id }), { size: S.small, align: 'center' });
   }
   p.text(info.footer_note || tr('Thank you'), { size: S.small, align: 'center' });

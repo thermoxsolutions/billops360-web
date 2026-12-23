@@ -226,17 +226,96 @@ async function findCharacteristic(dev) {
     + (lastError && lastError.message ? ` (${lastError.message})` : ''));
 }
 
-async function ensureConnected() {
+/* One live connection per printer, because a kitchen printer and a bill
+   printer are two different machines and a shop prints to both within
+   seconds of each other. Keyed by the printer's own id. */
+const links = new Map();
+
+export function rememberBluetooth(printerId, dev, ch) {
+  links.set(printerId, { device: dev, characteristic: ch });
+}
+
+async function ensureConnected(printerId) {
+  if (printerId && links.has(printerId)) {
+    const held = links.get(printerId);
+    if (held.characteristic && held.device && held.device.gatt
+        && held.device.gatt.connected) {
+      return held.characteristic;
+    }
+    if (held.device) {
+      held.characteristic = await findCharacteristic(held.device);
+      return held.characteristic;
+    }
+  }
   if (characteristic && device && device.gatt && device.gatt.connected) return characteristic;
   if (!device) {
-    throw new Error(tr('No printer is connected. Connect one under Settings, Printing.'));
+    throw new Error(tr('That printer is not connected. Open Settings \u203A Printers and connect it.'));
   }
   characteristic = await findCharacteristic(device);
   return characteristic;
 }
 
-async function writeBytes(bytes) {
-  const ch = await ensureConnected();
+/**
+ * A USB thermal printer, over WebUSB.
+ *
+ * Same bytes as Bluetooth - it is the same ESC/POS - but the browser hands
+ * them to an interface rather than a characteristic. Chrome only; Safari
+ * has no WebUSB at all, which is worth saying out loud rather than
+ * failing quietly on an iPad.
+ */
+const usbLinks = new Map();
+
+export function usbSupported() {
+  return typeof navigator !== 'undefined' && !!navigator.usb;
+}
+
+export async function connectUsb() {
+  if (!usbSupported()) {
+    throw new Error(tr('This browser cannot talk to USB printers. Chrome can; Safari cannot.'));
+  }
+  const dev = await navigator.usb.requestDevice({ filters: [{ classCode: 7 }] })
+    .catch((err) => {
+      if (err && err.name === 'NotFoundError') throw new Error(tr('No printer was chosen.'));
+      throw err;
+    });
+  await dev.open();
+  if (dev.configuration === null) await dev.selectConfiguration(1);
+  /* Printer class is 7; find the interface that actually accepts bulk
+     output, because a device can expose several and only one prints. */
+  let iface = null;
+  let endpoint = null;
+  for (const i of dev.configuration.interfaces) {
+    for (const alt of i.alternates) {
+      if (alt.interfaceClass !== 7) continue;
+      const out = alt.endpoints.find((e) => e.direction === 'out' && e.type === 'bulk');
+      if (out) { iface = i.interfaceNumber; endpoint = out.endpointNumber; break; }
+    }
+    if (iface !== null) break;
+  }
+  if (iface === null) {
+    throw new Error(tr('That USB device does not look like a printer.'));
+  }
+  await dev.claimInterface(iface);
+  return { device: dev, iface, endpoint,
+           name: dev.productName || tr('USB printer') };
+}
+
+export function rememberUsb(printerId, link) {
+  usbLinks.set(printerId, link);
+}
+
+async function writeUsb(bytes, printerId) {
+  const link = printerId && usbLinks.get(printerId);
+  if (!link) {
+    throw new Error(tr('That printer is not connected. Open Settings \u203A Printers and connect it.'));
+  }
+  for (const part of chunk(bytes, 4096)) {
+    await link.device.transferOut(link.endpoint, part);
+  }
+}
+
+async function writeBytes(bytes, printerId) {
+  const ch = await ensureConnected(printerId);
   /* Many printers lose data if the writes arrive faster than they can
      feed paper, so each chunk waits for the last one. */
   for (const part of chunk(bytes, 180)) {
@@ -247,14 +326,20 @@ async function writeBytes(bytes) {
 }
 
 /** Hand a job to RawBT on Android, which owns the built-in printer. */
-function sendToBuiltIn(bytes) {
+function sendToBuiltIn(bytes, address) {
   let binary = '';
   for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
   const base64 = btoa(binary);
   /* The intent form is what RawBT documents, and Chrome on Android hands
-     it straight to the app. Nothing navigates away from the page. */
+     it straight to the app. Nothing navigates away from the page.
+     With an address, RawBT opens that network printer instead of the one
+     it is set to - which is how one phone drives the kitchen printer and
+     the counter printer at the same time. */
+  const target = String(address || '').trim();
   const url = 'intent:base64,' + encodeURIComponent(base64)
-    + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;';
+    + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter'
+    + (target ? ';S.target=' + encodeURIComponent(target) : '')
+    + ';end;';
   const frame = document.createElement('iframe');
   frame.style.display = 'none';
   frame.src = url;
@@ -271,21 +356,37 @@ function sendToBuiltIn(bytes) {
 let lastPrint = null;
 export function lastPrintInfo() { return lastPrint; }
 
-export async function printCanvas(canvas, { drawer = false, cut, onBrowser } = {}) {
-  const prefs = printerPrefs();
+export async function printCanvas(canvas, { drawer = false, cut, onBrowser,
+                                            printer = null } = {}) {
+  /* A named printer wins; otherwise this device's single setup, which is
+     what a counter with one printer has. */
+  const prefs = printer || printerPrefs();
   const bytes = jobFromCanvas(canvas, {
     cut: cut === undefined ? prefs.cut !== false : cut,
     drawer
   });
-  lastPrint = { dots: canvas.width, rows: canvas.height, mode: prefs.mode,
-                paper: prefs.width, at: new Date().toISOString() };
+  lastPrint = { dots: canvas.width, rows: canvas.height,
+                mode: prefs.route || prefs.mode, paper: prefs.width,
+                printer: prefs.name || '', at: new Date().toISOString() };
 
-  if (prefs.mode === 'bluetooth') {
-    await writeBytes(bytes);
+  const route = prefs.route || prefs.mode;
+
+  if (route === 'bluetooth') {
+    await writeBytes(bytes, prefs.id || null);
     return 'bluetooth';
   }
-  if (prefs.mode === 'builtin') {
-    sendToBuiltIn(bytes);
+  if (route === 'usb') {
+    await writeUsb(bytes, prefs.id || null);
+    return 'usb';
+  }
+  if (route === 'network') {
+    /* RawBT holds the socket; a browser cannot. The address tells it
+       which printer on the shop's network to open. */
+    sendToBuiltIn(bytes, prefs.address || '');
+    return 'network';
+  }
+  if (route === 'builtin') {
+    sendToBuiltIn(bytes, '');
     return 'builtin';
   }
   if (typeof onBrowser === 'function') { onBrowser(); return 'browser'; }

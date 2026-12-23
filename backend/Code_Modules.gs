@@ -1325,6 +1325,7 @@ function printPayload_(ctx, settings, bill, items) {
     terms: str_(setting_(settings, 'invoice.terms', '')),
     footer_note: str_(setting_(settings, 'invoice.footer_note', '')),
     upi_id: str_(setting_(settings, 'invoice.upi_id', '')),
+    show_upi_qr: bool_(setting_(settings, 'invoice.show_upi_qr', false)),
     copy_label: copyLabelText_(str_(setting_(settings, 'invoice.copy_label'))),
     /* Which columns the bill prints. The shop decides; the renderer only
        obeys, so a 58 mm roll and an A4 sheet stay consistent. */
@@ -2013,8 +2014,17 @@ function api_kotCreate_(payload, ctx) {
 
   var lines = buildKotLines_(ctx, payload.items);
 
-  var orderId = str_(payload.order_id) ||
-                (table ? str_(table.current_order_id) : '') ||
+  /* A table that is already open owns its order, and the till's minted id
+     does not get to override it.
+     
+     The other way round, a second round of food on an occupied table could
+     land on an order of its own - whenever the till's copy of the table was
+     stale, or the KOT came from a second waiter's phone, or from a device
+     that had been offline. The table then held two orders: settling cleared
+     one and left the rest of the food unbilled and still on the kitchen
+     screen. The till's id is only consulted for a table with nothing open. */
+  var orderId = (table ? str_(table.current_order_id) : '') ||
+                str_(payload.order_id) ||
                 newId_('ORD', 6);
   var existing = repo.findAll(TT.KOT, 'order_id', orderId);
 
@@ -2026,6 +2036,22 @@ function api_kotCreate_(payload, ctx) {
     if (heldBy && heldBy !== str_(table.table_id)) {
       throw appError_(CODE.VALIDATION_ERROR,
         'That order already belongs to another table. Reopen the table it is on.');
+    }
+  }
+
+  /* The table's own order won above, so the food is going to the right
+     place either way. But a till that sent an id belonging to a different
+     table is a till working from a wrong picture of the floor, and quietly
+     accepting it would hide that until the bills came out strange. */
+  var sentId = str_(payload.order_id);
+  if (sentId && table && sentId !== orderId) {
+    var sentKots = repo.findAll(TT.KOT, 'order_id', sentId);
+    if (sentKots.length) {
+      var sentTable = str_(sentKots[0].table_id);
+      if (sentTable && sentTable !== str_(table.table_id)) {
+        throw appError_(CODE.VALIDATION_ERROR,
+          'That order already belongs to another table. Reopen the table it is on.');
+      }
     }
   }
   var round = existing.length ? Math.max.apply(null, existing.map(function (k) {
@@ -2155,6 +2181,13 @@ function api_kdsFeed_(payload, ctx) {
     var k = rows[i];
     var st = str_(k.status);
     if (st === 'CANCELLED' || st === 'SERVED') continue;
+    /* Out with a rider or delivered is past the kitchen's hands. */
+    if (st === 'OUT' || st === 'DELIVERED') continue;
+    /* A ticket that has been billed is finished with, whatever its status
+       says. The kitchen screen is for food still to come, and a paid-for
+       ticket left on it is one the kitchen keeps looking at and the staff
+       keep asking about. */
+    if (str_(k.bill_id)) continue;
     if (station && str_(k.station) !== station) continue;
     var placed = parseIso_(k.placed_at);
     if (placed && placed < cutoff) continue;

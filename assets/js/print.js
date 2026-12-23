@@ -15,6 +15,7 @@ import { t as tr } from './i18n.js';
 import { prefs, setPref } from './store.js';
 import { CONFIG } from './config.js';
 import { printCanvas, printerPrefs, ensurePrinterSetup } from './printer.js';
+import { printerFor, kindForStation, hasPrinters } from './printers.js';
 import { billCanvas, kotCanvas, parkingCanvas } from './receipt-canvas.js';
 
 /* ======================================================================
@@ -286,23 +287,36 @@ export async function openPrint(result, { size, drawer } = {}) {
   /* Settled before anything is drawn: the answer decides the width the
      receipt is rendered at, and rendering at 80 mm for a 58 mm roll is
      what made every printout come out shrunken and grey. */
-  await ensurePrinterSetup();
+  /* A shop that has set printers up in Settings has already answered
+     these questions, printer by printer. */
+  if (!hasPrinters()) await ensurePrinterSetup();
   const chosen = paperSize(size, result) === '58mm' ? '58mm' : '80mm';
-  const scale = printerPrefs().text_scale;
+  const printer = hasPrinters() ? printerFor('BILL') : null;
+  const scale = (printer && printer.text_scale) || printerPrefs().text_scale;
   return sendCanvas(
-    () => billCanvas(result, chosen, { scale }),
+    () => billCanvas(result, printer && printer.width ? printer.width : chosen,
+                     { scale }),
     () => printHtml(receiptHtml(result, chosen)),
-    { drawer: drawer === undefined ? Number(result.bill.paid_cash) > 0 : drawer }
+    { drawer: drawer === undefined ? Number(result.bill.paid_cash) > 0 : drawer,
+      printer }
   );
 }
 
+/**
+ * A kitchen ticket goes to the kitchen's printer, a bar ticket to the
+ * bar's. That is the entire reason a shop buys a second printer, and
+ * until now every job went to whatever this device was pointed at.
+ */
 export function printKot(kot) {
   if (!kot) return Promise.resolve('none');
-  const chosen = paperSize(null, null) === '58mm' ? '58mm' : '80mm';
+  const printer = hasPrinters()
+    ? printerFor(kindForStation(kot && kot.station)) : null;
+  const chosen = (printer && printer.width) === '58mm' ? '58mm'
+    : printer ? '80mm' : (paperSize(null, null) === '58mm' ? '58mm' : '80mm');
   return sendCanvas(
     () => kotCanvas(kot, chosen),
     () => printHtml(kotHtml(kot)),
-    { drawer: false }
+    { drawer: false, printer }
   );
 }
 

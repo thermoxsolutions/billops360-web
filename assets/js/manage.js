@@ -16,12 +16,17 @@ import {
 import {
   el, clear, input, select, textarea, field, table, money, badge, toastOk,
   toastErr, modal, emptyState, spinner, normalizeMobile, prettyMobile,
-  fmtDateTime, debounce, confirmBox, promptBox, hasLocalDb
+  fmtDateTime, debounce, confirmBox, promptBox, hasLocalDb, busy
 } from './core.js';
 import {
   printerPrefs, savePrinterPrefs, bluetoothSupported, builtInLikely,
-  connectBluetooth, connectedPrinterName, testPrint
+  connectBluetooth, connectedPrinterName, testPrint,
+  usbSupported, connectUsb, rememberUsb, rememberBluetooth
 } from './printer.js';
+import {
+  listPrinters, addPrinter, updatePrinter, removePrinter,
+  routing, setRoute, JOB_KINDS, jobKindLabel, routeLabel
+} from './printers.js';
 import { icon } from './icons.js';
 import { STATE_OPTIONS, STATION_OPTIONS } from './consts.js';
 import { ROLE_LABEL, DENIABLE_SCREENS } from './routes.js';
@@ -293,8 +298,8 @@ async function renderSettings(mount, params, ctx) {
       blurb: 'Put a waiter phone on this account, or take one off.' },
     { key: 'sync', name: 'Offline & sync', icon: 'refresh',
       blurb: 'What this device holds, and when it last spoke to the server.' },
-    { key: 'printing', name: 'Printing', icon: 'print',
-      blurb: 'Connect the printer this device prints on.' },
+    { key: 'printing', name: 'Printers', icon: 'print',
+      blurb: 'Every printer this device prints on, and what goes to each.' },
     { key: 'data', name: 'Data & backup', icon: 'download',
       blurb: 'Take your data out whenever you want. It is yours.' },
     { key: 'support', name: 'Support', icon: 'help',
@@ -628,135 +633,223 @@ async function renderSettings(mount, params, ctx) {
     }
   }
 
+  /**
+   * Every printer this device prints on, and which job goes to which.
+   *
+   * A shop of any size has at least two - the bill printer at the counter
+   * and the ticket printer in the kitchen - and the whole point of the
+   * second one is that a kitchen ticket comes out in the kitchen without
+   * anybody carrying it. Printers live on the device rather than the
+   * account, because the counter machine and a waiter's phone are in
+   * different rooms and plug into different things.
+   */
   function drawPrinting() {
-    const current = printerPrefs();
-    const box = el('div', {}, [
+    const box = el('div', {});
+    const listBox = el('div', { class: 'stack' });
+    const routeBox = el('div', { class: 'stack mt-4' });
+
+    box.append(
       el('div', { class: 'set-head' }, [
-        el('h3', { text: tr('Printing') }),
+        el('h3', { text: tr('Printers') }),
         el('p', { class: 'faint',
-                  text: tr('These settings are for this device only. Each till and phone has its own printer.') })
-      ])
-    ]);
+                  text: tr('These are for this device only. Each till and phone has its own.') })
+      ]),
+      el('div', { class: 'btn-row' }, [
+        el('button', { class: 'btn btn--primary', text: tr('Add a printer'),
+                       onClick: () => addDialog() })
+      ]),
+      listBox, routeBox
+    );
 
-    const rows = el('div', { class: 'set-rows' });
-    const status = el('p', { class: 'set-row__help' });
+    draw();
+    return box;
 
-    function refreshStatus() {
-      const name = connectedPrinterName();
-      const mode = printerPrefs().mode;
-      status.textContent = mode === 'bluetooth'
-        ? (name ? tr('Connected to {name}.', { name })
-                : tr('Saved, but not connected right now. It reconnects on the first print.'))
-        : mode === 'builtin'
-          ? tr('Jobs go to the printer built into this device, through RawBT.')
-          : tr('Jobs open the print dialog.');
+    function draw() {
+      const printers = listPrinters();
+      clear(listBox);
+      clear(routeBox);
+
+      if (!printers.length) {
+        listBox.appendChild(emptyState(
+          tr('No printers set up yet.'),
+          tr('Until you add one, printing opens the browser\u2019s print dialog.')));
+        return;
+      }
+
+      for (const p of printers) listBox.appendChild(printerRow(p));
+
+      /* What goes where. Pointless with one printer, which is why it only
+         appears once there are two. */
+      if (printers.length < 2) return;
+      routeBox.append(
+        el('div', { class: 'set-head' }, [
+          el('h3', { text: tr('What prints where') }),
+          el('p', { class: 'faint',
+                    text: tr('A kitchen ticket should come out in the kitchen.') })
+        ])
+      );
+      for (const kind of JOB_KINDS) {
+        const pick = select(printers.map((p) => ({ value: p.id, label: p.name })),
+                            { value: routing()[kind] || printers[0].id });
+        pick.addEventListener('change', () => {
+          setRoute(kind, pick.value);
+          toastOk(tr('Saved.'));
+        });
+        routeBox.appendChild(el('div', { class: 'set-row' }, [
+          el('div', { class: 'set-row__label', text: jobKindLabel(kind) }),
+          pick
+        ]));
+      }
     }
 
-    const modeSelect = select([
-      { value: 'browser', label: tr('Print dialog (works everywhere)') },
-      { value: 'bluetooth', label: tr('Bluetooth thermal printer') },
-      { value: 'builtin', label: tr('Built-in printer on this POS device') }
-    ], {});
-    modeSelect.value = current.mode;
-    modeSelect.addEventListener('change', () => {
-      savePrinterPrefs({ mode: modeSelect.value });
-      refreshStatus();
-      drawPrintRows();
-    });
+    function printerRow(p) {
+      const status = p.route === 'bluetooth' || p.route === 'usb'
+        ? (p.connected ? tr('Connected') : tr('Connects on the first print'))
+        : routeLabel(p.route);
 
-    const widthSelect = select([
-      { value: '58mm', label: tr('58 mm thermal') },
-      { value: '80mm', label: tr('80 mm thermal') }
-    ], {});
-    widthSelect.value = current.width;
-    widthSelect.addEventListener('change', () => {
-      savePrinterPrefs({ width: widthSelect.value });
-      setPrintSize(widthSelect.value);
-    });
-
-    const cutBox = el('input', { type: 'checkbox', class: 'switch__input' });
-    cutBox.checked = current.cut !== false;
-    cutBox.addEventListener('change', () => savePrinterPrefs({ cut: cutBox.checked }));
-
-    function settingRow(label, help, control) {
       return el('div', { class: 'set-row' }, [
-        el('div', { class: 'set-row__main' }, [
-          el('span', { class: 'set-row__label', text: label }),
-          help ? el('span', { class: 'set-row__help', text: help }) : null
+        el('div', {}, [
+          el('div', { class: 'set-row__label', text: p.name }),
+          el('div', { class: 'set-row__help',
+                      text: [routeLabel(p.route), p.width,
+                             p.address || ''].filter(Boolean).join('  \u00B7  ') }),
+          el('div', { class: 'set-row__help', text: status })
         ]),
-        el('div', { class: 'set-row__control' }, [control])
+        el('div', { class: 'btn-row' }, [
+          el('button', { class: 'btn', text: tr('Test'),
+                         onClick: async (ev) => {
+                           const btn = ev.currentTarget;
+                           busy(btn, true, tr('Printing\u2026'));
+                           try {
+                             savePrinterPrefs({ width: p.width });
+                             await testPrint(p.width);
+                           } catch (err) { toastErr(err.message); }
+                           finally { busy(btn, false); }
+                         } }),
+          el('button', { class: 'btn', text: tr('Edit'),
+                         onClick: () => addDialog(p) }),
+          el('button', { class: 'btn btn--danger', text: tr('Remove'),
+                         onClick: async () => {
+                           if (!await confirmBox(
+                             tr('Remove {name}?', { name: p.name }),
+                             { danger: true, okLabel: tr('Yes, remove') })) return;
+                           removePrinter(p.id);
+                           draw();
+                         } })
+        ])
       ]);
     }
 
-    function drawPrintRows() {
-      clear(rows);
-      rows.appendChild(settingRow(tr('How this device prints'), '', modeSelect));
-      rows.appendChild(el('div', { class: 'set-row' }, [
-        el('div', { class: 'set-row__main' }, [
-          el('span', { class: 'set-row__label', text: tr('Status') }), status
-        ]),
-        el('div', { class: 'set-row__control' }, [
-          printerPrefs().mode === 'bluetooth' ? el('button', {
-            class: 'btn btn--sm btn--primary',
-            text: connectedPrinterName() ? tr('Connect another') : tr('Connect a printer'),
-            onClick: async (ev) => {
-              const btn = ev.currentTarget;
-              btn.disabled = true;
-              try {
-                const name = await connectBluetooth();
-                toastOk(tr('Connected to {name}.', { name }));
-              } catch (err) {
-                toastErr(err.message);
-              }
-              btn.disabled = false;
-              refreshStatus();
-              drawPrintRows();
-            }
-          }) : el('span', { class: 'faint', text: '\u2014' })
-        ])
-      ]));
-      rows.appendChild(settingRow(tr('Paper width'),
-        tr('58 mm is the small roll, 80 mm the wide one.'), widthSelect));
-      rows.appendChild(settingRow(tr('Cut the paper after each receipt'),
-        tr('Turn off if your printer has no cutter.'),
-        el('label', { class: 'switch' }, [cutBox, el('span', { class: 'switch__track' })])));
-      rows.appendChild(settingRow(tr('Check it works'), '',
-        el('button', {
-          class: 'btn btn--sm', text: tr('Print a test receipt'),
-          onClick: async (ev) => {
-            const btn = ev.currentTarget;
-            btn.disabled = true;
-            try { await testPrint(printerPrefs().width); }
-            catch (err) { toastErr(err.message); }
-            btn.disabled = false;
+    function addDialog(existing) {
+      const p = existing || {};
+      const name = input({ value: p.name || '', placeholder: tr('Kitchen printer') });
+      const route = select([
+        { value: 'bluetooth', label: tr('Bluetooth') },
+        { value: 'usb', label: tr('USB') },
+        { value: 'network', label: tr('Network printer, through RawBT') },
+        { value: 'builtin', label: tr('The printer in this device') },
+        { value: 'browser', label: tr('The print dialog') }
+      ], { value: p.route || (builtInLikely() ? 'builtin' : 'browser') });
+      const width = select([
+        { value: '58mm', label: tr('58 mm') },
+        { value: '80mm', label: tr('80 mm') }
+      ], { value: p.width || '80mm' });
+      const address = input({ value: p.address || '', placeholder: '192.168.1.50:9100' });
+      const scale = select([
+        { value: '1', label: tr('Normal') },
+        { value: '1.15', label: tr('Large') },
+        { value: '1.3', label: tr('Extra large') }
+      ], { value: String(p.text_scale || 1) });
+
+      const connectBtn = el('button', { class: 'btn btn--block' });
+      let pendingLink = null;
+
+      const addrField = field(tr('Printer address'), address, {
+        hint: tr('The printer\u2019s IP and port, as RawBT shows it. A browser cannot open a network socket itself, so RawBT does it.')
+      });
+      const connectField = el('div', { class: 'mt-3' }, [connectBtn]);
+      const note = el('p', { class: 'set-row__help' });
+
+      const sync = () => {
+        const r = route.value;
+        addrField.style.display = r === 'network' ? 'block' : 'none';
+        connectField.style.display = (r === 'bluetooth' || r === 'usb') ? 'block' : 'none';
+        connectBtn.textContent = r === 'usb' ? tr('Choose a USB printer')
+                                             : tr('Pair a Bluetooth printer');
+        connectBtn.disabled = (r === 'bluetooth' && !bluetoothSupported())
+                           || (r === 'usb' && !usbSupported());
+        note.textContent =
+            r === 'bluetooth' && !bluetoothSupported()
+              ? tr('This browser cannot talk to Bluetooth printers. Chrome on Android or a desktop Chrome can.')
+          : r === 'usb' && !usbSupported()
+              ? tr('This browser cannot talk to USB printers. Chrome can; Safari cannot.')
+          : r === 'network'
+              ? tr('Needs the RawBT app on this device.')
+          : r === 'browser'
+              ? tr('Always works, but the receipt is scaled to fit a page.')
+          : '';
+      };
+      route.addEventListener('change', sync);
+
+      connectBtn.addEventListener('click', async () => {
+        busy(connectBtn, true, tr('Waiting for you to choose\u2026'));
+        try {
+          if (route.value === 'usb') {
+            const link = await connectUsb();
+            pendingLink = { kind: 'usb', link };
+            if (!name.value.trim()) name.value = link.name;
+            toastOk(tr('Connected to {name}.', { name: link.name }));
+          } else {
+            const got = await connectBluetooth();
+            pendingLink = { kind: 'bluetooth' };
+            if (!name.value.trim()) name.value = got;
+            toastOk(tr('Connected to {name}.', { name: got }));
           }
-        })));
+        } catch (err) { toastErr(err.message); }
+        finally { busy(connectBtn, false); }
+      });
 
-      if (!bluetoothSupported() && printerPrefs().mode === 'bluetooth') {
-        rows.appendChild(el('div', { class: 'banner banner--warn' }, [
-          el('span', { class: 'banner__text',
-                       text: tr('This browser cannot talk to Bluetooth printers. Chrome on Android or a desktop Chrome can.') })
-        ]));
-      }
-      if (printerPrefs().mode === 'builtin' && !builtInLikely()) {
-        rows.appendChild(el('div', { class: 'banner banner--warn' }, [
-          el('span', { class: 'banner__text',
-                       text: tr('The built-in printer path needs an Android POS device with RawBT installed.') })
-        ]));
-      }
+      const body = el('div', {}, [
+        field(tr('What to call it'), name,
+              { hint: tr('Something you will recognise: Kitchen, Counter, Bar.') }),
+        field(tr('How it connects'), route),
+        note,
+        connectField,
+        addrField,
+        el('div', { class: 'field-row mt-3' }, [
+          field(tr('Paper'), width), field(tr('Text size'), scale)
+        ])
+      ]);
+      sync();
+
+      modal({
+        title: existing ? tr('Edit printer') : tr('Add a printer'),
+        body, width: '560px',
+        actions: [
+          { label: tr('Cancel'), class: 'btn--ghost' },
+          { label: tr('Save'), class: 'btn--primary', onClick: (close) => {
+              const patch = {
+                name: name.value.trim() || tr('Printer'),
+                route: route.value, width: width.value,
+                address: address.value.trim(),
+                text_scale: Number(scale.value) || 1
+              };
+              const saved = existing ? updatePrinter(existing.id, patch)
+                                     : addPrinter(patch);
+              /* The live connection belongs to the printer that was just
+                 paired, so it is keyed once the printer has an id. */
+              if (pendingLink && saved) {
+                if (pendingLink.kind === 'usb') rememberUsb(saved.id, pendingLink.link);
+                else rememberBluetooth(saved.id, null, null);
+              }
+              close(true);
+              draw();
+              toastOk(tr('Saved.'));
+            } }
+        ]
+      });
     }
-
-    refreshStatus();
-    drawPrintRows();
-    box.appendChild(rows);
-    return box;
   }
-
-  /**
-   * What the device is holding, when it last spoke to the server, and a
-   * button to make it do so now. A shop that works offline needs to be
-   * able to see that it is working offline.
-   */
   function drawSync() {
     const box = el('div', {});
     const rows = el('div', { class: 'set-rows' });

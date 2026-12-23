@@ -9,6 +9,7 @@
 
 import { api, ApiError } from './api.js';
 import { t as tr } from './i18n.js';
+import { qrButton } from './payqr.js';
 import { refresh as syncRefresh } from './sync.js';
 import { menuForType } from './order-types.js';
 import * as localdb from './localdb.js';
@@ -265,7 +266,13 @@ async function orderScreen(t, onClose) {
   let menuTotal = 0;
   let categories = [];
   let activeCat = '';
-  let orderId = t.order_id || '';
+  /* The floor plan calls it current_order_id, because that is what the
+     table row holds; a takeaway handed in from elsewhere calls it
+     order_id. Reading only one of the two meant a table that already had
+     a KOT started a SECOND order for the next round - so a table served
+     twice could not be settled in one go, and half the food stayed on the
+     kitchen screen. */
+  let orderId = t.current_order_id || t.order_id || '';
   let openLines = [];
   let kots = [];
   let orderTypes = [];
@@ -1142,7 +1149,24 @@ function settleDialog(orderId, t, openLines, onDone) {
     el('p', { class: 'field__label mt-3', text: tr('Payment') }),
     el('div', { class: 'field-row' }, [
       field(tr('Cash'), cash), field(tr('UPI'), upi), field(tr('Card'), card)
-    ])
+    ]),
+    /* Show the customer a code for exactly what is left to pay, so they
+       cannot scan the wrong figure. Confirming it fills the UPI box. */
+    qrButton({
+      amountFn: () => {
+        const paid = (Number(cash.value) || 0) + (Number(upi.value) || 0)
+                   + (Number(card.value) || 0);
+        const left = Math.round((dueNow() - paid) * 100) / 100;
+        return left > 0 ? left : dueNow();
+      },
+      noteFn: () => t.table_name || '',
+      onPaid: (amount) => {
+        upi.value = (Number(upi.value) || 0) + amount;
+        if (Number(cash.value) >= amount) {
+          cash.value = Math.round((Number(cash.value) - amount) * 100) / 100 || '';
+        }
+      }
+    })
   ]);
 
   modal({

@@ -929,14 +929,17 @@ body.is-offline .offline-pill { display: block; }
 .pick__help { font-size: 0.76rem; opacity: 0.75; line-height: 1.35; }
 
 .qty-ctl { display: inline-flex; align-items: center; gap: 1px; }
+/* A waiter taps these more than anything else in the app, with a thumb,
+   standing up. 24px was a mouse target; 38px is a thumb target. */
 .qty-ctl button {
-  width: 24px; height: 24px; border: 1px solid var(--border-strong);
+  width: 38px; height: 38px; border: 1px solid var(--border-strong);
   background: var(--bg-raised); color: var(--text); cursor: pointer;
-  font-size: 1rem; line-height: 1; border-radius: 5px;
+  font-size: 1.15rem; line-height: 1; border-radius: 7px;
+  touch-action: manipulation;
 }
 .qty-ctl button:hover { background: var(--bg-sunken); }
 .qty-ctl input {
-  width: 48px; text-align: center; font-variant-numeric: tabular-nums;
+  width: 52px; height: 38px; text-align: center; font-variant-numeric: tabular-nums;
   border: 1px solid var(--border-strong); border-radius: 5px;
   background: var(--bg-raised); color: var(--text); padding: 2px 3px; font: inherit;
   font-size: 0.85rem;
@@ -1602,3 +1605,26 @@ body.order-open { overflow: hidden; }
   .pos--order .cart__peek { display: none; }
   .pos--order .pos__left { padding-bottom: 0; }
 }
+
+/* ---- The payment QR ------------------------------------------------ */
+.payqr { text-align: center; }
+.payqr__amount {
+  font-size: 2.1rem; font-weight: 700; margin: 0 0 .6rem;
+  color: var(--text); letter-spacing: -.02em;
+}
+.payqr__code {
+  display: block; margin: 0 auto; border-radius: var(--r-md);
+  background: #fff; padding: .4rem;
+  box-shadow: 0 1px 3px rgba(0,0,0,.14);
+}
+.payqr__to {
+  margin: .7rem 0 0; font-weight: 600; color: var(--text);
+  word-break: break-all;
+}
+.payqr__hint { margin: .3rem 0 0; color: var(--muted); font-size: .86rem; }
+.payqr__note {
+  margin: .8rem 0 0; color: var(--muted); font-size: .8rem;
+  line-height: 1.45; text-align: left;
+  border-top: 1px solid var(--line); padding-top: .6rem;
+}
+.payqr__btn { width: 100%; margin-top: .75rem; }

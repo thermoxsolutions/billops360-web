@@ -10,7 +10,8 @@ import { t as tr } from './i18n.js';
 import { setSession, clearSession } from './store.js';
 import { CONFIG } from './config.js';
 import {
-  el, clear, input, select, field, toastOk, normalizeMobile, modal, sleep, spinner
+  el, clear, input, select, field, toastOk, normalizeMobile, modal, sleep,
+  spinner, busy
 } from './core.js';
 import { STATE_OPTIONS, BUSINESS_TYPE_OPTIONS } from './consts.js';
 import { modulePicker, loadCatalog } from './modules.js';
@@ -75,17 +76,6 @@ function authShell(title, sub, bodyNode, footNode, wide) {
 function showError(node, message) {
   node.textContent = message || '';
   node.style.display = message ? 'block' : 'none';
-}
-
-function busy(button, isBusy, labelWhenBusy = 'Ruk jaiye...') {
-  if (isBusy) {
-    button.dataset.label = button.textContent;
-    button.textContent = labelWhenBusy;
-    button.disabled = true;
-  } else {
-    if (button.dataset.label) button.textContent = button.dataset.label;
-    button.disabled = false;
-  }
 }
 
 function errText(err) {

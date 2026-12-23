@@ -283,6 +283,27 @@ export function toast(message, kind = 'info', ms = 3800) {
   return kill;
 }
 
+/**
+ * Put a button out of action while something is happening, and restore its
+ * own label afterwards.
+ *
+ * Lived in auth.js, so every other screen that reached for it got
+ * "busy is not defined" the moment somebody pressed the button - which is
+ * exactly what the Add-a-phone and printer buttons did. It belongs here,
+ * with the rest of the shared furniture.
+ */
+export function busy(button, isBusy, labelWhenBusy) {
+  if (!button) return;
+  if (isBusy) {
+    button.dataset.label = button.textContent;
+    button.textContent = labelWhenBusy || tr('Just a moment\u2026');
+    button.disabled = true;
+  } else {
+    if (button.dataset.label) button.textContent = button.dataset.label;
+    button.disabled = false;
+  }
+}
+
 export const toastOk = (m) => toast(m, 'ok');
 export const toastErr = (m) => toast(m, 'err', 5200);
 export const toastWarn = (m) => toast(m, 'warn', 4600);

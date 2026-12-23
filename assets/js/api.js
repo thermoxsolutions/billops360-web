@@ -317,9 +317,14 @@ export const api = {
 
           if (envelope && envelope.ok) {
             if (envelope.meta) emitApi('meta', envelope.meta);
-            /* Write hui to us se juda cached data turant hata dete hain,
-               warna screen par purana stock ya purana balance dikh sakta hai. */
-            cache.invalidateFor(action);
+            /* A write drops the cached data that depends on it, or the
+               screen keeps showing the old stock or the old balance.
+               This has to finish before the call returns: the caller
+               re-renders the moment it does, and a re-render that starts
+               while the old entry is still in IndexedDB reads the old
+               entry - which is exactly how a staff member's access could
+               be changed, saved, and come back unchanged. */
+            await cache.invalidateFor(action);
             return envelope.data;
           }
 
