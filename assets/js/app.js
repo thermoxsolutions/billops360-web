@@ -13,7 +13,8 @@ import {
   setAccess, setFlag, can, whyNot, hasModule, prefs, setPref, subscribe
 } from './store.js';
 import {
-  $, el, clear, toast, toastErr, spinner, emptyState, modal, confirmBox, todayStr
+  $, el, clear, toast, toastErr, spinner, emptyState, modal, confirmBox, todayStr,
+  closeAllModals
 } from './core.js';
 import { icon } from './icons.js';
 import { renderLogin, initAuth, logout, forceChangePassword } from './auth.js';
@@ -341,6 +342,10 @@ function parseHash() {
 }
 
 async function handleRoute() {
+  /* A dialog belongs to the screen it was opened from. Leaving one up
+     over a different screen is how the back button on a handheld ends
+     up looking broken. */
+  closeAllModals();
   if (!isLoggedIn()) { showAuth(); return; }
 
   const { key, params } = parseHash();

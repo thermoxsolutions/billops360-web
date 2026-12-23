@@ -293,6 +293,21 @@ export const toastWarn = (m) => toast(m, 'warn', 4600);
 
 let openModals = 0;
 
+/**
+ * Every open dialog, newest last. On a handheld the system back button is
+ * how people close things, and a route change used to leave the dialog
+ * sitting on top of the screen it had moved to.
+ */
+const modalStack = [];
+
+/** Close every open dialog. The router calls this on each route change. */
+export function closeAllModals() {
+  while (modalStack.length) {
+    const close = modalStack.pop();
+    try { close(undefined); } catch (err) { /* already gone */ }
+  }
+}
+
 export function modal({ title, body, actions = [], width = '520px', onClose = null,
                         dismissable = true }) {
   const overlay = el('div', { class: 'modal-overlay' });
@@ -305,6 +320,8 @@ export function modal({ title, body, actions = [], width = '520px', onClose = nu
     openModals = Math.max(0, openModals - 1);
     document.body.classList.toggle('modal-open', openModals > 0);
     document.removeEventListener('keydown', onKey);
+    const at = modalStack.indexOf(close);
+    if (at > -1) modalStack.splice(at, 1);
     if (typeof onClose === 'function') onClose(result);
   };
 
@@ -338,6 +355,7 @@ export function modal({ title, body, actions = [], width = '520px', onClose = nu
   }
   document.body.appendChild(overlay);
   openModals += 1;
+  modalStack.push(close);
   document.body.classList.add('modal-open');
   document.addEventListener('keydown', onKey);
   requestAnimationFrame(() => {
