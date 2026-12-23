@@ -1139,7 +1139,9 @@ function Repo_(spreadsheetId, schema) {
     var last = sh.getLastRow();
     if (last < 2) return [];
     var hm = api.headerMap(tab);
+    var _t0 = Date.now();
     var values = sh.getRange(2, 1, last - 1, hm.width).getValues();
+    perfIo_(tab, 'read', Date.now() - _t0);
     var out = [];
     for (var i = 0; i < values.length; i++) {
       if (isBlankRow_(values[i])) continue;
@@ -1156,7 +1158,9 @@ function Repo_(spreadsheetId, schema) {
     var take = Math.min(n || APP.DEFAULT_PAGE_SIZE, last - 1);
     var start = last - take + 1;
     var hm = api.headerMap(tab);
+    var _t1 = Date.now();
     var values = sh.getRange(start, 1, take, hm.width).getValues();
+    perfIo_(tab, 'read', Date.now() - _t1);
     var out = [];
     for (var i = 0; i < values.length; i++) {
       if (isBlankRow_(values[i])) continue;
@@ -1434,8 +1438,39 @@ function jsonOut_(obj) {
  * The frontend sends Content-Type: text/plain;charset=utf-8 so the browser
  * never fires a CORS preflight. The body is still JSON.
  */
+/* Where a request's time actually goes.
+ *
+ * Without this the only number anybody has is what the browser sees,
+ * which is the Apps Script call overhead and the work mixed together -
+ * so there is no way to tell whether making the handler faster would
+ * change anything at all. PERF counts the sheet reads and writes and
+ * what they cost, and it rides back on the envelope. */
+var PERF = { on: false, reads: 0, writes: 0, io_ms: 0, started: 0, tabs: {} };
+
+function perfStart_() {
+  PERF.on = true; PERF.reads = 0; PERF.writes = 0; PERF.io_ms = 0;
+  PERF.tabs = {}; PERF.started = Date.now();
+}
+
+function perfIo_(tab, kind, ms) {
+  if (!PERF.on) return;
+  if (kind === 'write') PERF.writes++; else PERF.reads++;
+  PERF.io_ms += ms;
+  if (!PERF.tabs[tab]) PERF.tabs[tab] = { n: 0, ms: 0 };
+  PERF.tabs[tab].n++;
+  PERF.tabs[tab].ms += ms;
+}
+
+function perfReport_() {
+  if (!PERF.on) return null;
+  var total = Date.now() - PERF.started;
+  return { ms: total, io_ms: PERF.io_ms, other_ms: total - PERF.io_ms,
+           reads: PERF.reads, writes: PERF.writes, tabs: PERF.tabs };
+}
+
 function doPost(e) {
   var envelope;
+  perfStart_();
   try {
     var body = {};
     if (e && e.postData && e.postData.contents) {
@@ -1446,6 +1481,11 @@ function doPost(e) {
     envelope = handleRequest_(body);
   } catch (err) {
     envelope = errToEnvelope_(err);
+  }
+  var perf = perfReport_();
+  if (perf) {
+    if (!envelope.meta) envelope.meta = {};
+    envelope.meta.perf = perf;
   }
   return jsonOut_(envelope);
 }
