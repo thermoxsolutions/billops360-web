@@ -688,6 +688,20 @@ body.is-offline .offline-pill { display: block; }
 .line__amt { font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; }
 .line__meta { font-size: 0.78rem; color: var(--text-faint); grid-column: 1 / -1;
               display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+/* A line drawn before the server has confirmed it. It is faintly dimmed so
+   the till shows the difference between "on the ticket" and "on its way",
+   without the list jumping about when the confirmation lands. */
+.line--pending { opacity: 0.68; }
+.line--pending .line__name::after {
+  content: ''; display: inline-block; width: 6px; height: 6px;
+  margin-left: 6px; vertical-align: middle; border-radius: 50%;
+  background: var(--amber-600, #b45309); animation: line-pulse 1.1s ease-in-out infinite;
+}
+@keyframes line-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .line--pending .line__name::after { animation: none; opacity: 0.8; }
+}
+
 .qty-ctl { display: inline-flex; align-items: center; gap: 1px; }
 .qty-ctl button {
   width: 24px; height: 24px; border: 1px solid var(--border-strong);

@@ -316,6 +316,60 @@ async function orderScreen(t, onClose) {
    * take the money. Which one you are on is the question people were
    * actually asking when they said they could not find how to bill.
    */
+  /**
+   * The exact same arithmetic the server does for an open order, run here so
+   * the total on screen moves the instant an item is sent instead of two
+   * seconds later. The server's figure still overwrites this one when it
+   * lands, so this can never be the version that ends up on a bill.
+   */
+  function localPreview(lines) {
+    let taxable = 0, cgst = 0, sgst = 0;
+    for (const L of lines) {
+      const addonUnit = (L.addons || [])
+        .reduce((sum, a) => sum + (Number(a.price) || 0), 0);
+      const rate = round2((Number(L.price) || 0) + addonUnit);
+      const qtyLeft = L.remaining_qty === undefined ? Number(L.qty) || 0
+                                                    : Number(L.remaining_qty) || 0;
+      const net = round2(qtyLeft * rate);
+      const tax = round2(net * (Number(L.gst_rate) || 0) / 100);
+      const half = round2(tax / 2);
+      taxable = round2(taxable + net);
+      cgst = round2(cgst + half);
+      sgst = round2(sgst + round2(tax - half));
+    }
+    const pct = settingNum('dining.service_charge_pct', 0);
+    const service = settingBool('dining.service_charge_enabled', false) && pct > 0
+      ? round2(taxable * pct / 100) : 0;
+    const packaging = round2(settingNum('dining.packaging_charge', 0));
+    const before = round2(taxable + cgst + sgst + service + packaging);
+    const net = settingBool('tax.round_off', true) ? Math.round(before) : before;
+    return {
+      taxable_amount: taxable, cgst_amount: cgst, sgst_amount: sgst, igst_amount: 0,
+      service_charge_amount: service, packaging_charge: packaging,
+      round_off: round2(net - before), net_amount: net
+    };
+  }
+
+  /* An order id minted here, so the first KOT does not have to come back
+     before the screen knows what order it is looking at. The server takes
+     the id it is given, which is what makes the optimistic draw safe. */
+  function newOrderId() {
+    const bytes = new Uint8Array(6);
+    const crypto = globalThis.crypto;
+    if (crypto && typeof crypto.getRandomValues === 'function') {
+      crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    let hex = '';
+    for (const b of bytes) hex += b.toString(16).padStart(2, '0');
+    return 'ORD-' + hex.toUpperCase();
+  }
+
+  /* Settle has to wait for the kitchen tickets to actually reach the server,
+     because the bill is built from the lines stored there. */
+  let kotInFlight = Promise.resolve();
+
   function drawSteps() {
     const hasDraft = draft.length > 0;
     const hasOrder = openLines.length > 0;
@@ -565,7 +619,8 @@ async function orderScreen(t, onClose) {
     const variants = parseJson(m.variants_json, []);
     if (variants.length) { variantDialog(m, variants, pushDraft); return; }
     pushDraft({ item_id: m.item_id, code: m.code, name: m.name, qty: 1,
-                price: Number(m.price) || 0, variant: '', addons: [], notes: '' });
+                price: Number(m.price) || 0, variant: '', addons: [], notes: '',
+                gst_rate: Number(m.gst_rate) || 0, station: m.station || '' });
   }
 
   function pushDraft(line) {
@@ -619,6 +674,15 @@ async function orderScreen(t, onClose) {
     drawActions();
   }
 
+  /* SENDING and QUEUED are states this screen invents while a ticket is in
+     the air, so they need words of their own; everything else is the
+     kitchen's own status and already reads properly. */
+  function statusLabel(status) {
+    if (status === 'SENDING') return tr('Sending');
+    if (status === 'QUEUED') return tr('Waiting for network');
+    return status;
+  }
+
   function drawRunning(preview) {
     clear(runningBox);
     if (!openLines.length) {
@@ -626,12 +690,16 @@ async function orderScreen(t, onClose) {
                                        text: tr('No KOT sent yet.') }));
     }
     for (const line of openLines) {
-      runningBox.appendChild(el('div', { class: 'line' }, [
+      /* A part-cancelled line still shows what is actually left to pay for. */
+      const left = line.remaining_qty === undefined ? Number(line.qty) || 0
+                                                    : Number(line.remaining_qty) || 0;
+      runningBox.appendChild(el('div', { class: `line${line.pending ? ' line--pending' : ''}` }, [
         el('div', { class: 'line__name', text: line.name }),
-        el('div', { class: 'line__amt', text: money(round2(line.qty * line.price)) }),
+        el('div', { class: 'line__amt', text: money(round2(left * line.price)) }),
         el('div', { class: 'line__meta' }, [
-          el('span', { text: `${fmtQty(line.qty)} \u00D7 ${money(line.price)}` }),
-          line.status ? badge(line.status, line.status === 'READY' ? 'ok' : 'warn') : null
+          el('span', { text: `${fmtQty(left)} \u00D7 ${money(line.price)}` }),
+          line.status ? badge(statusLabel(line.status),
+                              line.status === 'READY' ? 'ok' : 'warn') : null
         ])
       ]));
     }
@@ -683,9 +751,25 @@ async function orderScreen(t, onClose) {
                        onClick: () => kotListDialog(kots, loadOrder) }),
         el('button', { class: 'btn btn--primary', text: tr('Settle / Bill'),
                        disabled: !canSettle,
-                       onClick: () => settleDialog(orderId, t, openLines, () => {
-                         dialog.close(true);
-                       }) })
+                       onClick: async (ev) => {
+                         /* The bill is assembled from the lines the server
+                            holds, so a ticket still in the air has to land
+                            first. It almost always already has. */
+                         const btn = ev.currentTarget;
+                         if (openLines.some((line) => line.pending)) {
+                           btn.disabled = true;
+                           btn.textContent = tr('Finishing the KOT\u2026');
+                           await kotInFlight;
+                           btn.disabled = false;
+                           btn.textContent = tr('Settle / Bill');
+                           if (openLines.some((line) => line.status === 'QUEUED')) {
+                             toastErr(tr('This KOT has not reached the server yet. '
+                                       + 'Settle it once you are back online.'));
+                             return;
+                           }
+                         }
+                         settleDialog(orderId, t, openLines, () => { dialog.close(true); });
+                       } })
       ]),
 
       /* A greyed-out button with no reason next to it is the most common
@@ -722,6 +806,8 @@ async function orderScreen(t, onClose) {
       return;
     }
 
+    if (!orderId) orderId = newOrderId();
+    const sending = draft.slice();
     const payload = {
       order_id: orderId,
       table_id: t.table_id || '',
@@ -731,38 +817,65 @@ async function orderScreen(t, onClose) {
       delivery_rider: delivery.rider,
       delivery_mobile: delivery.mobile,
       customer_mobile: delivery.mobile,
-      items: draft.map((d) => ({
+      items: sending.map((d) => ({
         item_id: d.item_id, code: d.code, qty: d.qty,
         variant: d.variant || '', addons: d.addons || [], notes: d.notes || ''
       }))
     };
-    try {
-      const result = await api.request('kot_create', payload);
+
+    /* The screen moves now. Waiting on the network here is what made taking
+       an order feel slow, and nothing on this screen needs the server's
+       answer to be correct: the lines, the steps and the total are all
+       things we already know. */
+    const optimistic = sending.map((d) => ({
+      item_id: d.item_id, name: d.name, qty: d.qty, remaining_qty: d.qty,
+      price: d.price, gst_rate: d.gst_rate || 0, variant: d.variant || '',
+      addons: d.addons || [], note: d.notes || '', station: d.station || '',
+      status: 'SENDING', pending: true
+    }));
+    openLines = openLines.concat(optimistic);
+    draft.length = 0;
+    drawDraft();
+    drawRunning(localPreview(openLines));
+
+    const settled = api.request('kot_create', payload).then((result) => {
       orderId = result.order_id || (result.kot && result.kot.order_id) || orderId;
-      draft.length = 0;
       const sent = (result.kots && result.kots[0]) || result.kot || {};
-      /* The token is what the customer is actually called by, so say it. */
       toastOk(sent.order_token
         ? tr('KOT sent. Token {token}.', { token: sent.order_token })
         : tr('KOT {no} sent.', { no: sent.kot_no || '' }));
+      /* Printing waits for the real ticket, because the kitchen slip
+         carries the KOT number and the server is the one that issues it. */
       if (settingBool('dining.auto_print_kot', false)) {
         for (const k of (result.kots || (result.kot ? [result.kot] : []))) printKot(k);
       }
-      drawDraft();
-      /* The server already sent back the running state, so the screen
-         redraws now rather than after a second round trip. */
       if (result.open_lines) {
         openLines = result.open_lines;
         kots = result.all_kots || kots;
         drawRunning(result.preview);
       } else {
-        await loadOrder();
+        return loadOrder();
       }
-    } catch (err) {
+    }).catch((err) => {
       if (err instanceof ApiError && err.isQueued) {
-        toastWarn(err.message); draft.length = 0; drawDraft();
-      } else toastErr(err.message);
-    }
+        /* It is in the outbox, so the lines on screen are what will happen
+           once there is signal. Leave them, just say so. */
+        for (const line of openLines) if (line.pending) line.status = 'QUEUED';
+        drawRunning(localPreview(openLines));
+        toastWarn(err.message);
+        return;
+      }
+      /* The server refused it, so the items never went to the kitchen.
+         Put them back in the pad rather than leaving a ticket on screen
+         that nobody is cooking. */
+      openLines = openLines.filter((line) => !line.pending);
+      for (const d of sending) draft.push(d);
+      drawDraft();
+      drawRunning(openLines.length ? localPreview(openLines) : null);
+      toastErr(err.message);
+    });
+
+    kotInFlight = kotInFlight.then(() => settled).catch(() => {});
   }
 
   search.addEventListener('input', debounce(drawMenu, 180));
@@ -787,7 +900,8 @@ function variantDialog(m, variants, onPick) {
       onClick: () => {
         dialog.close(true);
         onPick({ item_id: m.item_id, code: m.code, name: m.name, qty: 1,
-                 price: Number(v.price) || 0, variant: v.name, addons: [], notes: '' });
+                 price: Number(v.price) || 0, variant: v.name, addons: [], notes: '',
+                 gst_rate: Number(m.gst_rate) || 0, station: m.station || '' });
       }
     }, [el('span', { text: v.name }), el('span', { text: money(v.price) })])));
   const dialog = modal({ title: m.name, body, width: '380px' });

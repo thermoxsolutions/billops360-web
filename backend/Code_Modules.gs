@@ -1965,6 +1965,17 @@ function api_kotCreate_(payload, ctx) {
                 (table ? str_(table.current_order_id) : '') ||
                 newId_('ORD', 6);
   var existing = repo.findAll(TT.KOT, 'order_id', orderId);
+
+  /* The till mints the order id so it can draw the ticket without waiting
+     for this call. That is safe inside one tenant, but an id already in use
+     on another table would silently merge two tables' bills, so refuse it. */
+  if (existing.length && table) {
+    var heldBy = str_(existing[0].table_id);
+    if (heldBy && heldBy !== str_(table.table_id)) {
+      throw appError_(CODE.VALIDATION_ERROR,
+        'That order already belongs to another table. Reopen the table it is on.');
+    }
+  }
   var round = existing.length ? Math.max.apply(null, existing.map(function (k) {
     return num_(k.kot_round);
   })) + 1 : 1;

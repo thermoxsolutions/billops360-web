@@ -1274,6 +1274,10 @@ export const HI = {
   'this Mac': 'इस Mac',
   'this device': 'इस डिवाइस',
   'In the browser’s own storage on {where}. It stays when you close the app and after a restart. It is not on anyone else’s machine, and clearing the browser’s site data removes it.': '{where} पर ब्राउज़र की अपनी स्टोरेज में। ऐप बंद करने और रीस्टार्ट के बाद भी रहती है। किसी और की मशीन पर नहीं है, और ब्राउज़र का साइट डेटा साफ़ करने पर हट जाती है।',
+  'Sending': 'भेजा जा रहा है',
+  'Waiting for network': 'नेटवर्क का इंतज़ार',
+  'Finishing the KOT…': 'KOT पूरा हो रहा है…',
+  'This KOT has not reached the server yet. Settle it once you are back online.': 'यह KOT अभी सर्वर तक नहीं पहुँचा है। नेटवर्क आने पर सेटल करें।',
 };
 
 export default HI;
