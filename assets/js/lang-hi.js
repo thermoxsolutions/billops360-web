@@ -1451,6 +1451,10 @@ export const HI = {
   'Bills today': 'आज के बिल',
   'Still no network. Nothing is lost - it goes as soon as there is one.': 'अभी भी नेटवर्क नहीं है। कुछ भी नहीं खोया — नेटवर्क आते ही चला जाएगा।',
   'Could not finish: {why}': 'पूरा नहीं हो सका: {why}',
+  '{n} seats': '{n} सीट',
+  'To clear': 'साफ़ करना है',
+  'New': 'नए',
+  'Late, over 20 min': 'देर, 20 मिनट से ज़्यादा',
 };
 
 export default HI;

@@ -991,6 +991,58 @@ body.is-offline .offline-pill { display: block; }
 }
 .tbl__name { font-weight: 680; font-size: 1.04rem; }
 .tbl__meta { font-size: 0.76rem; color: var(--text-faint); text-align: center; }
+/* The state of the room, on one line.
+ *
+ * Four tall stat cards used to push the floor plan off a phone screen
+ * before a single table showed. Each count carries the same colour as
+ * the tiles it refers to, so the strip reads as a key to the plan
+ * underneath rather than as four more boxes.
+ */
+.floorstats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.floorstat {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-left-width: 3px;
+  border-radius: 999px;
+  background: var(--bg-raised);
+  white-space: nowrap;
+}
+
+.floorstat__value { font-size: 1rem; font-weight: 700; line-height: 1; }
+
+.floorstat__label {
+  font-size: 0.75rem;
+  color: var(--text-soft);
+  letter-spacing: 0.01em;
+}
+
+/* The same colours the tiles below use, so the strip reads as the plan's
+   key rather than as decoration. */
+.floorstat--FREE           { border-left-color: var(--border-strong); }
+.floorstat--OCCUPIED       { border-left-color: var(--amber-500); }
+.floorstat--KOT_SENT       { border-left-color: var(--blue-600); }
+.floorstat--BILL_REQUESTED { border-left-color: var(--brand-500); }
+.floorstat--CLEANING       { border-left-color: var(--text-faint); border-left-style: dashed; }
+
+/* Which section this table is in. Only drawn when another table shares
+   its name, so it is a disambiguator rather than noise. */
+.tbl__sec {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-soft);
+  margin-top: 1px;
+}
+
 .tbl__amt {
   font-size: 1.02rem; font-weight: 720; color: var(--text);
   font-variant-numeric: tabular-nums; letter-spacing: -0.01em;

@@ -1621,6 +1621,31 @@ function api_tableSetStatus_(payload, ctx) {
     patch.waiter_user_id = str_(payload.waiter_user_id) || ctx.session.user_id;
     patch.guest_count = num_(payload.guest_count, num_(table.guest_count));
   }
+  /* Clearing a table is how its food stops being anybody's job. Only
+     FREE was guarded, so a table could be marked for clearing with a
+     round still unbilled - it then looked finished on the floor plan
+     and the money was simply never taken. */
+  if (status === 'FREE' || status === 'CLEANING') {
+    var unbilled = 0, owed = 0;
+    var onTable = repo.findAll(TT.KOT, 'table_id', str_(table.table_id));
+    for (var u = 0; u < onTable.length; u++) {
+      var tk = onTable[u];
+      if (str_(tk.status) === 'CANCELLED' || str_(tk.bill_id)) continue;
+      unbilled++;
+      var tl = jsonParse_(tk.items_json, []) || [];
+      for (var ti = 0; ti < tl.length; ti++) {
+        var left = round2_(num_(tl[ti].qty) - num_(tl[ti].settled_qty)
+                           - num_(tl[ti].cancelled_qty));
+        if (left > 0) owed = round2_(owed + left * num_(tl[ti].price));
+      }
+    }
+    if (unbilled) {
+      throw appError_(CODE.VALIDATION_ERROR,
+        'This table still has ' + formatInr_(owed) + ' of food nobody has paid for. '
+        + 'Settle the bill or cancel the order first.');
+    }
+  }
+
   if (status === 'FREE') {
     if (str_(table.current_order_id)) {
       throw appError_(CODE.VALIDATION_ERROR,
@@ -2380,6 +2405,33 @@ function resolveOrderId_(payload, ctx) {
     }
     var open = str_(table.current_order_id);
     if (open) return open;
+
+    /* The table says nothing is open, but food on it was never billed.
+       It happens when a table is cleared while a round is still
+       unsettled: the order id goes, the kitchen tickets stay, and that
+       food can no longer be billed by anybody - it is simply served and
+       never charged for. The tickets still know which order they belong
+       to, so the table can still be billed. */
+    var stranded = ctx.repo.findAll(TT.KOT, 'table_id', str_(table.table_id));
+    var orders = [];
+    for (var s = 0; s < stranded.length; s++) {
+      var kot = stranded[s];
+      if (str_(kot.status) === 'CANCELLED' || str_(kot.bill_id)) continue;
+      var oid = str_(kot.order_id);
+      if (oid && orders.indexOf(oid) === -1) orders.push(oid);
+    }
+    if (orders.length === 1) {
+      /* Put it back on the table too, so the floor plan stops showing a
+         table that is finished when it is not. */
+      ctx.repo.updateRow(TT.TABLES, row, { current_order_id: orders[0],
+                                           status: 'KOT_SENT' });
+      return orders[0];
+    }
+    if (orders.length > 1) {
+      throw appError_(CODE.VALIDATION_ERROR,
+        'This table has food from more than one order on it. Open them one at a time.');
+    }
+
     /* Nothing open on it. If the till also named an order, let that stand
        so a genuine mistake is still reported as one. */
     if (!str_(payload.order_id)) {

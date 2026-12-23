@@ -43,7 +43,7 @@ async function renderDining(mount, params, ctx) {
 
   const sectionRow = el('div', { class: 'pos__cats', style: 'border-radius:11px' });
   const grid = el('div', { class: 'tables-grid mt-4' });
-  const counts = el('div', { class: 'grid grid--stats mb-3' });
+  const counts = el('div', { class: 'floorstats mb-3' });
 
   async function load() {
     const apply = (data) => {
@@ -68,19 +68,27 @@ async function renderDining(mount, params, ctx) {
     }
   }
 
+  /* The state of the room on one line.
+   *
+   * These were four tall cards that ate most of a phone screen before a
+   * single table appeared, and they left out the tables waiting to be
+   * cleared entirely - so a shop could have six tables nobody was
+   * counting. A strip of counts, colour-matched to the tiles below, says
+   * the same thing in a fifth of the height. */
   function drawCounts(c) {
     appendAll(clear(counts), [
-      statCard(tr('Free'), c.FREE || 0),
-      statCard(tr('Seated'), c.OCCUPIED || 0),
-      statCard(tr('KOT sent'), c.KOT_SENT || 0),
-      statCard(tr('Bill asked for'), c.BILL_REQUESTED || 0)
+      statCard(tr('Free'), c.FREE || 0, 'FREE'),
+      statCard(tr('Seated'), c.OCCUPIED || 0, 'OCCUPIED'),
+      statCard(tr('KOT sent'), c.KOT_SENT || 0, 'KOT_SENT'),
+      statCard(tr('Bill asked for'), c.BILL_REQUESTED || 0, 'BILL_REQUESTED'),
+      statCard(tr('To clear'), c.CLEANING || 0, 'CLEANING')
     ]);
   }
 
-  function statCard(label, value) {
-    return el('div', { class: 'stat' }, [
-      el('p', { class: 'stat__label', text: label }),
-      el('p', { class: 'stat__value', text: String(value) })
+  function statCard(label, value, status) {
+    return el('div', { class: `floorstat floorstat--${status || 'FREE'}` }, [
+      el('span', { class: 'floorstat__value', text: String(value) }),
+      el('span', { class: 'floorstat__label', text: label })
     ]);
   }
 
@@ -102,8 +110,18 @@ async function renderDining(mount, params, ctx) {
         can('table_save') ? tr('Add one with "New table" above.') : ''));
       return;
     }
+    /* Two tables can be called A1 - one in AC, one in the AC Hall - and
+       on the All view they sat side by side with nothing to tell them
+       apart. A waiter sent to "A1" had to guess. Only the ambiguous ones
+       get the section, so the common case stays uncluttered. */
+    const nameCount = {};
+    for (const t of visible) {
+      nameCount[t.table_name] = (nameCount[t.table_name] || 0) + 1;
+    }
+
     for (const t of visible) {
       const status = String(t.status || 'FREE');
+      const sharesName = nameCount[t.table_name] > 1 && t.section_name;
       const busy = status !== 'FREE';
       const kots = Number(t.pending_kots) || 0;
       const owed = Number(t.open_amount) || 0;
@@ -114,9 +132,12 @@ async function renderDining(mount, params, ctx) {
       const tile = el('div', { class: `tbl tbl--${status}` }, [
         el('button', { class: 'tbl__face', onClick: () => openTable(t) }, [
           el('div', { class: 'tbl__name', text: t.table_name }),
+          sharesName
+            ? el('div', { class: 'tbl__sec', text: t.section_name })
+            : null,
           el('div', { class: 'tbl__meta',
-                      text: busy ? `${t.guest_count || 0} guests`
-                                 : `${t.capacity || 0} seats` }),
+                      text: busy ? tr('{n} guests', { n: t.guest_count || 0 })
+                                 : tr('{n} seats', { n: t.capacity || 0 }) }),
           busy && owed > 0
             ? el('div', { class: 'tbl__amt', text: money(owed) })
             : null,
@@ -1332,10 +1353,10 @@ async function renderKds(mount, params, ctx) {
       const c = (data && data.counts) || {};
 
       appendAll(clear(counts), [
-        statTile('Naye', c.NEW || 0),
+        statTile(tr('New'), c.NEW || 0),
         statTile(tr('Being made'), c.PREPARING || 0),
         statTile(tr('Ready'), c.READY || 0),
-        statTile('Late (20 min+)', tickets.filter((t) => t.is_late).length)
+        statTile(tr('Late, over 20 min'), tickets.filter((t) => t.is_late).length)
       ]);
 
       clear(board);
