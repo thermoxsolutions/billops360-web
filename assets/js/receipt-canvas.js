@@ -64,6 +64,18 @@ function sheet(width) {
       return size;
     },
 
+    /* How wide a piece of text would actually be. Used to size the money
+       columns to the figures a shop really prints: a tea stall billing in
+       tens does not need the column width a jeweller does, and that spare
+       width is what lets the optional columns fit. */
+    measure(text, size, weight = 'normal') {
+      const was = ctx.font;
+      api.font(size, weight);
+      const w = ctx.measureText(String(text === undefined ? '' : text)).width;
+      ctx.font = was;
+      return w;
+    },
+
     /** One line, wrapped at the paper edge, returned height used. */
     text(value, { size = 22, weight = 'normal', align = 'left', indent = 0 } = {}) {
       const str = String(value === undefined || value === null ? '' : value);
@@ -243,17 +255,35 @@ export function billCanvas(result, size = '80mm') {
    * squeezed into something nobody can read.
    */
   const want = (info.columns || {});
+  /* Which columns a previous pass had to give up on. Kept apart from what
+     the shop asked for: a column that will not fit still has to print
+     under the item, and conflating the two once made an MRP the shop had
+     switched on disappear from the bill altogether. */
+  const folded = (info.folded_columns || {});
   const cols = {
     sno: want.sno !== false,
-    mrp: !narrow && want.mrp === true,
-    discount: !narrow && want.discount === true,
+    mrp: !narrow && want.mrp === true && !folded.mrp,
+    discount: !narrow && want.discount === true && !folded.discount,
     rate: !narrow                     /* 58 mm has no room; it folds below */
   };
 
   const COL = {};
-  /* A money cell is about 81 dots of text at this size, so the column has
-     to be wider than that or the amounts touch. */
-  const W = narrow ? { money: 92, qty: 44, sno: 26 } : { money: 104, qty: 54, sno: 32 };
+  /* The money columns are sized to the widest figure this bill actually
+     prints, not to a worst case. A shop billing in tens gets narrow
+     columns and room for every optional column; one billing in lakhs gets
+     wide ones and folds the optional columns under the line instead. */
+  let widest = 0;
+  for (const it of items) {
+    for (const v of [it.rate, it.mrp, it.discount_amount, it.line_total]) {
+      if (Number(v) > 0) widest = Math.max(widest, p.measure(money(v), S.body));
+    }
+  }
+  const totalText = money(bill.net_amount || bill.total || 0);
+  widest = Math.max(widest, p.measure(totalText, S.body));
+  const moneyW = Math.min(narrow ? 100 : 116,
+                          Math.max(narrow ? 70 : 78, Math.ceil(widest) + 14));
+  const W = narrow ? { money: moneyW, qty: 44, sno: 26 }
+                   : { money: moneyW, qty: 54, sno: 32 };
   let edge = width - pad;
   COL.amount = edge;                         edge -= W.money;
   if (cols.discount) { COL.discount = edge;  edge -= W.money; }
@@ -266,13 +296,14 @@ export function billCanvas(result, size = '80mm') {
   /* The name column is what is left. If the shop has turned on so many
      columns that nothing sensible remains, drop the ones that fold
      gracefully rather than printing an unreadable sliver. */
-  if (COL.qty - W.qty - COL.name < (narrow ? 90 : 150)) {
-    if (cols.mrp) { cols.mrp = false; }
-    else if (cols.discount) { cols.discount = false; }
+  if ((cols.mrp || cols.discount)
+      && COL.qty - W.qty - COL.name < (narrow ? 90 : 150)) {
+    /* Drop one optional column and lay the whole bill out again. Dropping
+       both at once would throw away a column that would have fitted. */
+    const giveUp = Object.assign({}, folded);
+    if (cols.mrp) giveUp.mrp = true; else giveUp.discount = true;
     return billCanvas(Object.assign({}, result, {
-      print: Object.assign({}, info, {
-        columns: Object.assign({}, want, { mrp: cols.mrp, discount: cols.discount })
-      })
+      print: Object.assign({}, info, { folded_columns: giveUp })
     }), size);
   }
 
@@ -363,6 +394,9 @@ export function billCanvas(result, size = '80mm') {
     if (!cols.mrp && want.mrp === true && Number(item.mrp) > 0) {
       under.push(`${tr('MRP')} ${money(item.mrp)}`);
     }
+    /* A discount that was actually given always prints, whether or not the
+       shop asked for a discount column. The customer has to be able to see
+       what they were taken off. */
     if (!cols.discount && Number(item.discount_amount) > 0) {
       under.push(`${tr('less')} ${money(item.discount_amount)}`);
     }
