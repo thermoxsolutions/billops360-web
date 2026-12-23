@@ -374,6 +374,14 @@ function parseHash() {
 }
 
 async function handleRoute() {
+  /* The hashchange listener is wired before the shell is built, so a hash
+     that changes during boot - a stale link, a restored tab, the app's own
+     landing route - lands here with nothing to draw into. Throwing from an
+     event handler left the app on its splash screen with no error anyone
+     could see. There is nothing to do yet; the route runs again once the
+     shell exists. */
+  if (!shell) return;
+
   /* A dialog belongs to the screen it was opened from. Leaving one up
      over a different screen is how the back button on a handheld ends
      up looking broken. */

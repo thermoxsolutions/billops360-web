@@ -446,15 +446,36 @@ let dbPromise = null;
  * So a missing database is not an error here, it simply means no disk
  * cache and no offline queue; everything else carries on in memory.
  */
+/* How long to wait for the browser's database before giving up on it.
+   An open request is supposed to answer with success, error or blocked.
+   Sometimes it answers with none of them - a delete still pending, another
+   tab holding an old version, private browsing, a device low on storage -
+   and then it simply never fires. Boot waits on this, so with no deadline
+   the app sits on "Loading your business..." for ever, showing no error
+   and offering the shopkeeper nothing to do about it. Three seconds is far
+   longer than a healthy open takes and far shorter than a shift. */
+const DB_OPEN_TIMEOUT_MS = 3000;
+
 function openDb() {
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve) => {
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    /* Falling back to memory costs this device its offline copy until the
+       next reload. Hanging costs it the whole app. */
+    const timer = setTimeout(() => finish(null), DB_OPEN_TIMEOUT_MS);
+
     let req;
     try {
-      if (typeof indexedDB === 'undefined' || !indexedDB) { resolve(null); return; }
+      if (typeof indexedDB === 'undefined' || !indexedDB) { finish(null); return; }
       req = indexedDB.open(CONFIG.QUEUE_DB_NAME, CONFIG.QUEUE_DB_VERSION);
     } catch (err) {
-      resolve(null);
+      finish(null);
       return;
     }
     req.onupgradeneeded = () => {
@@ -470,12 +491,16 @@ function openDb() {
         db.createObjectStore(CONFIG.LOCALDB_STORE, { keyPath: 'key' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => resolve(null);
-    req.onblocked = () => resolve(null);
+    req.onsuccess = () => finish(req.result);
+    req.onerror = () => finish(null);
+    req.onblocked = () => finish(null);
   });
   return dbPromise;
 }
+
+/* Tests need to ask for the database more than once, with a different
+   indexedDB in place each time. Nothing in the app calls this. */
+export function __resetDbForTests() { dbPromise = null; }
 
 /** True when this browser gave us a working database. */
 export async function hasLocalDb() {
