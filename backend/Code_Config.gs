@@ -1089,6 +1089,28 @@ function Repo_(spreadsheetId, schema) {
     var sh = api.sheet(tab);
     var lastCol = Math.max(sh.getLastColumn(), 1);
     var row = sh.getRange(1, 1, 1, lastCol).getValues()[0];
+
+    /* A sheet made before the schema gained a column.
+     *
+     * ensureTab heals that, but it only ran at setup, so a column added
+     * by a later release never appeared on sheets that already existed -
+     * and every write to it was dropped without a word. That is what
+     * made switching a screen off for one person look as though it had
+     * saved and then come straight back: the value had nowhere to go.
+     * Healing here means the first read after a deploy fixes it. */
+    var present = {};
+    for (var p = 0; p < row.length; p++) present[str_(row[p])] = true;
+    var want = schema[tab] || [];
+    var absent = false;
+    for (var q = 0; q < want.length; q++) {
+      if (!present[want[q]]) { absent = true; break; }
+    }
+    if (absent) {
+      sh = api.ensureTab(tab);
+      lastCol = Math.max(sh.getLastColumn(), 1);
+      row = sh.getRange(1, 1, 1, lastCol).getValues()[0];
+    }
+
     var order = [], map = {};
     for (var i = 0; i < row.length; i++) {
       var k = str_(row[i]);
@@ -1241,7 +1263,13 @@ function Repo_(spreadsheetId, schema) {
     var current = range.getValues()[0];
     for (var key in patch) {
       if (!Object.prototype.hasOwnProperty.call(patch, key)) continue;
-      if (hm.map[key] === undefined) continue;
+      if (hm.map[key] === undefined) {
+        /* The sheet has no such column and neither does the schema, so
+           this value has nowhere to go. Dropping it quietly is how a
+           setting can look saved and come back unchanged; say so. */
+        throw appError_(CODE.SERVER_ERROR,
+          'There is no "' + key + '" column on ' + tab + '.');
+      }
       current[hm.map[key]] = sanitizeCell_(patch[key]);
     }
     range.setValues([current]);
