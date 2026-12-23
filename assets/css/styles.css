@@ -977,8 +977,14 @@ body.is-offline .offline-pill { display: block; }
 /* The tile is no longer one big button: the face opens the order and the
    Bill button settles it, so a waiter can take payment from the floor
    plan without walking through the menu first. */
+/* An occupied tile carries a name, a cover count, an amount, how long
+   they have been sitting and a Bill button. Sized by aspect ratio it did
+   not fit any of that: the table's own name was clipped off the top, on
+   every busy table, and a bigger Bill button for fingers made it worse.
+   A fixed height sized for the busiest tile keeps every row even and
+   nothing cut off. */
 .tbl {
-  position: relative; aspect-ratio: 1 / .82; border-radius: var(--radius);
+  position: relative; height: 132px; border-radius: var(--radius);
   border: 1.5px solid var(--border-strong); background: var(--bg-raised);
   display: flex; flex-direction: column; color: var(--text); overflow: hidden;
 }
@@ -987,7 +993,7 @@ body.is-offline .offline-pill { display: block; }
   flex: 1 1 auto; min-height: 0; width: 100%;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 2px; cursor: pointer; font: inherit; color: inherit;
-  background: transparent; border: 0; padding: var(--sp-2);
+  background: transparent; border: 0; padding: 15px var(--sp-2) var(--sp-2);
 }
 .tbl__name { font-weight: 680; font-size: 1.04rem; }
 .tbl__meta { font-size: 0.76rem; color: var(--text-faint); text-align: center; }
@@ -1033,14 +1039,26 @@ body.is-offline .offline-pill { display: block; }
 .floorstat--CLEANING       { border-left-color: var(--text-faint); border-left-style: dashed; }
 
 /* Which section this table is in. Only drawn when another table shares
-   its name, so it is a disambiguator rather than noise. */
+   its name, so it is a disambiguator rather than noise.
+ *
+ * It sits in the tile's corner rather than in the flow: an occupied tile
+ * already carries a name, a cover count, an amount and a timer, and one
+ * more line pushed the table's own name off the top of the tile. */
 .tbl__sec {
-  font-size: 0.68rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  position: absolute;
+  top: 4px;
+  left: 7px;
+  right: 7px;
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--text-soft);
-  margin-top: 1px;
+  color: var(--text-faint);
+  text-align: left;
+  pointer-events: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tbl__amt {
