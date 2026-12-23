@@ -1204,6 +1204,9 @@ export const HI = {
   'Stock: {n}': 'स्टॉक: {n}',
   'Tap to close': 'बंद करने के लिए टैप करें',
   'Tap to open': 'खोलने के लिए टैप करें',
+  'Bill asked for': 'बिल माँगा',
+  'Running on this order': 'इस ऑर्डर पर चल रहा',
+  'Change returned': 'छुट्टा वापस',
 };
 
 export default HI;

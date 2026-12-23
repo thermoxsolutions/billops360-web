@@ -233,7 +233,8 @@ export function billCanvas(result, size = '80mm') {
     p.row(tr('Delivery'), money(bill.delivery_charge), { size: S.s });
   }
   if (Number(bill.tip_amount) > 0) p.row(tr('Tip'), money(bill.tip_amount), { size: S.s });
-  if (Number(bill.round_off) !== 0) p.row(tr('Round off'), money(bill.round_off), { size: S.s });
+  const roundOff = Number(bill.round_off) || 0;
+  if (roundOff !== 0) p.row(tr('Round off'), money(roundOff), { size: S.s });
 
   p.rule('solid');
   p.row(tr('Total'), money(bill.net_amount), { size: S.h, weight: 'bold' });
@@ -245,7 +246,7 @@ export function billCanvas(result, size = '80mm') {
   ].filter(([, v]) => Number(v) > 0);
   for (const [label, value] of paid) p.row(label, money(value), { size: S.s });
   if (Number(bill.change_returned) > 0) {
-    p.row(tr('Change'), money(bill.change_returned), { size: S.s });
+    p.row(tr('Change returned'), money(bill.change_returned), { size: S.s });
   }
 
   if (info.amount_in_words) {

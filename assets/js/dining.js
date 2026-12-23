@@ -61,10 +61,10 @@ async function renderDining(mount, params, ctx) {
 
   function drawCounts(c) {
     appendAll(clear(counts), [
-      statCard('Free', c.FREE || 0),
+      statCard(tr('Free'), c.FREE || 0),
       statCard(tr('Seated'), c.OCCUPIED || 0),
       statCard(tr('KOT sent'), c.KOT_SENT || 0),
-      statCard('Bill maanga', c.BILL_REQUESTED || 0)
+      statCard(tr('Bill asked for'), c.BILL_REQUESTED || 0)
     ]);
   }
 
@@ -217,7 +217,7 @@ async function orderScreen(t, onClose) {
   const actionsBox = el('div', { class: 'cart__actions' });
 
   const dialog = modal({
-    title: `${t.table_name}${t.order_type === 'TAKEAWAY' ? ' (parcel)' : ''}`,
+    title: t.table_name,
     width: '1140px',
     body: el('div', { class: 'pos', style: 'height:min(76dvh,720px)' }, [
       el('div', { class: 'pos__left' }, [
@@ -233,7 +233,8 @@ async function orderScreen(t, onClose) {
         ]),
         draftBox,
         el('div', { class: 'cart__head', style: 'border-top:1px solid var(--border)' }, [
-          el('strong', { text: tr('Running on this table') })
+          el('strong', { text: t.table_id ? tr('Running on this table')
+                                            : tr('Running on this order') })
         ]),
         runningBox,
         totalsBox,
