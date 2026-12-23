@@ -1463,15 +1463,40 @@ kbd {
 /* Anything driven by a finger rather than a mouse gets bigger targets.
    This is on pointer type, not width, so a 10-inch till tablet gets them
    too and a small laptop window does not. */
+/* Anything tapped with a finger.
+ *
+ * 44px is the smallest target a thumb hits reliably, and a waiter holding
+ * a phone in one hand in a busy room has no patience for a second try.
+ * This block covers the plain controls; the ones below it were missed,
+ * which is why the back arrow and the small round icon buttons stayed
+ * around 32px - too small to hit while walking.
+ */
 @media (pointer: coarse) {
-  .btn { min-height: 42px; padding-inline: 14px; }
-  .btn--sm { min-height: 36px; }
+  .btn { min-height: 44px; padding-inline: 14px; }
+  .btn--sm { min-height: 40px; }
   .input, select.input, .input-unit .input { min-height: 44px; font-size: 1rem; }
-  .chip { min-height: 36px; padding: 0 14px; }
+  .chip { min-height: 40px; padding: 0 14px; }
   .prod { min-height: 78px; }
-  .cart__line .qty-btn { min-width: 38px; min-height: 38px; }
-  .set-item, .report-item { padding: 12px 11px; }
-  .table-wrap td, .table-wrap th { padding-block: 10px; }
+  .cart__line .qty-btn { min-width: 44px; min-height: 44px; }
+  .set-item, .report-item { padding: 14px 11px; }
+  .table-wrap td, .table-wrap th { padding-block: 12px; }
+
+  /* The back arrow, the one control on every single screen. */
+  .topbar__back, .auth__back { min-width: 44px; min-height: 44px; }
+
+  /* Icon-only buttons: a square of nothing but an icon, so nothing else
+     gives them height. The +/- on a KOT line are these. */
+  .btn--ghost, .btn--icon, .icon-btn { min-width: 44px; min-height: 44px; }
+
+  /* Billing straight from the floor plan. */
+  .tbl__bill, .tbl__face { min-height: 44px; }
+
+  /* A tick box you have to hit exactly is a tick box that gets mis-hit;
+     the access grid is eleven of them in a row. */
+  .check input[type="checkbox"], .access-grid input[type="checkbox"] {
+    width: 22px; height: 22px;
+  }
+  .access-grid label, .check { min-height: 44px; }
 }
 
 @media (max-width: 860px) {
