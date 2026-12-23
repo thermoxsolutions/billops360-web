@@ -106,9 +106,36 @@ function sheet(width) {
      * align]. This is what turns an item list into something the eye can
      * scan down: every amount sits in the same place.
      */
-    cols(cells, { size = 20, weight = 'normal' } = {}) {
+    /**
+     * One line, several columns, and the left cell may wrap.
+     *
+     * A shop's item names are not short: "Paneer Butter Masala (Half)" is
+     * normal. Cutting it to fit was wrong -- a customer checking the bill
+     * has to be able to read what they bought -- so a name too wide for
+     * its column continues on the next line and the amount stays on the
+     * first, where the eye looks for it.
+     */
+    cols(cells, { size = 20, weight = 'normal', wrapAt = -1 } = {}) {
       api.font(size, weight);
       const lineHeight = Math.round(size * LEADING);
+
+      let extra = [];
+      let wrapX = 0;
+      if (wrapAt >= 0 && cells[wrapAt]) {
+        const [text, x] = cells[wrapAt];
+        wrapX = x;
+        /* The name may run up to the first column that starts to its right,
+           less a gap so the two never touch. */
+        const next = cells.reduce(
+          (min, c) => (c[1] > x ? Math.min(min, c[1]) : min), width - pad);
+        const room = Math.max(40, next - x - 14);
+        const lines = wrap(ctx, String(text === undefined ? '' : text), room);
+        if (lines.length > 1) {
+          cells = cells.map((c, i) => (i === wrapAt ? [lines[0], c[1], c[2]] : c));
+          extra = lines.slice(1);
+        }
+      }
+
       grow(lineHeight + 2);
       for (const [text, x, align] of cells) {
         const str = String(text === undefined || text === null ? '' : text);
@@ -116,17 +143,17 @@ function sheet(width) {
         if (align === 'right') {
           ctx.fillText(str, x - ctx.measureText(str).width, y);
         } else {
-          /* Clip rather than wrap: a long item name must not push the
-             amount onto its own line. */
-          let cut = str;
-          const limit = cells.find((c) => c[1] > x);
-          const room = (limit ? limit[1] - 48 : width - pad) - x;
-          while (cut.length > 1 && ctx.measureText(cut).width > room) cut = cut.slice(0, -1);
-          if (cut !== str) cut = cut.slice(0, -1) + '\u2026';
-          ctx.fillText(cut, x, y);
+          ctx.fillText(str, x, y);
         }
       }
       y += lineHeight;
+
+      for (const extraLine of extra) {
+        grow(lineHeight + 2);
+        api.font(size, weight);
+        ctx.fillText(extraLine, wrapX, y);
+        y += lineHeight;
+      }
     },
 
     rule(style = 'dash') {
@@ -207,11 +234,47 @@ export function billCanvas(result, size = '80mm') {
   const items = result.items || [];
   const pad = Math.round(width * 0.03);
 
-  /* Column edges. On narrow paper the rate column is dropped rather than
-     squeezed: qty and amount are what a customer checks. */
-  const COL = narrow
-    ? { name: pad, qty: width - pad - 120, rate: 0, amount: width - pad }
-    : { name: pad, qty: width - pad - 230, rate: width - pad - 120, amount: width - pad };
+  /**
+   * Columns are laid out from the right, because the amount must always
+   * sit on the paper edge and everything else gives way to it. Which
+   * optional columns appear is the shop's choice, but paper width has the
+   * final say: a 58 mm roll cannot hold six columns legibly, so the
+   * optional ones fold into a line under the item instead of being
+   * squeezed into something nobody can read.
+   */
+  const want = (info.columns || {});
+  const cols = {
+    sno: want.sno !== false,
+    mrp: !narrow && want.mrp === true,
+    discount: !narrow && want.discount === true,
+    rate: !narrow                     /* 58 mm has no room; it folds below */
+  };
+
+  const COL = {};
+  /* A money cell is about 81 dots of text at this size, so the column has
+     to be wider than that or the amounts touch. */
+  const W = narrow ? { money: 92, qty: 44, sno: 26 } : { money: 104, qty: 54, sno: 32 };
+  let edge = width - pad;
+  COL.amount = edge;                         edge -= W.money;
+  if (cols.discount) { COL.discount = edge;  edge -= W.money; }
+  if (cols.mrp)      { COL.mrp = edge;       edge -= W.money; }
+  if (cols.rate)     { COL.rate = edge;      edge -= W.money; }
+  COL.qty = edge;                            edge -= W.qty;
+  COL.sno = pad;
+  COL.name = pad + (cols.sno ? W.sno : 0);
+
+  /* The name column is what is left. If the shop has turned on so many
+     columns that nothing sensible remains, drop the ones that fold
+     gracefully rather than printing an unreadable sliver. */
+  if (COL.qty - W.qty - COL.name < (narrow ? 90 : 150)) {
+    if (cols.mrp) { cols.mrp = false; }
+    else if (cols.discount) { cols.discount = false; }
+    return billCanvas(Object.assign({}, result, {
+      print: Object.assign({}, info, {
+        columns: Object.assign({}, want, { mrp: cols.mrp, discount: cols.discount })
+      })
+    }), size);
+  }
 
   /* ---- who ---- */
   p.text(biz.name || 'BillOps360', { size: S.title, weight: 'bold', align: 'center' });
@@ -263,42 +326,57 @@ export function billCanvas(result, size = '80mm') {
 
   /* ---- what was bought ---- */
   p.rule();
-  const header = narrow
-    ? [[tr('Item'), COL.name, 'left'], [tr('Qty'), COL.qty, 'right'],
-       [tr('Amount'), COL.amount, 'right']]
-    : [[tr('Item'), COL.name, 'left'], [tr('Qty'), COL.qty, 'right'],
-       [tr('Rate'), COL.rate, 'right'], [tr('Amount'), COL.amount, 'right']];
-  p.cols(header, { size: S.small, weight: 'bold' });
+  const head = [];
+  if (cols.sno) head.push([tr('#'), COL.sno, 'left']);
+  head.push([tr('Item'), COL.name, 'left']);
+  head.push([tr('Qty'), COL.qty, 'right']);
+  if (cols.rate) head.push([tr('Rate'), COL.rate, 'right']);
+  if (cols.mrp) head.push([tr('MRP'), COL.mrp, 'right']);
+  if (cols.discount) head.push([tr('Disc'), COL.discount, 'right']);
+  head.push([tr('Amount'), COL.amount, 'right']);
+  p.cols(head, { size: S.small, weight: 'bold' });
   p.rule();
 
+  const indent = cols.sno ? (narrow ? 34 : 42) : 0;
+  let sno = 0;
   for (const item of items) {
-    const line = narrow
-      ? [[item.name, COL.name, 'left'],
-         [trimNum(item.qty), COL.qty, 'right'],
-         [money(item.line_total), COL.amount, 'right']]
-      : [[item.name, COL.name, 'left'],
-         [trimNum(item.qty), COL.qty, 'right'],
-         [money(item.rate), COL.rate, 'right'],
-         [money(item.line_total), COL.amount, 'right']];
-    p.cols(line, { size: S.body });
-
-    /* A second line only when there is genuinely something more to say. */
-    const notes = [];
-    if (narrow) notes.push(`@ ${money(item.rate)}`);
-    if (item.variant) notes.push(item.variant);
-    if (item.hsn_code && info.show_hsn !== false) notes.push('HSN ' + item.hsn_code);
-    if (Number(item.discount_amount) > 0) {
-      notes.push(tr('less') + ' ' + money(item.discount_amount));
+    sno++;
+    const line = [];
+    if (cols.sno) line.push([String(sno), COL.sno, 'left']);
+    line.push([item.name, COL.name, 'left']);
+    line.push([trimNum(item.qty), COL.qty, 'right']);
+    if (cols.rate) line.push([money(item.rate), COL.rate, 'right']);
+    if (cols.mrp) {
+      line.push([Number(item.mrp) > 0 ? money(item.mrp) : '\u2013', COL.mrp, 'right']);
     }
-    if (notes.length) {
-      p.text('  ' + notes.join('  \u00B7  '), { size: S.small, indent: 8 });
+    if (cols.discount) {
+      line.push([Number(item.discount_amount) > 0 ? money(item.discount_amount) : '\u2013',
+                 COL.discount, 'right']);
+    }
+    line.push([money(item.line_total), COL.amount, 'right']);
+    p.cols(line, { size: S.body, wrapAt: cols.sno ? 1 : 0 });
+
+    /* Whatever did not get a column of its own goes underneath, indented
+       under the name so it reads as belonging to that item. */
+    const under = [];
+    if (!cols.rate) under.push(`@ ${money(item.rate)}`);
+    if (!cols.mrp && want.mrp === true && Number(item.mrp) > 0) {
+      under.push(`${tr('MRP')} ${money(item.mrp)}`);
+    }
+    if (!cols.discount && Number(item.discount_amount) > 0) {
+      under.push(`${tr('less')} ${money(item.discount_amount)}`);
+    }
+    if (item.variant) under.push(item.variant);
+    if (want.hsn !== false && item.hsn_code) under.push('HSN ' + item.hsn_code);
+    if (under.length) {
+      p.text(under.join('  \u00B7  '), { size: S.small, indent: indent + 10 });
     }
   }
 
   /* ---- what it comes to ---- */
   p.rule();
   const totalRow = (label, value, opts) =>
-    p.cols([[label, COL.name, 'left'], [value, COL.amount, 'right']],
+    p.cols([[label, pad, 'left'], [value, COL.amount, 'right']],
            opts || { size: S.body });
 
   totalRow(tr('Gross'), money(bill.gross_amount), { size: S.small });
@@ -356,17 +434,17 @@ export function billCanvas(result, size = '80mm') {
   /* ---- the tax summary an accountant needs ---- */
   if (Array.isArray(info.hsn_summary) && info.hsn_summary.length && !narrow) {
     p.rule();
-    p.cols([[tr('HSN'), COL.name, 'left'], [tr('Rate'), COL.qty, 'right'],
-            [tr('Taxable'), COL.rate, 'right'], [tr('Tax'), COL.amount, 'right']],
+    p.cols([[tr('HSN'), pad, 'left'], [tr('Rate'), COL.qty, 'right'],
+            [tr('Taxable'), COL.rate || COL.qty, 'right'], [tr('Tax'), COL.amount, 'right']],
            { size: S.small, weight: 'bold' });
     for (const h of info.hsn_summary) {
       /* Prefer the split the server worked out. Fall back to the rate only
          when it is absent, rather than printing a zero that looks wrong. */
       const split = (Number(h.cgst) || 0) + (Number(h.sgst) || 0) + (Number(h.igst) || 0);
       const tax = split || Math.round(Number(h.taxable) * Number(h.rate)) / 100;
-      p.cols([[h.hsn_code || '-', COL.name, 'left'],
+      p.cols([[h.hsn_code || '-', pad, 'left'],
               [`${Number(h.rate) || 0}%`, COL.qty, 'right'],
-              [money(h.taxable), COL.rate, 'right'],
+              [money(h.taxable), COL.rate || COL.qty, 'right'],
               [money(tax), COL.amount, 'right']], { size: S.small });
     }
   }

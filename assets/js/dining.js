@@ -16,7 +16,7 @@ import { registerView } from './app.js';
 import { can, whyNot, settingBool, settingNum } from './store.js';
 import {
   appendAll, el, clear, input, select, field, table, money, qty as fmtQty, badge,
-  toastOk, toastErr, toastWarn, modal, pinBox, emptyState, spinner,
+  toastOk, toastErr, toastWarn, modal, pinBox, emptyState, spinner, registerPanel,
   debounce, round2, humanDuration, fmtTime, normalizeMobile
 } from './core.js';
 import { icon } from './icons.js';
@@ -232,10 +232,37 @@ async function orderScreen(t, onClose) {
   const totalsBox = el('div', { class: 'cart__totals' });
   const actionsBox = el('div', { class: 'cart__actions' });
 
-  const dialog = modal({
-    title: t.table_name,
-    width: '1140px',
-    body: el('div', { class: 'pos', style: 'height:min(76dvh,720px)' }, [
+  /**
+   * The order screen takes the whole screen, the way a till does.
+   *
+   * It used to be a dialog floating on the table map, which is why people
+   * could not find how to bill: the Settle button was somewhere down the
+   * right of a box, below the fold on a small screen. A till has one job at
+   * a time and fills the screen with it, with a bar across the top that
+   * says where you are and a bar across the bottom that says what you can
+   * do next. That is what this is.
+   */
+  const runningTotal = el('span', { class: 'ordbar__amount', text: money(0) });
+  const stepRow = el('div', { class: 'ordbar__steps' });
+
+  const panel = el('div', { class: 'order-screen' }, [
+    el('header', { class: 'ordbar' }, [
+      el('button', {
+        class: 'ordbar__back', title: tr('Back'),
+        onClick: () => closePanel()
+      }, [icon('chevron-left', 20)]),
+      el('div', { class: 'ordbar__who' }, [
+        el('span', { class: 'ordbar__name', text: t.table_name }),
+        el('span', { class: 'ordbar__sub', id: 'ord-sub' })
+      ]),
+      stepRow,
+      el('div', { class: 'spacer' }),
+      el('div', { class: 'ordbar__total' }, [
+        el('span', { class: 'ordbar__label', text: tr('Running total') }),
+        runningTotal
+      ])
+    ]),
+    el('div', { class: 'pos pos--order' }, [
       el('div', { class: 'pos__left' }, [
         typeRow,
         el('div', { class: 'pos__search' }, [search]),
@@ -256,9 +283,57 @@ async function orderScreen(t, onClose) {
         totalsBox,
         actionsBox
       ])
-    ]),
-    onClose: () => { if (onClose) onClose(); }
-  });
+    ])
+  ]);
+
+  let unregister = () => {};
+  function closePanel() {
+    unregister();
+    panel.remove();
+    document.body.classList.remove('order-open');
+    document.removeEventListener('keydown', onEsc);
+    if (onClose) onClose();
+  }
+
+  function onEsc(ev) {
+    if (ev.key === 'Escape' && !document.querySelector('.modal-overlay')) {
+      ev.preventDefault();
+      closePanel();
+    }
+  }
+
+  document.body.appendChild(panel);
+  document.body.classList.add('order-open');
+  document.addEventListener('keydown', onEsc);
+  /* So the back button, which changes the route, closes this too. */
+  unregister = registerPanel(closePanel);
+
+  /* Kept so the rest of this screen can still say `dialog.close(true)`. */
+  const dialog = { close: closePanel };
+
+  /**
+   * Three steps, always on screen: pick items, send them to the kitchen,
+   * take the money. Which one you are on is the question people were
+   * actually asking when they said they could not find how to bill.
+   */
+  function drawSteps() {
+    const hasDraft = draft.length > 0;
+    const hasOrder = openLines.length > 0;
+    const steps = [
+      { n: 1, label: tr('Add items'), done: hasOrder || hasDraft, now: !hasDraft && !hasOrder },
+      { n: 2, label: tr('Send to kitchen'), done: hasOrder, now: hasDraft },
+      { n: 3, label: tr('Bill & settle'), done: false, now: hasOrder && !hasDraft }
+    ];
+    clear(stepRow);
+    for (const step of steps) {
+      stepRow.appendChild(el('span', {
+        class: `ordstep${step.now ? ' is-now' : ''}${step.done ? ' is-done' : ''}`
+      }, [
+        el('span', { class: 'ordstep__n', text: step.done ? '\u2713' : String(step.n) }),
+        el('span', { class: 'ordstep__label', text: step.label })
+      ]));
+    }
+  }
 
   /**
    * The whole menu is fetched once, with every item's overrides, and the
@@ -568,10 +643,22 @@ async function orderScreen(t, onClose) {
                                + (Number(preview.sgst_amount) || 0)
                                + (Number(preview.igst_amount) || 0)))),
         Number(preview.service_charge_amount)
-          ? row('Service charge', money(preview.service_charge_amount)) : el('span'),
+          ? row(tr('Service charge'), money(preview.service_charge_amount)) : el('span'),
         row(tr('Total'), money(preview.net_amount), 'total-row--grand')
       ]);
     }
+    /* The bar across the top carries the same number, so it is visible
+       whichever half of the screen someone is looking at. */
+    runningTotal.textContent = money(preview ? preview.net_amount : 0);
+    const sub = panel.querySelector('#ord-sub');
+    if (sub) {
+      const bits = [];
+      if (orderType) bits.push(typeName(orderType));
+      if (kots.length) bits.push(tr('{n} KOT', { n: kots.length }));
+      if (Number(t.guest_count) > 0) bits.push(tr('{n} guests', { n: t.guest_count }));
+      sub.textContent = bits.join('  \u00B7  ');
+    }
+    drawSteps();
     drawActions();
   }
 

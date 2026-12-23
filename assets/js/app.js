@@ -225,9 +225,33 @@ function navDefs() {
   return list;
 }
 
+/* What the sidebar currently shows. Rebuilding it on every route change
+   threw away the scroll position, so a long sidebar jumped back to the top
+   each time something was clicked. The list only changes when permissions
+   or modules do, so it is rebuilt only then. */
+let navSignature = '';
+
+function markActiveNav() {
+  if (!shell) return;
+  for (const btn of shell.navList.querySelectorAll('.nav__item')) {
+    btn.classList.toggle('is-active', btn.dataset.key === currentKey);
+  }
+}
+
 function renderNav() {
   if (!shell) return;
   const defs = navDefs().filter((d) => !d.hidden);
+
+  const signature = defs.map((d) => `${d.key}|${d.label}|${d.group}|${d.badge || ''}`).join(';');
+  if (signature === navSignature) {
+    /* Same items: just move the highlight, and leave the scroll alone. */
+    markActiveNav();
+    updateNavChrome();
+    return;
+  }
+  navSignature = signature;
+
+  const keepScroll = shell.navList.scrollTop;
   clear(shell.navList);
 
   let lastGroup = '';
@@ -253,7 +277,12 @@ function renderNav() {
     if (def.badge) btn.appendChild(el('span', { class: 'nav__item-badge', text: def.badge }));
     shell.navList.appendChild(btn);
   }
+  shell.navList.scrollTop = keepScroll;
 
+  updateNavChrome();
+}
+
+function updateNavChrome() {
   const tenant = store.tenant;
   shell.bizName.textContent = tenant ? tenant.business_name : CONFIG.APP_NAME;
   shell.bizSub.textContent = tenant
@@ -509,13 +538,24 @@ function showShortcutHelp() {
 function showAuth() {
   shell = null;
   currentKey = '';
+  shell = null;
+  navSignature = '';
   clear(root());
   document.body.classList.remove('nav-open');
   renderLogin(root());
 }
 
 async function showApp() {
-  if (!shell) {
+  /* Signing out empties the root but leaves this variable pointing at the
+     old, now-detached shell. Signing back in then rendered the sidebar
+     into nodes that are not on the page, so the app came up with an empty
+     sidebar. Rebuild whenever what we are holding is no longer attached. */
+  if (!shell || !shell.node || !shell.node.isConnected) {
+    shell = null;
+    /* The signature is what lets renderNav skip redrawing identical items.
+       A new shell has no items at all, so the old signature would make it
+       skip the one render that matters and come up with an empty sidebar. */
+    navSignature = '';
     clear(root()).appendChild(buildShell().node);
   }
   renderNav();
@@ -590,10 +630,27 @@ function prefetchFor(key) {
   if (specs) api.warm(specs);
 }
 
+/**
+ * Settings before the first screen draws.
+ *
+ * This used to await a request, which on Apps Script is two seconds with
+ * nothing on screen: the app looked slow before it had done anything. The
+ * device's copy is read instead, and the server is asked only when this
+ * device has never held them.
+ */
 async function loadSettings() {
   if (!can('settings_get')) return;
+  await localdb.hydrate();
+  const held = localdb.whole('settings');
+  if (held && held.settings) {
+    setSettings(held.settings);
+    return;
+  }
   const data = await api.tryRequest('settings_get', {});
-  if (data) setSettings(data.settings || data || {});
+  if (data) {
+    setSettings(data.settings || data || {});
+    await localdb.put('settings', data);
+  }
 }
 
 /* ======================================================================

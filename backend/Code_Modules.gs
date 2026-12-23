@@ -1274,6 +1274,16 @@ function api_billGet_(payload, ctx) {
  * Everything the 58 mm / 80 mm / A4 templates need, so the frontend never has
  * to recompute tax or re-fetch business details for a reprint.
  */
+/** The line a GST invoice carries when a business prints several copies. */
+function copyLabelText_(key) {
+  var map = {
+    ORIGINAL: 'ORIGINAL FOR RECIPIENT',
+    DUPLICATE: 'DUPLICATE FOR SUPPLIER',
+    TRIPLICATE: 'TRIPLICATE FOR TRANSPORTER'
+  };
+  return map[str_(key).toUpperCase()] || '';
+}
+
 function printPayload_(ctx, settings, bill, items) {
   return {
     business: {
@@ -1291,6 +1301,19 @@ function printPayload_(ctx, settings, bill, items) {
       logo_url: str_(setting_(settings, 'biz.logo_url', ''))
     },
     terms: str_(setting_(settings, 'invoice.terms', '')),
+    footer_note: str_(setting_(settings, 'invoice.footer_note', '')),
+    upi_id: str_(setting_(settings, 'invoice.upi_id', '')),
+    copy_label: copyLabelText_(str_(setting_(settings, 'invoice.copy_label'))),
+    /* Which columns the bill prints. The shop decides; the renderer only
+       obeys, so a 58 mm roll and an A4 sheet stay consistent. */
+    columns: {
+      sno: bool_(setting_(settings, 'invoice.show_sno')),
+      mrp: bool_(setting_(settings, 'invoice.show_mrp')),
+      discount: bool_(setting_(settings, 'invoice.show_discount_col')),
+      hsn: bool_(setting_(settings, 'invoice.show_hsn'))
+    },
+    savings: bool_(setting_(settings, 'invoice.show_savings'))
+      ? round2_(num_(bill.item_discount_total) + num_(bill.bill_discount_amount)) : 0,
     default_size: str_(setting_(settings, 'pos.print_size', '80MM')),
     amount_in_words: amountInWords_(num_(bill.net_amount)),
     hsn_summary: hsnSummary_(items),

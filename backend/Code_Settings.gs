@@ -49,6 +49,17 @@ function SETTINGS_GROUPS_() {
         { key: 'invoice.fy_reset', label: 'Restart numbering each financial year',
           type: 'BOOL', def: true },
         { key: 'invoice.show_hsn', label: 'Print HSN / SAC codes', type: 'BOOL', def: true },
+        /* Item, Qty, Rate and Amount always print. These three are the ones
+           shops disagree about, so each is its own switch. On a 58 mm roll
+           they fold into a line under the item rather than squeezing the
+           name, which must always print in full. */
+        { key: 'invoice.show_sno', label: 'Number the lines on the bill', type: 'BOOL', def: true,
+          help: 'A serial number against each item, the way a printed invoice reads.' },
+        { key: 'invoice.show_mrp', label: 'Show MRP next to the rate', type: 'BOOL', def: false,
+          help: 'Only useful where you sell below MRP and want the customer to see it.' },
+        { key: 'invoice.show_discount_col', label: 'Give discount its own column',
+          type: 'BOOL', def: false,
+          help: 'Off keeps the bill narrow and prints a discount under the item instead.' },
         { key: 'invoice.show_savings', label: 'Print what the customer saved',
           type: 'BOOL', def: false, help: 'Shown only when a bill carries a discount.' },
         { key: 'invoice.upi_id', label: 'UPI ID for payment', type: 'TEXT', def: '', max: 80,
@@ -240,6 +251,11 @@ function settingsIndex_() {
   for (var g = 0; g < groups.length; g++) {
     for (var s = 0; s < groups[g].settings.length; s++) {
       var def = groups[g].settings[s];
+      if (index[def.key]) {
+        /* Two definitions for one key means one of them is dead code and
+           nobody can tell which. Fail loudly at startup instead. */
+        throw new Error('Duplicate setting in the registry: ' + def.key);
+      }
       def.group = groups[g].key;
       /* A setting belongs to whatever module its group belongs to, so the
          gate is written once on the group and never drifts per setting. */

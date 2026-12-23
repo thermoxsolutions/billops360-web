@@ -300,11 +300,25 @@ let openModals = 0;
  */
 const modalStack = [];
 
-/** Close every open dialog. The router calls this on each route change. */
+/** Anything full-screen that is not a dialog registers here to be closed. */
+const panelStack = [];
+export function registerPanel(close) {
+  panelStack.push(close);
+  return () => {
+    const at = panelStack.indexOf(close);
+    if (at > -1) panelStack.splice(at, 1);
+  };
+}
+
+/** Close every open dialog and panel. The router calls this per route. */
 export function closeAllModals() {
   while (modalStack.length) {
     const close = modalStack.pop();
     try { close(undefined); } catch (err) { /* already gone */ }
+  }
+  while (panelStack.length) {
+    const close = panelStack.pop();
+    try { close(); } catch (err) { /* already gone */ }
   }
 }
 

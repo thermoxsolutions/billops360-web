@@ -1251,6 +1251,21 @@ export const HI = {
   '1 day ago': '1 दिन पहले',
   'This browser will not let the app store anything. Work taken offline is kept only until this tab is closed. A private window often causes this.': 'यह ब्राउज़र ऐप को कुछ भी स्टोर नहीं करने देता। ऑफ़लाइन में किया काम सिर्फ़ इस टैब के बंद होने तक रहेगा। अक्सर प्राइवेट विंडो से ऐसा होता है।',
   'Today\'s bills': 'आज के बिल',
+  'Back': 'वापस',
+  'Running total': 'चल रहा कुल',
+  'Add items': 'आइटम जोड़ें',
+  'Send to kitchen': 'रसोई भेजें',
+  'Bill & settle': 'बिल और भुगतान',
+  '{n} KOT': '{n} KOT',
+  '{n} guests': '{n} मेहमान',
+  '#': '#',
+  'Disc': 'छूट',
+  'Number the lines on the bill': 'बिल की पंक्तियों पर क्रमांक',
+  'A serial number against each item, the way a printed invoice reads.': 'हर आइटम के आगे क्रमांक, जैसे छपे बिल में होता है।',
+  'Show MRP next to the rate': 'दर के साथ MRP दिखाएँ',
+  'Only useful where you sell below MRP and want the customer to see it.': 'तभी काम का है जब आप MRP से कम पर बेचते हैं और ग्राहक को दिखाना चाहते हैं।',
+  'Give discount its own column': 'छूट के लिए अलग कॉलम',
+  'Off keeps the bill narrow and prints a discount under the item instead.': 'बंद रखने पर बिल पतला रहता है और छूट आइटम के नीचे छपती है।',
 };
 
 export default HI;

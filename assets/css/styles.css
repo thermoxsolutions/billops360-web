@@ -118,7 +118,11 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
-html, body { height: 100%; }
+/* A fixed app shell, the way desktop software behaves: the sidebar and the
+   top bar never move, and exactly one region scrolls. Before this the page
+   itself scrolled while the sidebar scrolled separately, so clicking an
+   item near the bottom shifted everything under the cursor. */
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 
 body {
   margin: 0;
@@ -270,14 +274,14 @@ select.input {
  * 5. App shell
  * ==================================================================== */
 
-.app { display: flex; min-height: 100dvh; }
+.app { display: flex; height: 100dvh; overflow: hidden; }
 
 .nav {
   width: var(--nav-w); flex: 0 0 var(--nav-w);
   background: var(--bg-raised);
   border-right: 1px solid var(--border);
   display: flex; flex-direction: column;
-  position: sticky; top: 0; height: 100dvh;
+  height: 100%; min-height: 0;
   z-index: 40;
 }
 
@@ -299,7 +303,10 @@ select.input {
 }
 .nav__biz-sub { font-size: 0.76rem; color: var(--text-faint); }
 
-.nav__list { flex: 1 1 auto; overflow-y: auto; padding: var(--sp-3) var(--sp-2); }
+.nav__list {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  padding: var(--sp-3) var(--sp-2);
+}
 .nav__group-label {
   padding: var(--sp-3) var(--sp-3) var(--sp-1);
   font-size: 0.71rem; font-weight: 700; letter-spacing: .07em;
@@ -335,7 +342,10 @@ select.input {
 .nav__user-name { font-size: 0.87rem; font-weight: 580; }
 .nav__user-role { font-size: 0.75rem; color: var(--text-faint); }
 
-.main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.main {
+  flex: 1 1 auto; min-width: 0; min-height: 0;
+  display: flex; flex-direction: column; overflow: hidden;
+}
 
 .topbar {
   height: var(--topbar-h); flex: 0 0 var(--topbar-h);
@@ -343,15 +353,22 @@ select.input {
   padding: 0 var(--sp-5);
   background: var(--bg-raised);
   border-bottom: 1px solid var(--border);
-  position: sticky; top: 0; z-index: 30;
+  z-index: 30;
 }
 .topbar__title { font-size: 1.05rem; font-weight: 640; }
 .topbar__sub { font-size: 0.8rem; color: var(--text-faint); }
 
 .nav-toggle { display: none; }
 
-.view { flex: 1 1 auto; padding: var(--sp-5); max-width: 1500px; width: 100%; }
-.view--flush { padding: 0; max-width: none; }
+/* The one scrolling region in the whole app. */
+.view {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  padding: var(--sp-5); width: 100%;
+  scrollbar-gutter: stable;
+}
+.view > * { max-width: 1500px; }
+.view--flush { padding: 0; overflow: hidden; }
+.view--flush > * { max-width: none; }
 
 /* ======================================================================
  * 6. Cards, stats, badges
@@ -605,7 +622,9 @@ body.is-offline .offline-pill { display: block; }
  * 12. POS layout (retail + dining settle)
  * ==================================================================== */
 
-.pos { display: grid; grid-template-columns: 1fr 390px; gap: 0; height: calc(100dvh - var(--topbar-h)); }
+/* The view is already exactly the space below the top bar, so the counter
+   simply fills it rather than recomputing the chrome's height. */
+.pos { display: grid; grid-template-columns: 1fr 390px; gap: 0; height: 100%; }
 .pos__left { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
 .pos__search { padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--border); background: var(--bg-raised); }
 .pos__search-row { display: flex; gap: var(--sp-2); }
@@ -985,7 +1004,7 @@ kbd {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: var(--sp-2);
-  position: sticky; top: calc(var(--topbar-h) + var(--sp-4));
+  position: sticky; top: 0;
   max-height: calc(100dvh - var(--topbar-h) - var(--sp-6));
   overflow-y: auto;
 }
@@ -1037,7 +1056,7 @@ kbd {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: var(--sp-2);
-  position: sticky; top: calc(var(--topbar-h) + var(--sp-4));
+  position: sticky; top: 0;
   max-height: calc(100dvh - var(--topbar-h) - var(--sp-6));
   overflow-y: auto;
 }
@@ -1227,3 +1246,80 @@ kbd {
 /* The peek bar only exists on small screens. */
 .cart__peek { display: none; }
 @media (max-width: 860px) { .cart__peek { display: flex; } }
+
+/* ======================================================================
+ * 24. The order screen - a till, not a dialog
+ * ----------------------------------------------------------------------
+ * A table that is being served fills the screen. One bar at the top says
+ * where you are and what the table owes; one column on the right says
+ * what you can do. Nothing important can end up below the fold, which is
+ * how the Settle button used to go missing.
+ * ==================================================================== */
+
+body.order-open { overflow: hidden; }
+
+.order-screen {
+  position: fixed; inset: 0; z-index: 55;
+  background: var(--bg);
+  display: flex; flex-direction: column;
+  animation: orderIn 0.16s ease;
+}
+@keyframes orderIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; } }
+
+.ordbar {
+  flex: 0 0 auto;
+  display: flex; align-items: center; gap: var(--sp-3);
+  padding: 0 var(--sp-4); height: 60px;
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--border);
+}
+.ordbar__back {
+  display: grid; place-items: center;
+  width: 38px; height: 38px; flex: 0 0 38px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--bg); color: var(--text); cursor: pointer;
+}
+.ordbar__back:hover { background: var(--bg-sunken); }
+.ordbar__who { min-width: 0; display: flex; flex-direction: column; }
+.ordbar__name { font-size: 1.05rem; font-weight: 680; line-height: 1.2; }
+.ordbar__sub { font-size: 0.76rem; color: var(--text-faint); }
+
+.ordbar__steps { display: flex; align-items: center; gap: var(--sp-2); margin-left: var(--sp-4); }
+.ordstep {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 5px 11px 5px 6px; border-radius: 999px;
+  background: var(--bg-sunken); color: var(--text-faint);
+  font-size: 0.8rem; white-space: nowrap;
+}
+.ordstep__n {
+  width: 20px; height: 20px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--border); color: var(--text-faint);
+  font-size: 0.72rem; font-weight: 700;
+}
+.ordstep.is-done { color: var(--text); }
+.ordstep.is-done .ordstep__n { background: var(--brand-700); color: #fff; }
+.ordstep.is-now { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.ordstep.is-now .ordstep__n { background: var(--accent); color: #fff; }
+[data-theme='dark'] .ordstep.is-now { color: var(--brand-500); }
+
+.ordbar__total { text-align: right; flex: 0 0 auto; }
+.ordbar__label {
+  display: block; font-size: 0.68rem; letter-spacing: .06em;
+  text-transform: uppercase; color: var(--text-faint);
+}
+.ordbar__amount { font-size: 1.25rem; font-weight: 720; font-variant-numeric: tabular-nums; }
+
+.pos--order { flex: 1 1 auto; min-height: 0; height: auto; }
+
+@media (max-width: 860px) {
+  .ordbar { height: 54px; padding: 0 var(--sp-3); gap: var(--sp-2); }
+  .ordbar__steps { display: none; }
+  .ordbar__amount { font-size: 1.05rem; }
+  /* On a handheld the order screen keeps its own cart sheet, not the
+     billing screen's, so the sheet rules must not leak in here. */
+  .pos--order .cart { position: static; transform: none; max-height: none;
+                      box-shadow: none; border-radius: 0; }
+  .pos--order .cart__peek { display: none; }
+  .pos--order .pos__left { padding-bottom: 0; }
+}
