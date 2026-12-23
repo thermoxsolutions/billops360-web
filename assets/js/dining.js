@@ -165,16 +165,26 @@ async function renderDining(mount, params, ctx) {
   }
 
   async function openTable(t) {
-    if (String(t.status) === 'FREE') {
-      if (!can('kot_create')) { toastErr(whyNot('kot_create')); return; }
-      const guests = await askGuests(t);
-      if (guests === null) return;
-      await api.tryRequest('table_set_status',
-        { table_id: t.table_id, status: 'OCCUPIED', guest_count: guests });
-      orderScreen(t, load);
-      return;
-    }
+    if (String(t.status) !== 'FREE') { orderScreen(t, load); return; }
+    if (!can('kot_create')) { toastErr(whyNot('kot_create')); return; }
+    const guests = await askGuests(t);
+    if (guests === null) return;
+
+    /* Marking the table occupied is a write, and a write costs five to
+       nine seconds. The waiter was made to stand through all of it before
+       the menu would even appear, with a party waiting to order. Nothing
+       on the order screen needs the server to have agreed first: the menu
+       is on the device and the table is the one that was just tapped. So
+       the till opens now and the floor plan catches up behind it. */
+    /* Guests are what the till shows in its sub-line; the status is left
+       alone, because the order screen reads it to decide whether this is
+       a fresh table or one with an order already running on it. */
+    t.guest_count = guests;
     orderScreen(t, load);
+    api.tryRequest('table_set_status',
+      { table_id: t.table_id, status: 'OCCUPIED', guest_count: guests })
+      .then(() => load())
+      .catch(() => {});
   }
 
   /* Loaded once for the screen, so the buttons can be drawn immediately. */
