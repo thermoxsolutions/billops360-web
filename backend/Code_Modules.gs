@@ -1922,8 +1922,14 @@ function api_kotCreate_(payload, ctx) {
 
   var replay = findByIdempotency_(ctx, TT.KOT, payload.idempotency_key);
   if (replay) {
-    return ok_({ order_id: str_(replay.order_id), kots: repo.findAll(TT.KOT, 'order_id',
-      str_(replay.order_id)), replayed: true }, {}, 'This KOT was already sent.');
+    var prior = orderState_(ctx, str_(replay.order_id));
+    return ok_({
+      order_id: str_(replay.order_id),
+      kots: repo.findAll(TT.KOT, 'order_id', str_(replay.order_id)),
+      open_lines: prior.open_lines, all_kots: prior.kots,
+      preview: prior.preview, preview_display: prior.preview_display,
+      replayed: true
+    }, {}, 'This KOT was already sent.');
   }
 
   if (bool_(setting_(settings, 'dining.table_required')) && orderType !== 'DINE_IN') {
@@ -2031,8 +2037,16 @@ function api_kotCreate_(payload, ctx) {
   tenantAudit_(ctx, { module: 'DINING', action: 'KOT_CREATE', entity: 'ORDER',
                       entity_id: orderId,
                       new_value: 'Round ' + round + ', ' + created.length + ' ticket(s)' });
+  /* Everything the screen needs to redraw, so it does not have to ask
+     again. One round trip instead of two is two to three seconds off the
+     most-used action in a restaurant. */
+  var state = orderState_(ctx, orderId);
   return ok_({
     order_id: orderId, kot_round: round, kots: created,
+    open_lines: state.open_lines,
+    all_kots: state.kots,
+    preview: state.preview,
+    preview_display: state.preview_display,
     print: { business_name: str_(setting_(settings, 'biz.name', ctx.tenant.business_name)),
              printed_at: nowIso_(ctx.now) }
   }, {}, 'KOT sent to ' + created.length + ' station(s).');
@@ -2212,10 +2226,17 @@ function orderOpenLines_(ctx, orderId) {
 }
 
 /** ACTION order_get — running bill preview for a table. */
-function api_orderGet_(payload, ctx) {
-  requireFields_(payload, ['order_id']);
+/**
+ * The running state of one order: what is still unbilled, the kitchen
+ * tickets behind it, and what it comes to.
+ *
+ * Sending a KOT used to mean two round trips: one to create it and one to
+ * read this back. On Apps Script that is four to six seconds of a waiter
+ * standing at a table. kot_create returns this directly now, so it is one.
+ */
+function orderState_(ctx, orderId) {
   var settings = settingsMap_(ctx);
-  var open = orderOpenLines_(ctx, str_(payload.order_id));
+  var open = orderOpenLines_(ctx, str_(orderId));
   var preview = computeBill_(open.lines.map(function (L) {
     return {
       source: 'DINING', product_id: L.item_id, name: L.name, hsn_code: L.hsn_code,
@@ -2230,14 +2251,19 @@ function api_orderGet_(payload, ctx) {
     packaging_charge: num_(setting_(settings, 'dining.packaging_charge', 0)),
     round_off_enabled: setting_(settings, 'tax.round_off', true)
   });
-  return ok_({
-    order_id: str_(payload.order_id),
+  return {
+    order_id: str_(orderId),
     kots: open.kots.map(expandKot_),
     open_lines: open.lines,
     preview: preview.totals,
     preview_display: { net: formatInr_(preview.totals.net_amount),
                        taxable: formatInr_(preview.totals.taxable_amount) }
-  });
+  };
+}
+
+function api_orderGet_(payload, ctx) {
+  requireFields_(payload, ['order_id']);
+  return ok_(orderState_(ctx, str_(payload.order_id)));
 }
 
 /**

@@ -604,7 +604,8 @@ async function orderScreen(t, onClose) {
               line.qty = round2(line.qty + 1); drawDraft();
             } })
           ]),
-          el('button', { class: 'btn btn--quiet btn--sm', text: line.notes ? 'Note \u2713' : tr('Note'),
+          el('button', { class: 'btn btn--quiet btn--sm',
+                         text: line.notes ? tr('Note') + ' \u2713' : tr('Note'),
                          onClick: () => noteDialog(line, drawDraft) }),
           el('button', { class: 'btn btn--quiet btn--sm', text: tr('Remove'),
                          onClick: () => { draft.splice(index, 1); drawDraft(); } })
@@ -612,6 +613,9 @@ async function orderScreen(t, onClose) {
         line.notes ? el('div', { class: 'line__meta kot-line__note', text: line.notes }) : null
       ]));
     });
+    /* Adding the first item is what moves you from "pick items" to "send
+       to the kitchen", so the steps have to follow the draft too. */
+    drawSteps();
     drawActions();
   }
 
@@ -745,7 +749,15 @@ async function orderScreen(t, onClose) {
         for (const k of (result.kots || (result.kot ? [result.kot] : []))) printKot(k);
       }
       drawDraft();
-      await loadOrder();
+      /* The server already sent back the running state, so the screen
+         redraws now rather than after a second round trip. */
+      if (result.open_lines) {
+        openLines = result.open_lines;
+        kots = result.all_kots || kots;
+        drawRunning(result.preview);
+      } else {
+        await loadOrder();
+      }
     } catch (err) {
       if (err instanceof ApiError && err.isQueued) {
         toastWarn(err.message); draft.length = 0; drawDraft();
