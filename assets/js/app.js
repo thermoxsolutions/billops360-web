@@ -567,12 +567,29 @@ function showAuth() {
      the phone has already answered which shop it belongs to. */
   if (deviceJoined()) {
     renderStaffPicker(root(), {
-      onSignedIn: () => showApp(),
+      onSignedIn: () => startFresh(),
       onUseEmail: () => renderLogin(root())
     });
     return;
   }
   renderLogin(root());
+}
+
+/**
+ * Open the app where the person who just signed in belongs.
+ *
+ * A shared phone keeps the last screen in its address bar, so a waiter
+ * signing in after a cashier landed on whatever the cashier had open -
+ * Settings, usually - instead of the floor plan. Their role says where
+ * they work; the previous shift's hash does not.
+ */
+function startFresh() {
+  if (location.hash && location.hash !== '#/') {
+    /* Replace rather than push, so Back does not go to the last person's
+       screen, and let the router pick the landing from the empty hash. */
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+  return showApp();
 }
 
 async function showApp() {
