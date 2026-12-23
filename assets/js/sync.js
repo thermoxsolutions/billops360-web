@@ -84,15 +84,20 @@ export async function pull({ quiet = true } = {}) {
       action: DATASETS[name].action,
       payload: DATASETS[name].payload
     }));
-    let envelope;
+    let results;
     try {
-      envelope = await api.batch(calls, { quiet });
+      /* api.batch already unwraps to the array of per-call envelopes. */
+      results = await api.batch(calls, { quiet });
     } catch (err) {
       failed.push(...group);
       state.last_error = err.message || String(err);
       continue;
     }
-    const results = (envelope && envelope.results) || [];
+    if (!Array.isArray(results)) results = [];
+    if (results.length !== group.length) {
+      state.last_error = 'The server answered ' + results.length
+        + ' of ' + group.length + ' requests.';
+    }
     for (let i = 0; i < group.length; i++) {
       const result = results[i];
       if (result && result.ok) {
