@@ -99,7 +99,7 @@ export function renderLogin(mount) {
       const data = await api.request('login', { email: e, password: p },
                                      { allowQueue: false, retries: 1 });
       setSession(data);
-      toastOk(`Namaste, ${(data.user && data.user.full_name) || ''}`.trim());
+      toastOk(tr('Welcome, {name}.', { name: (data.user && data.user.full_name) || '' }));
       if (data.must_reset) {
         await forceChangePassword();
       }
@@ -114,6 +114,20 @@ export function renderLogin(mount) {
   });
 
   const foot = el('div', { class: 'auth__foot' }, [
+    /* The way staff get on. An owner signs in with an email; a waiter
+       should never have to type one on a phone. */
+    el('button', { class: 'auth__link', type: 'button',
+                   text: tr('Staff? Join with a shop code'),
+                   onClick: async () => {
+                     const { renderJoin, renderStaffPicker } = await import('./device.js');
+                     renderJoin(mount, {
+                       onDone: () => renderStaffPicker(mount, {
+                         onSignedIn: (data) => onSignedIn(data),
+                         onUseEmail: () => renderLogin(mount)
+                       }),
+                       onCancel: () => renderLogin(mount)
+                     });
+                   } }),
     el('button', { class: 'auth__link', type: 'button', text: tr('Forgot password?'),
                    onClick: () => renderForgot(mount) }),
     el('button', { class: 'auth__link', type: 'button', text: tr('New business? Sign up'),
@@ -121,7 +135,7 @@ export function renderLogin(mount) {
   ]);
 
   clear(mount).appendChild(
-    authShell('Welcome back', tr('Sign in to your business account.'), form, foot)
+    authShell(tr('Welcome back'), tr('Sign in to your business account.'), form, foot)
   );
   email.focus();
 }

@@ -78,11 +78,14 @@ function setBusy(delta) {
   emitApi('busy', inFlight > 0);
 }
 
-async function send(action, payload, { signal } = {}) {
+async function send(action, payload, { signal, token: override } = {}) {
   const body = JSON.stringify({
     action,
     payload: payload || {},
-    session_token: token(),
+    /* A phone that has joined the shop but has nobody signed in on it holds
+       a device token instead of a session, and it is kept apart from the
+       session so that signing out does not take the phone off the shop. */
+    session_token: override || token(),
     client_id: clientId(),
     client_hint: navigator.userAgent.slice(0, 110)
   });
@@ -289,7 +292,7 @@ export const api = {
    */
   async request(action, payload = {}, opts = {}) {
     const { retries = CONFIG.RETRY_ATTEMPTS, allowQueue = true, signal = null,
-            quiet = false } = opts;
+            quiet = false, token: asToken = null } = opts;
 
     const body = Object.assign({}, payload);
     if (isQueueable(action) && !body.idempotency_key) body.idempotency_key = uuid();
@@ -310,7 +313,7 @@ export const api = {
       let lastErr = null;
       for (let attempt = 0; attempt <= retries; attempt += 1) {
         try {
-          const envelope = await send(action, body, { signal });
+          const envelope = await send(action, body, { signal, token: asToken });
 
           if (envelope && envelope.ok) {
             if (envelope.meta) emitApi('meta', envelope.meta);

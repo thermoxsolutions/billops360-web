@@ -20,6 +20,7 @@ import { icon } from './icons.js';
 import * as localdb from './localdb.js';
 import { configureSync, syncNow, startAutoSync, syncState } from './sync.js';
 import { renderLogin, initAuth, logout, forceChangePassword } from './auth.js';
+import { renderStaffPicker, deviceJoined } from './device.js';
 import { ROLE_LABEL } from './routes.js';
 
 /* ======================================================================
@@ -538,10 +539,21 @@ function showShortcutHelp() {
 function showAuth() {
   shell = null;
   currentKey = '';
-  shell = null;
   navSignature = '';
   clear(root());
   document.body.classList.remove('nav-open');
+
+  /* A phone that is already on a shop's account goes straight to the name
+     and PIN screen. Asking a waiter for an email address at the start of
+     every shift is the thing this whole arrangement exists to avoid, and
+     the phone has already answered which shop it belongs to. */
+  if (deviceJoined()) {
+    renderStaffPicker(root(), {
+      onSignedIn: () => showApp(),
+      onUseEmail: () => renderLogin(root())
+    });
+    return;
+  }
   renderLogin(root());
 }
 

@@ -1,0 +1,369 @@
+/******************************************************************************
+ * BillOps360 - Code_Devices.gs
+ * ---------------------------------------------------------------------------
+ * Putting a waiter's phone on the shop's account.
+ *
+ * A waiter should not be typing an email address and a password on a phone at
+ * the start of every shift, and a shop should not be handing its owner login
+ * around the floor. So joining happens in two moves that answer two different
+ * questions:
+ *
+ *   1. Is this phone allowed on this shop's account at all?
+ *      A manager generates a short code that lives for twenty minutes and
+ *      works once. Typing it binds the phone to the shop and nothing more.
+ *
+ *   2. Who is holding the phone right now?
+ *      The waiter picks their name and types their PIN. That is the part that
+ *      happens every shift, and it is four digits.
+ *
+ * Splitting it this way is what keeps a shared code from becoming a permanent
+ * key to the till. The device token on its own can do exactly two things: list
+ * the names of staff who have a PIN, and attempt a PIN sign-in. It cannot read
+ * a bill, see a figure, or change anything - so a lost phone is a phone, not a
+ * breach. The guard that enforces that lives in handleRequest_, which refuses
+ * a device-scoped session on any route that has not explicitly opted in.
+ *****************************************************************************/
+
+var DEVICE_ROLE = 'DEVICE';
+
+/* No I, O, 0 or 1: the code gets read off one screen and typed into another,
+   usually in a kitchen doorway, and those four are where that goes wrong. */
+var DEVICE_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+var DEVICE_CODE_LEN = 6;
+var DEVICE_CODE_TTL_MIN = 20;
+var DEVICE_CODE_PURPOSE = 'DEVICE_JOIN';
+
+/* A phone stays on the account across shifts; only the person signs out. */
+var DEVICE_SESSION_HOURS = 24 * 120;
+
+/* A four digit PIN is 10,000 guesses, so the attempt limit is the only thing
+   standing between a stolen phone and the till. */
+var DEVICE_PIN_MAX_TRIES = 8;
+var DEVICE_PIN_WINDOW_MIN = 10;
+
+function deviceCode_() {
+  var out = '';
+  for (var i = 0; i < DEVICE_CODE_LEN; i++) {
+    out += DEVICE_CODE_CHARS.charAt(Math.floor(Math.random() * DEVICE_CODE_CHARS.length));
+  }
+  return out;
+}
+
+function normalizeDeviceCode_(raw) {
+  return str_(raw).toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+/**
+ * ACTION device_code_create - a manager asks for a code to put a phone on.
+ */
+function api_deviceCodeCreate_(payload, ctx) {
+  var repo = Repo_Master();
+  var code = deviceCode_();
+  var salt = newSalt_();
+  var now = new Date();
+
+  repo.append(MT.OTPS, {
+    otp_id: newId_('DEV', 6),
+    purpose: DEVICE_CODE_PURPOSE,
+    email: '',
+    mobile: '',
+    otp_hash: hashSecret_(code, salt),
+    otp_salt: salt,
+    payload_json: jsonString_({
+      tenant_id: ctx.tenant_id,
+      label: str_(payload.label).substring(0, 60),
+      created_by: ctx.user_id
+    }),
+    attempts: 0,
+    max_attempts: 5,
+    expires_at: nowIso_(addMinutes_(now, DEVICE_CODE_TTL_MIN)),
+    consumed_at: '',
+    created_at: nowIso_(now),
+    client_hint: ''
+  });
+
+  masterAudit_({
+    tenant_id: ctx.tenant_id, user_id: ctx.user_id,
+    action: 'DEVICE_CODE_CREATE', entity: 'DEVICE',
+    new_value: str_(payload.label) || 'unnamed device'
+  });
+
+  return ok_({
+    code: code,
+    expires_at: nowIso_(addMinutes_(now, DEVICE_CODE_TTL_MIN)),
+    valid_minutes: DEVICE_CODE_TTL_MIN
+  }, {}, 'Type this code into the phone within ' + DEVICE_CODE_TTL_MIN + ' minutes.');
+}
+
+/**
+ * ACTION device_join - a phone types the code and joins the shop.
+ *
+ * Public, because the phone has nothing yet. Rate limited hard, because this
+ * is the one door into a shop that needs no credential of its own.
+ */
+function api_deviceJoin_(payload, ctx) {
+  var code = normalizeDeviceCode_(payload.code);
+  if (code.length !== DEVICE_CODE_LEN) {
+    throw appError_(CODE.VALIDATION_ERROR,
+      'A join code is ' + DEVICE_CODE_LEN + ' characters.');
+  }
+  rateLimit_('device_join', str_(ctx.client_hint) + '|' + code.substring(0, 2));
+
+  var repo = Repo_Master();
+  var now = new Date();
+
+  /* Codes are salted, so there is nothing to look up by: the live ones have
+     to be walked. They expire in twenty minutes and are consumed on use, so
+     this set stays in the low single digits in practice. */
+  var live = repo.query(MT.OTPS, function (row) {
+    return str_(row.purpose) === DEVICE_CODE_PURPOSE &&
+           !str_(row.consumed_at) &&
+           parseIso_(row.expires_at) > now;
+  });
+
+  var match = null;
+  for (var i = 0; i < live.length; i++) {
+    if (verifyCredential_(code, live[i].otp_hash, live[i].otp_salt)) {
+      match = live[i];
+      break;
+    }
+  }
+  if (!match) {
+    throw appError_(CODE.UNAUTHORIZED,
+      'That code is wrong or has expired. Ask for a new one.');
+  }
+
+  var meta = jsonParse_(match.payload_json, {}) || {};
+  var tenant = loadTenant_(str_(meta.tenant_id));
+  if (!tenant) throw appError_(CODE.UNAUTHORIZED, 'That shop is no longer available.');
+
+  repo.updateWhere(MT.OTPS, 'otp_id', match.otp_id, { consumed_at: nowIso_(now) });
+
+  /* A device session carries the shop but no person. Who is holding the
+     phone is settled separately, by PIN, and can change through the day. */
+  var made = createSession_({
+    user_id: '',
+    tenant_id: tenant.tenant_id,
+    role: DEVICE_ROLE,
+    email: '',
+    full_name: str_(meta.label) || 'Shop device'
+  }, { hours: DEVICE_SESSION_HOURS, scope: 'DEVICE',
+       client_hint: str_(ctx.client_hint) });
+
+  masterAudit_({
+    tenant_id: tenant.tenant_id, user_id: str_(meta.created_by),
+    action: 'DEVICE_JOINED', entity: 'DEVICE',
+    new_value: str_(meta.label) || 'unnamed device'
+  });
+
+  return ok_({
+    device_token: made.token,
+    business_name: str_(tenant.business_name),
+    label: str_(meta.label)
+  }, {}, 'This device is now on ' + str_(tenant.business_name) + '.');
+}
+
+/**
+ * ACTION device_staff - who can sign in on this phone.
+ *
+ * Names only. No contact details, no figures, nothing about the business,
+ * because this is the one call a device token can make before anyone has
+ * proved who they are.
+ */
+function api_deviceStaff_(payload, ctx) {
+  var users = Repo_Master().query(MT.USERS, function (u) {
+    return str_(u.tenant_id) === ctx.tenant_id &&
+           str_(u.status) === 'ACTIVE' &&
+           str_(u.pin_hash) !== '';
+  });
+
+  var out = [];
+  for (var i = 0; i < users.length; i++) {
+    out.push({
+      user_id: str_(users[i].user_id),
+      full_name: str_(users[i].full_name),
+      role: str_(users[i].role)
+    });
+  }
+  out.sort(function (a, b) { return a.full_name < b.full_name ? -1 : 1; });
+
+  return ok_({ staff: out, business_name: str_(ctx.tenant.business_name) });
+}
+
+/**
+ * ACTION device_sign_in - the waiter picks their name and types their PIN.
+ */
+function api_deviceSignIn_(payload, ctx) {
+  requireFields_(payload, ['user_id', 'pin']);
+  var pin = str_(payload.pin).replace(/\D/g, '');
+  var userId = str_(payload.user_id);
+
+  /* Counted per device and per person, so one phone cannot be used to work
+     through every staff member's PIN in turn. */
+  var tries = deviceTries_(ctx.session.session_id, userId);
+  if (tries >= DEVICE_PIN_MAX_TRIES) {
+    throw appError_(CODE.RATE_LIMITED,
+      'Too many wrong PINs on this device. Try again in '
+      + DEVICE_PIN_WINDOW_MIN + ' minutes, or ask a manager.');
+  }
+
+  var users = Repo_Master().query(MT.USERS, function (u) {
+    return str_(u.user_id) === userId &&
+           str_(u.tenant_id) === ctx.tenant_id &&
+           str_(u.status) === 'ACTIVE';
+  });
+  var user = users[0];
+
+  /* The same refusal whether the person does not exist or the PIN is wrong:
+     a different message would turn this into a way to enumerate staff. */
+  if (!user || !verifyCredential_(pin, user.pin_hash, user.pin_salt)) {
+    deviceTriesBump_(ctx.session.session_id, userId);
+    throw appError_(CODE.UNAUTHORIZED, 'That PIN is not right.');
+  }
+
+  deviceTriesClear_(ctx.session.session_id, userId);
+
+  var made = createSession_(user, { client_hint: 'device:' + ctx.session.session_id });
+
+  masterAudit_({
+    tenant_id: ctx.tenant_id, user_id: user.user_id,
+    action: 'DEVICE_SIGN_IN', entity: 'USER', entity_id: user.user_id,
+    new_value: str_(user.full_name) + ' (' + str_(user.role) + ')'
+  });
+
+  return ok_({
+    session_token: made.token,
+    user: {
+      user_id: str_(user.user_id), full_name: str_(user.full_name),
+      role: str_(user.role), email: str_(user.email)
+    },
+    expires_at: made.session.expires_at
+  }, {}, 'Welcome, ' + str_(user.full_name) + '.');
+}
+
+function deviceTriesKey_(sessionId, userId) {
+  return cacheKey_('devpin', sessionId, sha256b64_(str_(userId)).substring(0, 12));
+}
+
+function deviceTries_(sessionId, userId) {
+  var raw = cache_().get(deviceTriesKey_(sessionId, userId));
+  return raw ? Number(raw) : 0;
+}
+
+function deviceTriesBump_(sessionId, userId) {
+  var key = deviceTriesKey_(sessionId, userId);
+  var c = cache_();
+  var next = (c.get(key) ? Number(c.get(key)) : 0) + 1;
+  c.put(key, String(next), DEVICE_PIN_WINDOW_MIN * 60);
+}
+
+function deviceTriesClear_(sessionId, userId) {
+  cache_().remove(deviceTriesKey_(sessionId, userId));
+}
+
+/**
+ * ACTION device_list - the devices a shop has put on its account.
+ */
+function api_deviceList_(payload, ctx) {
+  var now = new Date();
+  var rows = Repo_Master().query(MT.SESSIONS, function (s) {
+    return str_(s.tenant_id) === ctx.tenant_id &&
+           str_(s.scope) === 'DEVICE' &&
+           !bool_(s.revoked) &&
+           parseIso_(s.expires_at) > now;
+  });
+
+  var out = [];
+  for (var i = 0; i < rows.length; i++) {
+    out.push({
+      session_id: str_(rows[i].session_id),
+      label: str_(rows[i].full_name),
+      joined_at: str_(rows[i].issued_at),
+      last_seen_at: str_(rows[i].last_seen_at)
+    });
+  }
+  out.sort(function (a, b) { return a.last_seen_at < b.last_seen_at ? 1 : -1; });
+  return ok_({ devices: out, count: out.length });
+}
+
+/**
+ * ACTION device_revoke - take a phone off the account.
+ *
+ * The one thing a shop needs when a phone is lost or a waiter leaves, so it
+ * is a single tap and takes effect on that device's next call.
+ */
+function api_deviceRevoke_(payload, ctx) {
+  requireFields_(payload, ['session_id']);
+  var repo = Repo_Master();
+  var row = repo.findOne(MT.SESSIONS, 'session_id', str_(payload.session_id));
+
+  if (!row || str_(row.tenant_id) !== ctx.tenant_id || str_(row.scope) !== 'DEVICE') {
+    throw appError_(CODE.NOT_FOUND, 'That device is not on this account.');
+  }
+
+  repo.updateWhere(MT.SESSIONS, 'session_id', row.session_id,
+                   { revoked: true, revoked_at: nowIso_(ctx.now) });
+  cacheDrop_(cacheKey_('sess', str_(row.token_hash)));
+
+  masterAudit_({
+    tenant_id: ctx.tenant_id, user_id: ctx.user_id,
+    action: 'DEVICE_REVOKED', entity: 'DEVICE', entity_id: row.session_id,
+    old_value: str_(row.full_name)
+  });
+
+  return ok_({ session_id: row.session_id },
+             {}, 'That device can no longer sign anyone in.');
+}
+
+/**
+ * ACTION staff_set_pin - the PIN a person types to sign in on a shop device.
+ *
+ * With no user_id this sets the caller's own PIN, which any member of staff
+ * may do. With one it sets somebody else's, which only a manager may do -
+ * that is how a waiter gets a PIN in the first place, before they have any
+ * way to sign in and choose one themselves.
+ *
+ * It is the same field the manager PIN uses, so a manager's PIN keeps
+ * authorising voids and overrides as well as signing them in.
+ */
+function api_staffSetPin_(payload, ctx) {
+  requireFields_(payload, ['pin']);
+  var pin = str_(payload.pin).replace(/\D/g, '');
+  if (pin.length < 4 || pin.length > 6) {
+    throw appError_(CODE.VALIDATION_ERROR, 'A PIN is 4 to 6 digits.');
+  }
+  /* 1234, 0000, 1111: the PINs that get guessed first on a phone left on a
+     counter. Refusing them here costs the shop nothing. */
+  if (/^(\d)\1+$/.test(pin) || pin === '1234' || pin === '4321'
+      || pin === '123456' || pin === '654321') {
+    throw appError_(CODE.VALIDATION_ERROR,
+      'That PIN is too easy to guess. Pick another.');
+  }
+
+  var target = str_(payload.user_id) || ctx.session.user_id;
+  if (target !== ctx.session.user_id
+      && ctx.role !== ROLE.OWNER && ctx.role !== ROLE.MANAGER) {
+    throw appError_(CODE.FORBIDDEN, 'Only a manager can set someone else\'s PIN.');
+  }
+
+  var repo = Repo_Master();
+  var user = repo.findOne(MT.USERS, 'user_id', target);
+  if (!user || str_(user.tenant_id) !== ctx.tenant_id) {
+    throw appError_(CODE.NOT_FOUND, 'That person is not on this account.');
+  }
+
+  var cred = makeCredential_(pin);
+  repo.updateWhere(MT.USERS, 'user_id', target, {
+    pin_hash: cred.hash, pin_salt: cred.salt, updated_at: nowIso_(ctx.now)
+  });
+
+  tenantAudit_(ctx, {
+    module: 'STAFF', action: target === ctx.session.user_id ? 'PIN_SET' : 'PIN_SET_FOR',
+    entity: 'USER', entity_id: target, new_value: str_(user.full_name)
+  });
+
+  return ok_({ user_id: target },
+             {}, target === ctx.session.user_id
+                   ? 'Your PIN is saved.'
+                   : str_(user.full_name) + ' can now sign in with that PIN.');
+}

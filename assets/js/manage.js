@@ -16,7 +16,7 @@ import {
 import {
   el, clear, input, select, textarea, field, table, money, badge, toastOk,
   toastErr, modal, emptyState, spinner, normalizeMobile, prettyMobile,
-  fmtDateTime, debounce, confirmBox, hasLocalDb
+  fmtDateTime, debounce, confirmBox, promptBox, hasLocalDb
 } from './core.js';
 import {
   printerPrefs, savePrinterPrefs, bluetoothSupported, builtInLikely,
@@ -248,6 +248,8 @@ async function renderSettings(mount, params, ctx) {
       blurb: 'What you pay for, and what you can add.' },
     { key: 'staff', name: 'Staff & roles', icon: 'people',
       blurb: 'Who can sign in, and what each person may do.' },
+    { key: 'devices', name: 'Staff devices', icon: 'people',
+      blurb: 'Put a waiter phone on this account, or take one off.' },
     { key: 'sync', name: 'Offline & sync', icon: 'refresh',
       blurb: 'What this device holds, and when it last spoke to the server.' },
     { key: 'printing', name: 'Printing', icon: 'print',
@@ -463,6 +465,10 @@ async function renderSettings(mount, params, ctx) {
           el('button', { class: 'btn btn--primary', text: tr('Open staff'),
                          onClick: () => go('STAFF') })
         );
+      } else if (section === 'devices') {
+        const host = el('div');
+        clear(paneBox).appendChild(host);
+        await drawDevices(host);
       } else if (section === 'sync') {
         clear(paneBox).appendChild(drawSync());
       } else if (section === 'printing') {
@@ -490,6 +496,97 @@ async function renderSettings(mount, params, ctx) {
    * section says so plainly rather than leaving someone wondering why
    * their choice did not reach the other till.
    */
+  /**
+   * The phones a shop has put on its account.
+   *
+   * The code is deliberately large on screen: it gets read out across a
+   * counter to someone holding a phone, and a six character code in body
+   * text is misread often enough to be worth the space.
+   */
+  async function drawDevices(host) {
+    const codeBox = el('div', { class: 'joincode', style: 'display:none' });
+    const listBox = el('div', { class: 'mt-4' });
+
+    const makeBtn = el('button', { class: 'btn btn--primary', text: tr('Add a phone') });
+    makeBtn.addEventListener('click', async () => {
+      const label = await promptBox(tr('What should this phone be called?'),
+                                    { placeholder: tr('Floor phone 1') });
+      if (label === null) return;
+      busy(makeBtn, true, tr('Making a code\u2026'));
+      try {
+        const data = await api.request('device_code_create', { label });
+        clear(codeBox);
+        codeBox.style.display = 'block';
+        codeBox.append(
+          el('p', { class: 'faint', text: tr('On the phone, open this app and tap '
+                    + '\u201CStaff? Join with a shop code\u201D.') }),
+          el('div', { class: 'joincode__code', text: data.code }),
+          el('p', { class: 'faint',
+                    text: tr('Works once, for the next {n} minutes.',
+                             { n: data.valid_minutes }) })
+        );
+        refresh();
+      } catch (err) {
+        toastErr(err.message);
+      } finally {
+        busy(makeBtn, false);
+      }
+    });
+
+    host.append(
+      el('div', { class: 'set-head' }, [
+        el('h3', { text: tr('Staff devices') }),
+        el('p', { class: 'faint',
+                  text: tr('A phone joins once with a code. After that each person '
+                         + 'signs in with their own PIN, so you never share a password.') })
+      ]),
+      el('div', { class: 'btn-row' }, [makeBtn]),
+      codeBox,
+      listBox
+    );
+
+    await refresh();
+
+    async function refresh() {
+      clear(listBox).appendChild(el('p', { class: 'faint', text: tr('Loading\u2026') }));
+      try {
+        const data = await api.request('device_list', {});
+        clear(listBox);
+        if (!data.devices.length) {
+          listBox.appendChild(el('p', { class: 'faint',
+            text: tr('No phones are on this account yet.') }));
+          return;
+        }
+        for (const d of data.devices) {
+          listBox.appendChild(el('div', { class: 'set-row' }, [
+            el('div', {}, [
+              el('div', { class: 'set-row__label', text: d.label || tr('Unnamed phone') }),
+              el('div', { class: 'set-row__help',
+                          text: tr('Last used {when}',
+                                   { when: d.last_seen_at
+                                       ? fmtDateTime(d.last_seen_at) : tr('never') }) })
+            ]),
+            el('button', { class: 'btn btn--danger', text: tr('Remove'),
+                           onClick: async (ev) => {
+                             if (!await confirmBox(
+                               tr('Remove {name}? Nobody will be able to sign in on it.',
+                                  { name: d.label || tr('this phone') }),
+                               { danger: true, okLabel: tr('Yes, remove') })) return;
+                             busy(ev.currentTarget, true);
+                             try {
+                               await api.request('device_revoke', { session_id: d.session_id });
+                               toastOk(tr('That phone is off the account.'));
+                               refresh();
+                             } catch (err) { toastErr(err.message); }
+                           } })
+          ]));
+        }
+      } catch (err) {
+        clear(listBox).appendChild(el('p', { class: 'banner banner--err', text: err.message }));
+      }
+    }
+  }
+
   function drawPrinting() {
     const current = printerPrefs();
     const box = el('div', {}, [

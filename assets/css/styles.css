@@ -743,6 +743,78 @@ body.is-offline .offline-pill { display: block; }
 
 /* Big tap targets for a question asked once on a handheld, where a radio
    button is a 12 px circle and nobody hits it first time. */
+/* A join code is read out across a counter to somebody holding a phone.
+   Six characters in body text get misread often enough to be worth this
+   much space. */
+.joincode {
+  margin-top: var(--sp-3); padding: var(--sp-4);
+  border: 1.5px dashed var(--accent); border-radius: var(--radius);
+  background: var(--bg-sunken); text-align: center;
+}
+.joincode__code {
+  margin: var(--sp-2) 0; font-size: 2.5rem; font-weight: 760;
+  letter-spacing: 0.22em; font-family: var(--font-mono, monospace);
+  color: var(--text);
+}
+
+/* ---- putting a phone on a shop's account ---------------------------- */
+
+/* Six boxes instead of one field: the length is obvious without being
+   told, and a mistyped character is one tap to fix. */
+.code-row { display: flex; gap: 8px; justify-content: center; margin: var(--sp-3) 0; }
+.code-box {
+  width: 46px; height: 58px; text-align: center;
+  font-size: 1.5rem; font-weight: 700; font-family: var(--font-mono, monospace);
+  text-transform: uppercase; color: var(--text);
+  background: var(--bg-raised); border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+.code-box:focus { outline: 0; border-color: var(--accent); }
+
+/* Who is holding the phone. Big targets, because this is tapped with a
+   thumb while standing up. */
+.who-grid {
+  display: grid; gap: 8px; margin-top: var(--sp-3);
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+}
+.who {
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 14px 10px; cursor: pointer; font: inherit; color: var(--text);
+  background: var(--bg-raised); border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius); min-height: 104px; justify-content: center;
+}
+.who:hover { border-color: var(--accent); }
+.who--chosen { cursor: default; margin-bottom: var(--sp-3); }
+.who__initials {
+  width: 42px; height: 42px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--accent); color: var(--accent-text);
+  font-weight: 720; font-size: 1rem; letter-spacing: 0.02em;
+}
+.who__name { font-weight: 640; font-size: 0.92rem; text-align: center; }
+.who__role { font-size: 0.72rem; color: var(--text-faint); }
+
+.pin-dots { display: flex; gap: 10px; justify-content: center; margin: var(--sp-3) 0; }
+.pin-dot {
+  width: 13px; height: 13px; border-radius: 50%;
+  border: 1.5px solid var(--border-strong); background: transparent;
+}
+.pin-dot.is-on { background: var(--accent); border-color: var(--accent); }
+/* The fifth and sixth only matter to people who chose a longer PIN. */
+.pin-dot.is-spare { opacity: 0.3; }
+
+.pin-pad {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+  max-width: 300px; margin: 0 auto;
+}
+.pin-key {
+  padding: 16px 0; font: inherit; font-size: 1.32rem; font-weight: 620;
+  color: var(--text); background: var(--bg-raised); cursor: pointer;
+  border: 1.5px solid var(--border-strong); border-radius: var(--radius);
+}
+.pin-key:active { background: var(--accent); color: var(--accent-text); }
+.pin-key--soft { font-size: 0.92rem; font-weight: 560; color: var(--text-faint); }
+
 .pick-row { display: flex; gap: var(--sp-2); margin-top: var(--sp-2); }
 .pick-row--stack { flex-direction: column; }
 .pick {

@@ -1571,6 +1571,20 @@ function handleRequest_(body) {
     throw appError_(access.code, access.message, { access: access });
   }
 
+  /* A phone that has joined the shop but has nobody signed in on it holds a
+     device session. It is deliberately almost powerless: it may list the
+     staff who have a PIN and attempt a sign-in, and nothing else. Routes
+     opt in with device:true; every other route refuses it, including the
+     ones that carry no role list and would otherwise be open to any
+     signed-in session. */
+  if (session.role === DEVICE_ROLE) {
+    if (!route.device) {
+      throw appError_(CODE.UNAUTHORIZED,
+        'Sign in on this device before using the app.');
+    }
+    return route.fn(payload, ctx);
+  }
+
   /* A Super Admin inside a read-only Support View bypasses the tenant role
      matrix for reads only; every write is refused a few lines below. */
   var supportView = (session.role === ROLE.SUPER_ADMIN && session.scope === 'SUPPORT_READONLY');
@@ -1627,6 +1641,7 @@ function ROUTES_() {
     'signup_resend_otp':      { auth: 'none', fn: api_signupResendOtp_ },
     'signup_verify_otp':      { auth: 'none', fn: api_signupVerifyOtp_ },
     'login':                  { auth: 'none', fn: api_login_ },
+    'device_join':            { auth: 'none', fn: api_deviceJoin_ },
     'forgot_password_start':  { auth: 'none', fn: api_forgotPasswordStart_ },
     'forgot_password_verify': { auth: 'none', fn: api_forgotPasswordVerify_ },
 
@@ -1635,6 +1650,16 @@ function ROUTES_() {
     'logout':                 { auth: 'session', fn: api_logout_ },
     'change_password':        { auth: 'session', fn: api_changePassword_ },
     'set_manager_pin':        { auth: 'session', roles: MGMT, fn: api_setManagerPin_ },
+
+    /* ---------- staff devices ----------------------------------------- *
+     * device:true marks the two calls a phone may make before anyone has
+     * proved who they are. Everything else refuses a device session. */
+    'staff_set_pin':          { auth: 'session', fn: api_staffSetPin_ },
+    'device_code_create':     { auth: 'session', roles: MGMT, fn: api_deviceCodeCreate_ },
+    'device_staff':           { auth: 'session', device: true, fn: api_deviceStaff_ },
+    'device_sign_in':         { auth: 'session', device: true, fn: api_deviceSignIn_ },
+    'device_list':            { auth: 'session', roles: MGMT, fn: api_deviceList_ },
+    'device_revoke':          { auth: 'session', roles: MGMT, fn: api_deviceRevoke_ },
 
     /* ---------- billing / renewal (must work while expired) ------------ */
     'billing_status':         { auth: 'session', fn: api_billingStatus_ },
