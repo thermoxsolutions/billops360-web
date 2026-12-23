@@ -1278,6 +1278,17 @@ export const HI = {
   'Waiting for network': 'नेटवर्क का इंतज़ार',
   'Finishing the KOT…': 'KOT पूरा हो रहा है…',
   'This KOT has not reached the server yet. Settle it once you are back online.': 'यह KOT अभी सर्वर तक नहीं पहुँचा है। नेटवर्क आने पर सेटल करें।',
+  'That is not valid JSON.': 'यह मान्य JSON नहीं है।',
+  'You are not allowed to do that.': 'आपको यह करने की अनुमति नहीं है।',
+  'how many guests?': 'कितने लोग?',
+  'Less spicy': 'कम तीखा',
+  'Jain': 'जैन',
+  'No onion': 'बिना प्याज़',
+  'Extra hot': 'ज़्यादा गरम',
+  'Parcel': 'पार्सल',
+  'Switched off by a manager': 'मैनेजर ने बंद किया',
+  'Switched on by a manager': 'मैनेजर ने चालू किया',
+  '{list} are not counted here.': '{list} इसमें नहीं गिने जाते।',
 };
 
 export default HI;

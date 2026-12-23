@@ -192,7 +192,7 @@ function askGuests(t) {
     const guests = input({ type: 'number', min: '1', class: 'input input--num input--big',
                            value: String(t.capacity || 2) });
     modal({
-      title: `${t.table_name} \u00B7 kitne log?`, width: '340px',
+      title: `${t.table_name} \u00B7 ${tr('how many guests?')}`, width: '340px',
       body: el('div', {}, [field(tr('Guests'), guests)]),
       onClose: (v) => { if (v !== true) resolve(null); },
       actions: [
@@ -909,7 +909,8 @@ function variantDialog(m, variants, onPick) {
 
 function noteDialog(line, redraw) {
   const note = input({ value: line.notes || '', placeholder: tr('For example: less spicy, Jain') });
-  const quick = ['Kam mirchi', tr('More spicy'), 'Jain', 'Bina pyaaz', 'Extra garam', 'Parcel'];
+  const quick = [tr('Less spicy'), tr('More spicy'), tr('Jain'), tr('No onion'),
+                 tr('Extra hot'), tr('Parcel')];
   modal({
     title: `Note \u00B7 ${line.name}`, width: '420px',
     body: el('div', {}, [

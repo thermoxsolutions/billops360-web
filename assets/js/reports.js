@@ -638,7 +638,7 @@ async function renderReports(mount, params, ctx) {
         el('div', { class: 'banner banner--ok' }, [
           el('span', { class: 'banner__text',
                        text: tr('This pack is anonymised -') + (excluded.length
-                         ? excluded.join(', ') + ' isme nahi jaate.'
+                         ? tr('{list} are not counted here.', { list: excluded.join(', ') })
                          : tr('personal details are not included.')) })
         ]),
         el('div', { class: 'btn-row mb-3' }, [

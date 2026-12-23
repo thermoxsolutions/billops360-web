@@ -138,7 +138,8 @@ function staffDialog(existing, onSave) {
         try {
           await api.request('staff_set_status', {
             user_id: u.user_id, status: active ? 'DISABLED' : 'ACTIVE',
-            reason: active ? 'Manager ne band kiya' : 'Manager ne chalu kiya'
+            reason: active ? tr('Switched off by a manager')
+                           : tr('Switched on by a manager')
           });
           toastOk(active ? tr('Staff member disabled.') : tr('Staff member enabled.'));
           close(true); onSave();

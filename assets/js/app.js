@@ -695,7 +695,7 @@ async function boot() {
   });
 
   onApi('access:blocked', ({ message }) => {
-    toastErr(message || 'Ye kaam abhi allowed nahi hai.');
+    toastErr(message || tr('You are not allowed to do that.'));
     if (shell) handleRoute();
   });
 

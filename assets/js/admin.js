@@ -902,7 +902,7 @@ function planDialog(existing, onDone) {
           if (!code.value.trim()) { showErr(error, 'Plan code daaliye.'); return; }
           let parsedFeatures;
           try { parsedFeatures = JSON.parse(features.value || '[]'); }
-          catch (e) { showErr(error, 'Features JSON theek nahi hai.'); return; }
+          catch (e) { showErr(error, tr('That is not valid JSON.')); return; }
           const modules = {};
           for (const key of MODULE_KEYS) modules[key] = boxes[key].checked;
           try {
