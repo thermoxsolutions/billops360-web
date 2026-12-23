@@ -99,7 +99,7 @@ async function renderAdmin(mount, params, ctx) {
         tile('Active (paid)', t.active || 0),
         tile(tr('Expired'), t.expired || 0),
         tile(tr('Suspended'), t.suspended || 0),
-        tile('Aaj ke bills', t.bills_today || 0)
+        tile(tr('Bills today'), t.bills_today || 0)
       ]),
       data.recent_tenants && data.recent_tenants.length ? el('div', { class: 'card' }, [
         el('div', { class: 'card__head' }, [

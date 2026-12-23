@@ -100,7 +100,7 @@ async function renderDashboard(mount, params, ctx) {
       stat('GST liability', d.gst || money(t.gst_liability), tr('Payable to government')),
       stat('Average bill', d.average || money(t.average),
            t.discount ? `Discount ${money(t.discount)}` : ''),
-      stat('Udhaar baaki', d.khata_due || money((data.alerts || {}).khata_due),
+      stat(tr('Credit outstanding'), d.khata_due || money((data.alerts || {}).khata_due),
            tr('Owed by customers')),
       stat('Void bills', String(t.voids || 0),
            (data.alerts || {}).low_stock ? `${data.alerts.low_stock} low stock` : '')

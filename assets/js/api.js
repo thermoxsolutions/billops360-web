@@ -18,6 +18,7 @@ import { CONFIG } from './config.js';
 import { t as tr } from './i18n.js';
 import { idb, ls, uuid, sleep, toast } from './core.js';
 import * as cache from './cache.js';
+import { ROUTES } from './routes.js';
 
 /* ======================================================================
  * Errors
@@ -324,7 +325,14 @@ export const api = {
                while the old entry is still in IndexedDB reads the old
                entry - which is exactly how a staff member's access could
                be changed, saved, and come back unchanged. */
-            await cache.invalidateFor(action);
+            const dropped = await cache.invalidateFor(action);
+            /* Screens that are open and showing what this write just
+               changed. A kitchen screen that keeps a paid-for ticket on
+               it for another twelve seconds is one the kitchen is still
+               cooking and the staff are still asking about. */
+            if (ROUTES[action] && ROUTES[action].write) {
+              emitApi('wrote', { action, dropped });
+            }
             return envelope.data;
           }
 

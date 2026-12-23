@@ -2357,9 +2357,45 @@ function orderState_(ctx, orderId) {
   };
 }
 
+/**
+ * Which order a request is really about.
+ *
+ * A table owns its order, so when a table is named, what the table says
+ * wins over whatever id the till is holding. The till's copy goes stale
+ * constantly - the table was opened on another phone, a second round went
+ * through a second device, the floor plan was drawn from a cached list -
+ * and a stale id used to come back as "Order not found" with the guests
+ * standing at the counter waiting to pay.
+ */
+function resolveOrderId_(payload, ctx) {
+  var tableId = str_(payload.table_id);
+  if (tableId) {
+    var row = ctx.repo.findRow(TT.TABLES, 'table_id', tableId);
+    if (!row) throw appError_(CODE.NOT_FOUND, 'Table not found.');
+    var table = ctx.repo.getRow(TT.TABLES, row);
+    /* A merged table is billed on the one it was merged into. */
+    if (str_(table.merged_into)) {
+      var intoRow = ctx.repo.findRow(TT.TABLES, 'table_id', str_(table.merged_into));
+      if (intoRow) table = ctx.repo.getRow(TT.TABLES, intoRow);
+    }
+    var open = str_(table.current_order_id);
+    if (open) return open;
+    /* Nothing open on it. If the till also named an order, let that stand
+       so a genuine mistake is still reported as one. */
+    if (!str_(payload.order_id)) {
+      throw appError_(CODE.VALIDATION_ERROR,
+        'There is nothing open on ' + (str_(table.table_name) || 'this table') + '.');
+    }
+  }
+  var given = str_(payload.order_id);
+  if (!given) {
+    throw appError_(CODE.VALIDATION_ERROR, 'Which order? Send an order_id or a table_id.');
+  }
+  return given;
+}
+
 function api_orderGet_(payload, ctx) {
-  requireFields_(payload, ['order_id']);
-  return ok_(orderState_(ctx, str_(payload.order_id)));
+  return ok_(orderState_(ctx, resolveOrderId_(payload, ctx)));
 }
 
 /**
@@ -2371,10 +2407,9 @@ function api_orderGet_(payload, ctx) {
  *   3. Equal split          — equal_split: {parts: 4, paying_parts: 1}
  */
 function api_diningSettle_(payload, ctx) {
-  requireFields_(payload, ['order_id']);
   var repo = ctx.repo;
   var settings = settingsMap_(ctx);
-  var orderId = str_(payload.order_id);
+  var orderId = resolveOrderId_(payload, ctx);
   var open = orderOpenLines_(ctx, orderId);
   if (!open.lines.length) {
     throw appError_(CODE.VALIDATION_ERROR, 'Nothing left to settle on this order.');

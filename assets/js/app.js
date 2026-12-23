@@ -232,8 +232,18 @@ function navDefs() {
   /* `hidden` means: this user may open it, it just does not need a line in
      the sidebar. Settings links to these. Keeping them in this list is what
      makes the router allow them, so the two can never drift apart. */
+  /* Screens the owner has switched off for this particular person, on top
+     of whatever their role allows. The server refuses these calls either
+     way, but until now the app still listed them in the sidebar and let
+     them be opened - so switching someone's access off looked like it had
+     done nothing at all. This list drives both the sidebar and the router,
+     so hiding it here hides it everywhere. */
+  const denied = new Set((store.user && store.user.denied_screens) || []);
+
   const add = (key, label, iconName, visible, group, hidden) => {
-    if (visible) list.push({ key, label, icon: iconName, group, hidden: !!hidden });
+    if (visible && !denied.has(key)) {
+      list.push({ key, label, icon: iconName, group, hidden: !!hidden });
+    }
   };
 
   if (store.state.is_super_admin && !store.tenant) {
@@ -468,6 +478,9 @@ async function handleRoute() {
   shell.sub.textContent = def.subtitle ? tr(def.subtitle) : '';
   clear(shell.actions);
   shell.view.className = def.flush ? 'view view--flush' : 'view';
+  /* Which screen is actually on, as opposed to which one the hash asked
+     for. The two differ whenever the router turns a request down. */
+  shell.view.dataset.view = target;
 
   clear(shell.view);
   const banner = accessBanner();
@@ -840,6 +853,10 @@ export async function start(moduleLoaders) {
   await Promise.all(moduleLoaders.map((load) => load()));
   await boot();
 }
+
+/* What the sidebar and the router currently allow. The two are built from
+   the same list on purpose, so a test that reads it is reading both. */
+export function navKeysForTests() { return navDefs().map((d) => d.key); }
 
 export { showAuth, handleRoute, loadSettings, refreshSession };
 export default { registerView, go, shortcut, start };

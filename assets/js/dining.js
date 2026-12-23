@@ -7,7 +7,7 @@
  * jhatka khaye to bhi duplicate KOT ya duplicate bill nahi banta.
  *************************************************************************/
 
-import { api, ApiError } from './api.js';
+import { api, ApiError, onApi } from './api.js';
 import { t as tr } from './i18n.js';
 import { qrButton } from './payqr.js';
 import { refresh as syncRefresh } from './sync.js';
@@ -152,7 +152,12 @@ async function renderDining(mount, params, ctx) {
     const was = btn ? btn.textContent : '';
     if (btn) { btn.disabled = true; btn.textContent = tr('\u2026'); }
     try {
-      const state = await api.request('order_get', { order_id: orderId });
+      /* The table goes with the id. This screen is often drawn from a
+         cached floor plan, and a second round sent from another phone
+         moves the order on without this copy hearing about it - the
+         table is what the server can always resolve. */
+      const state = await api.request('order_get',
+                                      { order_id: orderId, table_id: t.table_id || '' });
       if (!state.open_lines || !state.open_lines.length) {
         toastErr(tr('Nothing left to bill on this table.'));
         return;
@@ -467,7 +472,8 @@ async function orderScreen(t, onClose) {
 
   async function loadOrder() {
     if (!orderId) { openLines = []; kots = []; drawRunning(); return; }
-    const data = await api.tryRequest('order_get', { order_id: orderId });
+    const data = await api.tryRequest('order_get',
+                                      { order_id: orderId, table_id: t.table_id || '' });
     if (!data) return;
     openLines = data.open_lines || [];
     kots = data.kots || [];
@@ -1176,6 +1182,7 @@ function settleDialog(orderId, t, openLines, onDone) {
       { label: tr('Create bill'), class: 'btn--primary', onClick: async (close) => {
           const payload = {
             order_id: orderId,
+            table_id: (t && t.table_id) || '',
             service_charge_enabled: scEnabled.checked,
             service_charge_pct: Number(scPct.value) || 0,
             packaging_charge: Number(packaging.value) || 0,
@@ -1359,13 +1366,24 @@ async function renderKds(mount, params, ctx) {
   await load();
 
   timer = setInterval(() => { load().catch(() => {}); }, 12000);
-  return () => clearInterval(timer);
+
+  /* A bill paid at the counter clears the kitchen's tickets at once,
+     rather than up to twelve seconds later. On this device the counter
+     and the kitchen screen are often the same screen. */
+  const offWrote = onApi('wrote', (ev) => {
+    if (ev && ev.action
+        && ['dining_settle', 'kot_cancel', 'kot_create', 'bill_void'].includes(ev.action)) {
+      load().catch(() => {});
+    }
+  });
+
+  return () => { clearInterval(timer); if (typeof offWrote === 'function') offWrote(); };
 }
 
 function ticketCard(k, onChange) {
   const status = String(k.status || 'NEW');
   const next = status === 'NEW' ? 'PREPARING' : (status === 'PREPARING' ? 'READY' : '');
-  const nextLabel = status === 'NEW' ? 'Banana shuru'
+  const nextLabel = status === 'NEW' ? tr('Start cooking')
                   : (status === 'PREPARING' ? tr('Mark ready') : tr('Served'));
 
   return el('div', { class: `kot-card is-${status}${k.is_late ? ' is-late' : ''}` }, [

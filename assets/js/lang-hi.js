@@ -1447,6 +1447,8 @@ export const HI = {
   'Off. Work is kept on this device until you press Sync now.': 'बंद है। जब तक आप "अभी सिंक करें" नहीं दबाते, काम इसी डिवाइस पर रहेगा।',
   'Syncing on its own again.': 'अब फिर से खुद सिंक होगा।',
   'Now only when you press Sync now. Nothing taken offline is lost.': 'अब सिर्फ़ "अभी सिंक करें" दबाने पर। ऑफ़लाइन लिया गया कुछ भी नहीं जाएगा।',
+  'Start cooking': 'बनाना शुरू करें',
+  'Bills today': 'आज के बिल',
 };
 
 export default HI;
