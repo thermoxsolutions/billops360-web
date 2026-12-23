@@ -958,8 +958,14 @@ async function renderSettings(mount, params, ctx) {
             onClick: async () => {
               paint();
               const result = await syncNow({ manual: true });
-              toastOk(result.ok ? tr('Everything is up to date.')
-                                : tr('Could not finish. It will try again on its own.'));
+              if (result.ok) toastOk(tr('Everything is up to date.'));
+              else if (result.reason === 'offline') {
+                toastErr(tr('Still no network. Nothing is lost - it goes as soon as there is one.'));
+              } else {
+                toastErr(result.reason
+                  ? tr('Could not finish: {why}', { why: result.reason })
+                  : tr('Could not finish. It will try again on its own.'));
+              }
               readQueue();
             }
           })

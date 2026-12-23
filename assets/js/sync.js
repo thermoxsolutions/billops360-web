@@ -136,8 +136,15 @@ export async function push() {
  * than a fresher copy of the price list, and pulling first would hand
  * back a stale balance that the queued bill is about to change.
  */
+let inFlight = null;
+
 export async function syncNow({ manual = false } = {}) {
-  if (state.running) return { ok: false, reason: 'already running' };
+  /* Pressing Sync now while one is already running used to answer "could
+     not finish" - a failure message for a sync that was working perfectly
+     and about to succeed. On a slow line that is the message a shopkeeper
+     sees most, about the one feature they most need to trust. Wait for
+     the one in flight and tell them how it actually went. */
+  if (inFlight) return inFlight;
   if (!navigator.onLine) {
     state.last_error = 'offline';
     announce();
@@ -147,17 +154,21 @@ export async function syncNow({ manual = false } = {}) {
   state.running = true;
   state.last_error = '';
   announce();
-  try {
-    const pushed = await push();
-    const pulled = await pull({ quiet: !manual });
-    return { ok: pulled.ok, pushed, pulled };
-  } catch (err) {
-    state.last_error = err.message || String(err);
-    return { ok: false, reason: state.last_error };
-  } finally {
-    state.running = false;
-    announce();
-  }
+  inFlight = (async () => {
+    try {
+      const pushed = await push();
+      const pulled = await pull({ quiet: !manual });
+      return { ok: pulled.ok, pushed, pulled };
+    } catch (err) {
+      state.last_error = err.message || String(err);
+      return { ok: false, reason: state.last_error };
+    } finally {
+      state.running = false;
+      inFlight = null;
+      announce();
+    }
+  })();
+  return inFlight;
 }
 
 /** Refresh one dataset on its own, after a save that changed it. */

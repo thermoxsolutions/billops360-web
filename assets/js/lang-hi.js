@@ -1449,6 +1449,8 @@ export const HI = {
   'Now only when you press Sync now. Nothing taken offline is lost.': 'अब सिर्फ़ "अभी सिंक करें" दबाने पर। ऑफ़लाइन लिया गया कुछ भी नहीं जाएगा।',
   'Start cooking': 'बनाना शुरू करें',
   'Bills today': 'आज के बिल',
+  'Still no network. Nothing is lost - it goes as soon as there is one.': 'अभी भी नेटवर्क नहीं है। कुछ भी नहीं खोया — नेटवर्क आते ही चला जाएगा।',
+  'Could not finish: {why}': 'पूरा नहीं हो सका: {why}',
 };
 
 export default HI;
