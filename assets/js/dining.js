@@ -1042,6 +1042,10 @@ function localPreviewFor(lines, over) {
 const localPreview = (lines) => localPreviewFor(lines);
 
 function settleDialog(orderId, t, openLines, onDone) {
+  /* Set once the dialog has been taken off screen, so a refusal arriving
+     afterwards knows to speak through a toast instead of an error line
+     nobody can see. */
+  let closed = false;
   const mode = select([
     { value: 'FULL', label: tr('Whole bill') },
     { value: 'ITEMS', label: tr('Split by item') },
@@ -1179,14 +1183,34 @@ function settleDialog(orderId, t, openLines, onDone) {
           }
 
           try {
-            const result = await api.request('dining_settle', payload);
+            /* The same reasoning as the retail counter: settling a table
+               takes the server the better part of half a minute, and the
+               waiter stood through all of it holding the customer's cash.
+               The money is counted and the table is done; the invoice
+               number and the receipt arrive a moment later and the floor
+               plan catches up then. */
+            const pending = api.request('dining_settle', payload);
+            closed = true;
             close(true);
+            toastOk(tr('Settling the table\u2026'));
+            onDone();
+            const result = await pending;
             toastOk(tr('Bill created: {no}', { no: (result.bill && result.bill.invoice_no) || '' }));
             openPrint(result);
             onDone();
+            return;
           } catch (err) {
             if (err instanceof ApiError && err.isQueued) {
-              close(true); toastWarn(err.message); onDone(); return;
+              if (!closed) close(true);
+              toastWarn(err.message); onDone(); return;
+            }
+            /* Already off screen, so the only place left to say it is a
+               toast - and the table is still open, so it can be settled
+               again. */
+            if (closed) {
+              toastErr(tr('That table did not settle: {why}', { why: err.message }));
+              onDone();
+              return;
             }
             showErr(error, err.message);
           }

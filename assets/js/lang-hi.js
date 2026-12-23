@@ -1353,6 +1353,8 @@ export const HI = {
   'No manager nearby? Type the shop ID and the owner gets the code by email.': 'मैनेजर पास नहीं? शॉप ID डालें, कोड मालिक के ईमेल पर चला जाएगा।',
   'Saving the bill…': 'बिल सेव हो रहा है…',
   'That bill did not save: {why}': 'वह बिल सेव नहीं हुआ: {why}',
+  'Settling the table…': 'टेबल सेटल हो रही है…',
+  'That table did not settle: {why}': 'वह टेबल सेटल नहीं हुई: {why}',
 };
 
 export default HI;
