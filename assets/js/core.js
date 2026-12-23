@@ -666,6 +666,13 @@ export function table(columns, rows, { empty = tr('No records found.'),
         class: [col.align === 'right' ? 'ta-r' : (col.align === 'center' ? 'ta-c' : ''),
                 col.class || ''].filter(Boolean).join(' ')
       });
+      /* On a phone the table turns into one card per row, and each cell
+         then has to say which column it is - a bare "₹441" under a name
+         tells nobody whether that is the price or the day's takings.
+         The stylesheet reads this back out, so the markup stays a real
+         table on a desk, where a table is the right shape. */
+      cell.dataset.label = col.label || '';
+      if (col.primary) cell.classList.add('td--primary');
       if (raw instanceof Node) cell.appendChild(raw);
       else cell.textContent = raw === null || raw === undefined ? '' : String(raw);
       tr.appendChild(cell);

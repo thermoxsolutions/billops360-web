@@ -1628,3 +1628,52 @@ body.order-open { overflow: hidden; }
   border-top: 1px solid var(--line); padding-top: .6rem;
 }
 .payqr__btn { width: 100%; margin-top: .75rem; }
+
+/* ---- Tables become cards on a phone -------------------------------- *
+ * A table is the right shape on a desk and the wrong one in a hand: a
+ * staff list 712px wide inside a 353px screen means dragging sideways to
+ * read a single row. Below 700px each row becomes its own card, with the
+ * column name beside each value - which core.js puts on every cell as a
+ * data-label for exactly this.                                          */
+@media (max-width: 700px) {
+  .table-wrap { overflow-x: visible; }
+  .table, .table tbody, .table tr, .table td { display: block; width: auto; }
+  .table thead { display: none; }
+
+  .table tr {
+    background: var(--bg-raised);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    padding: .6rem .75rem;
+    margin-bottom: .6rem;
+  }
+  .table tr:last-child { margin-bottom: 0; }
+  .table tr.is-clickable { cursor: pointer; }
+  .table tr.is-clickable:active { background: var(--bg-sunken); }
+
+  .table td {
+    display: flex; align-items: baseline; justify-content: space-between;
+    gap: 1rem; padding: .28rem 0; border: 0; text-align: left !important;
+    min-height: 0;
+  }
+  .table td::before {
+    content: attr(data-label);
+    flex: 0 0 auto;
+    color: var(--muted);
+    font-size: .78rem; font-weight: 500;
+    text-transform: uppercase; letter-spacing: .03em;
+  }
+  /* A cell with no column name, and the row's own actions, stand alone. */
+  .table td[data-label='']::before { display: none; }
+  .table td[data-label=''] { justify-content: flex-end; }
+
+  /* The first cell is the row's name: it reads as a heading, not a field. */
+  .table td:first-child {
+    font-weight: 650; font-size: 1.02rem;
+    padding-bottom: .4rem; margin-bottom: .25rem;
+    border-bottom: 1px dashed var(--line);
+  }
+  .table td:first-child::before { display: none; }
+
+  .table td .btn-row { justify-content: flex-end; }
+}
