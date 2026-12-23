@@ -103,23 +103,64 @@ async function renderDining(mount, params, ctx) {
     }
     for (const t of visible) {
       const status = String(t.status || 'FREE');
-      grid.appendChild(el('button', {
-        class: `tbl tbl--${status}`,
-        onClick: () => openTable(t)
-      }, [
-        el('div', { class: 'tbl__name', text: t.table_name }),
-        el('div', { class: 'tbl__meta',
-                    text: status === 'FREE'
-                      ? `${t.capacity || 0} seats`
-                      : `${t.guest_count || 0} guests` }),
-        status !== 'FREE' && t.open_amount
-          ? el('div', { class: 'tbl__meta strong', text: money(t.open_amount) })
+      const busy = status !== 'FREE';
+      const kots = Number(t.pending_kots) || 0;
+      const owed = Number(t.open_amount) || 0;
+
+      /* The tile is the floor plan. Standing at the table a waiter needs
+         three things off it without tapping: who is sitting there, how
+         many tickets the kitchen still has, and what the table owes. */
+      const tile = el('div', { class: `tbl tbl--${status}` }, [
+        el('button', { class: 'tbl__face', onClick: () => openTable(t) }, [
+          el('div', { class: 'tbl__name', text: t.table_name }),
+          el('div', { class: 'tbl__meta',
+                      text: busy ? `${t.guest_count || 0} guests`
+                                 : `${t.capacity || 0} seats` }),
+          busy && owed > 0
+            ? el('div', { class: 'tbl__amt', text: money(owed) })
+            : null,
+          busy && t.occupied_since
+            ? el('div', { class: 'tbl__meta',
+                          text: humanDuration((Date.now() - new Date(t.occupied_since)) / 60000) })
+            : null
+        ]),
+        kots > 0
+          ? el('span', { class: 'tbl__kots',
+                         title: tr('{n} KOT with the kitchen', { n: kots }),
+                         text: `${kots} KOT` })
           : null,
-        status !== 'FREE' && t.occupied_since
-          ? el('div', { class: 'tbl__meta',
-                        text: humanDuration((Date.now() - new Date(t.occupied_since)) / 60000) })
+        /* Billing a table was only reachable by opening the order screen
+           and hunting for the button. From the floor it is one tap. */
+        busy && owed > 0 && can('dining_settle')
+          ? el('button', { class: 'tbl__bill', text: tr('Bill'),
+                           onClick: (ev) => { ev.stopPropagation(); billTable(t, ev.currentTarget); } })
           : null
-      ]));
+      ]);
+      grid.appendChild(tile);
+    }
+  }
+
+  /* Bill a table straight from the floor plan. The settle screen needs the
+     order's lines, which only the server has, so this fetches them and
+     opens the same dialog the order screen uses - the waiter just never
+     has to walk through the menu to reach it. */
+  async function billTable(t, btn) {
+    if (!can('dining_settle')) { toastErr(whyNot('dining_settle')); return; }
+    const orderId = t.current_order_id;
+    if (!orderId) { toastErr(tr('Nothing has been ordered on this table yet.')); return; }
+    const was = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = tr('\u2026'); }
+    try {
+      const state = await api.request('order_get', { order_id: orderId });
+      if (!state.open_lines || !state.open_lines.length) {
+        toastErr(tr('Nothing left to bill on this table.'));
+        return;
+      }
+      settleDialog(orderId, t, state.open_lines, () => load());
+    } catch (err) {
+      toastErr(err.message);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = was; }
     }
   }
 

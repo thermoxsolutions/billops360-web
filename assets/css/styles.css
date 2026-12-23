@@ -784,15 +784,43 @@ body.is-offline .offline-pill { display: block; }
   display: grid; gap: var(--sp-3);
   grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
 }
+/* The tile is no longer one big button: the face opens the order and the
+   Bill button settles it, so a waiter can take payment from the floor
+   plan without walking through the menu first. */
 .tbl {
-  aspect-ratio: 1 / .82; border-radius: var(--radius);
+  position: relative; aspect-ratio: 1 / .82; border-radius: var(--radius);
   border: 1.5px solid var(--border-strong); background: var(--bg-raised);
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 3px; cursor: pointer; font: inherit; color: var(--text); padding: var(--sp-2);
+  display: flex; flex-direction: column; color: var(--text); overflow: hidden;
 }
 .tbl:hover { border-color: var(--accent); }
+.tbl__face {
+  flex: 1 1 auto; min-height: 0; width: 100%;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 2px; cursor: pointer; font: inherit; color: inherit;
+  background: transparent; border: 0; padding: var(--sp-2);
+}
 .tbl__name { font-weight: 680; font-size: 1.04rem; }
 .tbl__meta { font-size: 0.76rem; color: var(--text-faint); text-align: center; }
+.tbl__amt {
+  font-size: 1.02rem; font-weight: 720; color: var(--text);
+  font-variant-numeric: tabular-nums; letter-spacing: -0.01em;
+}
+/* How many tickets the kitchen still has for this table. */
+.tbl__kots {
+  position: absolute; top: 5px; right: 5px;
+  padding: 2px 7px; border-radius: 999px;
+  background: var(--blue-600, #1d4ed8); color: #fff;
+  font-size: 0.66rem; font-weight: 700; letter-spacing: 0.02em;
+  pointer-events: none;
+}
+.tbl__bill {
+  flex: 0 0 auto; width: 100%; border: 0; border-top: 1px solid var(--border-strong);
+  background: var(--accent); color: var(--accent-text);
+  font: inherit; font-size: 0.8rem; font-weight: 680; padding: 6px 0;
+  cursor: pointer;
+}
+.tbl__bill:hover { filter: brightness(1.08); }
+.tbl__bill:disabled { opacity: 0.6; cursor: default; }
 .tbl--FREE { background: var(--bg-raised); }
 .tbl--OCCUPIED { background: var(--amber-100); border-color: var(--amber-500); }
 .tbl--KOT_SENT { background: var(--blue-100); border-color: var(--blue-600); }

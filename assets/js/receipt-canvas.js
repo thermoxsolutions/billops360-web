@@ -12,6 +12,31 @@ import { PAPER } from './escpos.js';
 import { money, fmtDate } from './core.js';
 import { t as tr } from './i18n.js';
 
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+/**
+ * What goes in the Amount column of an item row.
+ *
+ * The stored line_total carries the tax, because that is what the bill's
+ * ledger needs. On paper, next to a tax-exclusive Rate, it makes the row
+ * fail the sum a customer does in their head: three pens at 8.00 printed
+ * as 25.20. So a row whose rate excludes tax shows the taxable value, and
+ * the tax appears once, lower down, where it belongs.
+ */
+function lineAmount(item) {
+  const inclusive = item.tax_inclusive === true || item.tax_inclusive === 'TRUE'
+                 || item.tax_inclusive === 'true';
+  if (inclusive) return Number(item.line_total) || 0;
+  const taxable = Number(item.taxable_value);
+  if (Number.isFinite(taxable) && taxable > 0) return taxable;
+  /* An older or locally built line may carry neither; fall back to the
+     arithmetic the row itself shows rather than to a figure that
+     contradicts it. */
+  const fromRow = round2((Number(item.qty) || 0) * (Number(item.rate) || 0)
+                         - (Number(item.discount_amount) || 0));
+  return fromRow > 0 ? fromRow : (Number(item.line_total) || 0);
+}
+
 const FONT = '"Noto Sans", "Noto Sans Devanagari", system-ui, sans-serif';
 
 /* Thermal paper is the scarce thing here. A receipt that runs to a foot of
@@ -77,6 +102,11 @@ function sheet(width) {
     },
 
     /** One line, wrapped at the paper edge, returned height used. */
+    /* Everything drawn, in reading order, so a test can check what the
+       paper will say. Three separate wrong figures once reached a real
+       customer's receipt because nothing could read one back. */
+    transcript: [],
+
     text(value, { size = 22, weight = 'normal', align = 'left', indent = 0 } = {}) {
       const str = String(value === undefined || value === null ? '' : value);
       api.font(size, weight);
@@ -90,6 +120,7 @@ function sheet(width) {
                 : align === 'right' ? width - pad - w
                 : pad + indent;
         ctx.fillText(lineText, x, y);
+        api.transcript.push(lineText);
         y += lineHeight;
       }
       return lines.length * lineHeight;
@@ -149,6 +180,7 @@ function sheet(width) {
       }
 
       grow(lineHeight + 2);
+      const said = [];
       for (const [text, x, align] of cells) {
         const str = String(text === undefined || text === null ? '' : text);
         if (!str) continue;
@@ -157,13 +189,16 @@ function sheet(width) {
         } else {
           ctx.fillText(str, x, y);
         }
+        said.push(str);
       }
+      api.transcript.push(said.join('  '));
       y += lineHeight;
 
       for (const extraLine of extra) {
         grow(lineHeight + 2);
         api.font(size, weight);
         ctx.fillText(extraLine, wrapX, y);
+        api.transcript.push(extraLine);
         y += lineHeight;
       }
     },
@@ -186,6 +221,8 @@ function sheet(width) {
     gap(px = 8) { grow(px); y += px; },
 
     /** Trim the canvas to what was actually drawn, on a white page. */
+    row(text) { api.transcript.push(String(text)); },
+
     finish(tailPx = 16) {
       grow(tailPx);
       y += tailPx;
@@ -196,6 +233,7 @@ function sheet(width) {
       c.fillStyle = '#fff';
       c.fillRect(0, 0, out.width, out.height);
       c.drawImage(canvas, 0, 0);
+      out.receiptText = api.transcript.join('\n');
       return out;
     }
   };
@@ -384,7 +422,12 @@ export function billCanvas(result, size = '80mm') {
       line.push([Number(item.discount_amount) > 0 ? money(item.discount_amount) : '\u2013',
                  COL.discount, 'right']);
     }
-    line.push([money(item.line_total), COL.amount, 'right']);
+    /* Rate times Qty has to equal Amount, or the customer standing at the
+       counter does the sum and finds the bill wrong. When the shop's
+       prices exclude tax, the row shows the taxable value and the tax is
+       added once in the summary below; when they include tax, the rate
+       already carries it and the line total is the right figure. */
+    line.push([money(lineAmount(item)), COL.amount, 'right']);
     p.cols(line, { size: S.body, wrapAt: cols.sno ? 1 : 0 });
 
     /* Whatever did not get a column of its own goes underneath, indented
@@ -446,13 +489,21 @@ export function billCanvas(result, size = '80mm') {
   p.rule('solid');
 
   /* ---- how it was paid ---- */
+  /* What the customer actually handed over, not what was applied to the
+     bill. "Cash 25.00 / Change 75.00" on a 25 rupee bill reads as though
+     they were given back three times what they paid; "Cash received
+     100.00 / Change 75.00" is the same arithmetic and is what a till
+     slip is expected to say. */
+  const change = Number(bill.change_returned) || 0;
+  const cash = Number(bill.paid_cash) || 0;
   const paid = [
-    [tr('Cash'), bill.paid_cash], [tr('UPI'), bill.paid_upi],
+    [change > 0 ? tr('Cash received') : tr('Cash'), change > 0 ? cash + change : cash],
+    [tr('UPI'), bill.paid_upi],
     [tr('Card'), bill.paid_card], [tr('Credit'), bill.paid_credit]
   ].filter(([, v]) => Number(v) > 0);
   for (const [label, value] of paid) totalRow(label, money(value), { size: S.small });
-  if (Number(bill.change_returned) > 0) {
-    totalRow(tr('Change returned'), money(bill.change_returned), { size: S.small });
+  if (change > 0) {
+    totalRow(tr('Change returned'), money(change), { size: S.small });
   }
 
   if (info.amount_in_words) {
@@ -472,13 +523,20 @@ export function billCanvas(result, size = '80mm') {
             [tr('Taxable'), COL.rate || COL.qty, 'right'], [tr('Tax'), COL.amount, 'right']],
            { size: S.small, weight: 'bold' });
     for (const h of info.hsn_summary) {
-      /* Prefer the split the server worked out. Fall back to the rate only
-         when it is absent, rather than printing a zero that looks wrong. */
-      const split = (Number(h.cgst) || 0) + (Number(h.sgst) || 0) + (Number(h.igst) || 0);
-      const tax = split || Math.round(Number(h.taxable) * Number(h.rate)) / 100;
+      /* The server sends gst_rate / taxable_value / cgst_amount. Reading
+         shorter names here printed a GST table of 0% and zero rupees on
+         every bill, under a total that plainly had tax in it - the one
+         part of the receipt an auditor reads. Both spellings are accepted
+         so an older queued bill still prints correctly. */
+      const rate = Number(h.gst_rate !== undefined ? h.gst_rate : h.rate) || 0;
+      const taxable = Number(h.taxable_value !== undefined ? h.taxable_value
+                                                           : h.taxable) || 0;
+      const part = (k) => Number(h[k + '_amount'] !== undefined ? h[k + '_amount'] : h[k]) || 0;
+      const split = part('cgst') + part('sgst') + part('igst') + part('cess');
+      const tax = split || round2(taxable * rate / 100);
       p.cols([[h.hsn_code || '-', pad, 'left'],
-              [`${Number(h.rate) || 0}%`, COL.qty, 'right'],
-              [money(h.taxable), COL.rate || COL.qty, 'right'],
+              [`${rate}%`, COL.qty, 'right'],
+              [money(taxable), COL.rate || COL.qty, 'right'],
               [money(tax), COL.amount, 'right']], { size: S.small });
     }
   }

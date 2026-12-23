@@ -1496,6 +1496,34 @@ function api_tablesList_(payload, ctx) {
   var rows = ctx.repo.readAll(TT.TABLES);
   var sections = {};
   var out = [];
+
+  /* What is actually running on each table: how many kitchen tickets are
+     still out, and what the table owes so far. The floor needs both at a
+     glance - a waiter walking past table 7 should see "2 KOT, 840" without
+     opening it - and the tile had nowhere to get them from, so it showed
+     an open amount that was never sent and no ticket count at all.
+     One pass over the tickets covers every table, so this costs one read
+     rather than one per table. */
+  var liveKots = {};      /* table_id -> tickets not yet billed or cancelled */
+  var liveAmount = {};    /* table_id -> rupees on the table so far */
+  var kotRows = ctx.repo.readAll(TT.KOT);
+  for (var k = 0; k < kotRows.length; k++) {
+    var kot = kotRows[k];
+    var tid = str_(kot.table_id);
+    if (!tid) continue;
+    var st = str_(kot.status);
+    if (st === 'CANCELLED' || str_(kot.bill_id)) continue;
+    liveKots[tid] = (liveKots[tid] || 0) + 1;
+    var lines = jsonParse_(kot.items_json, []);
+    for (var li = 0; li < lines.length; li++) {
+      var line = lines[li];
+      var qty = num_(line.remaining_qty === undefined ? line.qty : line.remaining_qty);
+      var addon = 0;
+      var addons = line.addons || [];
+      for (var ai = 0; ai < addons.length; ai++) addon += num_(addons[ai].price);
+      liveAmount[tid] = round2_((liveAmount[tid] || 0) + qty * round2_(num_(line.price) + addon));
+    }
+  }
   for (var i = 0; i < rows.length; i++) {
     var t = rows[i];
     if (!bool_(t.is_active) && !payload.include_inactive) continue;
@@ -1506,6 +1534,8 @@ function api_tablesList_(payload, ctx) {
       table_name: str_(t.table_name), capacity: num_(t.capacity),
       status: str_(t.status) || 'FREE', current_order_id: str_(t.current_order_id),
       current_kot_count: num_(t.current_kot_count), guest_count: num_(t.guest_count),
+      pending_kots: liveKots[str_(t.table_id)] || 0,
+      open_amount: liveAmount[str_(t.table_id)] || 0,
       waiter_user_id: str_(t.waiter_user_id), occupied_since: str_(t.occupied_since),
       occupied_minutes: since ? diffMinutes_(since, ctx.now) : 0,
       merged_into: str_(t.merged_into), sort_order: num_(t.sort_order),

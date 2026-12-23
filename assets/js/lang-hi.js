@@ -1289,6 +1289,11 @@ export const HI = {
   'Switched off by a manager': 'मैनेजर ने बंद किया',
   'Switched on by a manager': 'मैनेजर ने चालू किया',
   '{list} are not counted here.': '{list} इसमें नहीं गिने जाते।',
+  '{n} KOT with the kitchen': '{n} KOT रसोई के पास',
+  'Nothing has been ordered on this table yet.': 'इस टेबल पर अभी कुछ ऑर्डर नहीं हुआ है।',
+  'Nothing left to bill on this table.': 'इस टेबल पर बिल करने को कुछ नहीं बचा।',
+  'Cash received': 'नकद मिला',
+  '…': '…',
 };
 
 export default HI;
