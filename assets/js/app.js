@@ -633,10 +633,24 @@ function showShortcutHelp() {
  * Auth screen
  * ==================================================================== */
 
+/* Which sign-in screen is on the page, so it is not thrown away and
+   rebuilt while somebody is still typing into it. */
+let authScreen = '';
+
 function showAuth() {
+  const want = pinUsedHere() ? 'staff' : 'login';
+
+  /* Anything that changes the hash runs the router, and the router sends
+     a signed-out visitor here. That used to clear the root and draw the
+     form again, wiping a half-typed email and password - on a phone,
+     where the keyboard hides the field, it looked as though the app had
+     simply eaten them. The same screen is left alone. */
+  if (authScreen === want && root().firstChild) return;
+
   shell = null;
   currentKey = '';
   navSignature = '';
+  authScreen = want;
   clear(root());
   document.body.classList.remove('nav-open');
 
@@ -647,10 +661,12 @@ function showAuth() {
   /* A phone that already knows its shop goes straight to the names.
      Typing an email address on a phone at the start of every shift is the
      thing this whole arrangement exists to avoid. */
-  if (pinUsedHere()) {
+  if (want === 'staff') {
     renderStaffPicker(root(), {
       onSignedIn: () => startFresh(),
-      onUseEmail: () => renderLogin(root())
+      /* Switching to the email form by hand means this is no longer the
+         staff screen, or asking for it again would be ignored. */
+      onUseEmail: () => { authScreen = 'login'; renderLogin(root()); }
     });
     return;
   }
@@ -675,6 +691,8 @@ function startFresh() {
 }
 
 async function showApp() {
+  /* The sign-in screen is gone; the next call to showAuth must draw it. */
+  authScreen = '';
   /* Signing out empties the root but leaves this variable pointing at the
      old, now-detached shell. Signing back in then rendered the sidebar
      into nodes that are not on the page, so the app came up with an empty

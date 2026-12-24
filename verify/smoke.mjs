@@ -1200,7 +1200,7 @@ console.log('\n=== 6v. one back arrow, in the same place, everywhere ===');
   void app;
 }
 
-console.log('\n=== 6w. the phone drawer lets go of the screen ===');
+console.log('\n=== 6x. the phone drawer lets go of the screen ===');
 {
   /* A stacking context on #root once put the drawer's backdrop over the
      whole application, so on a phone the menu covered everything and
@@ -1227,6 +1227,47 @@ console.log('\n=== 6w. the phone drawer lets go of the screen ===');
   await settle(120);
   check('choosing a screen closes the drawer behind it',
         !doc.body.classList.contains('nav-open'));
+}
+
+console.log('\n=== 6y. the sign-in screen keeps what is being typed ===');
+{
+  mods.store.clearSession();
+  mods.app.showAuth();
+  await settle(120);
+  const email = doc.querySelector('input[type=email]');
+  const pass = doc.querySelector('input[type=password]');
+  check('the sign-in form is up', !!email && !!pass);
+  email.value = 'half@typed.in';
+  pass.value = 'Secret@123';
+
+  /* Anything that touches the hash runs the router, and the router sends
+     a signed-out visitor back to this screen. It must not be rebuilt. */
+  window.location.hash = '#/bills';
+  window.dispatchEvent(new window.HashChangeEvent('hashchange'));
+  await settle(160);
+  mods.app.showAuth();
+  await settle(80);
+
+  const email2 = doc.querySelector('input[type=email]');
+  const pass2 = doc.querySelector('input[type=password]');
+  check('the email survives a route change', email2 && email2.value === 'half@typed.in',
+        email2 && email2.value);
+  check('the password survives it too', pass2 && pass2.value === 'Secret@123');
+  check('it is the very same field, not a redrawn one', email2 === email);
+
+  /* Put the shop back as it was, through the form, the way the suite
+     signed in the first time. The sections after this one assert against
+     a signed-in app, and signing out is this test's doing. */
+  email2.value = 'demo@billops360.test';
+  pass2.value = 'Demo@12345';
+  doc.querySelector('.auth__card form').dispatchEvent(
+    new window.Event('submit', { bubbles: true, cancelable: true }));
+  for (let i = 0; i < 40; i++) {
+    await settle(50);
+    if (doc.querySelectorAll('.nav__item').length) break;
+  }
+  check('the app is signed back in for the sections that follow',
+        doc.querySelectorAll('.nav__item').length > 0);
 }
 
 console.log('\n=== 6r. the app still boots when the browser database will not ===');
