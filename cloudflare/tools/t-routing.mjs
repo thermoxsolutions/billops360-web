@@ -9,7 +9,7 @@
  */
 import { installShims } from '../src/appsscript-shims.js';
 installShims(globalThis, { props: {} });   /* hashSecret_ needs Utilities */
-import { routeOf, fanOut, adminRoute, ADMIN_TENANT } from '../src/routing.js';
+import { routeOf, fanOut, adminRoute, ADMIN_TENANT, splitToken, joinToken } from '../src/routing.js';
 
 let pass = 0, fail = 0;
 const check = (name, ok, extra) => {
@@ -57,6 +57,19 @@ function makeEnv(shops, lookup, opts) {
      not match a raw key. */
   check('an unknown token routes nowhere',
         (await routeOf({ session_token: 'abc', payload: {} }, env)) === null);
+
+  /* A token carries its own shop, so routing it costs no lookup at
+     all - which is a whole Durable Object round trip saved on every
+     authenticated request. */
+  check('a token says which shop it belongs to',
+        (await routeOf({ session_token: joinToken('TNT-9', 'sometoken'), payload: {} }, env))
+          === 'TNT-9');
+  check('and the shop comes off again before the shop sees it',
+        splitToken(joinToken('TNT-9', 'sometoken')).token === 'sometoken');
+  check('a bare token is left alone',
+        splitToken('plain').tenant === null && splitToken('plain').token === 'plain');
+  check('a token that starts with the separator is not mistaken for one',
+        splitToken('~oops').tenant === null);
   check('a shop id routes to that shop',
         (await routeOf({ payload: { shop_id: 'TNT-2' } }, env)) === 'TNT-2');
   check('and it is not case sensitive, because people type it',

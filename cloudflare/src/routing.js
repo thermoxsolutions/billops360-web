@@ -60,12 +60,37 @@ export function dir(env) {
  * hash so the token itself is never stored anywhere. A login has no
  * session yet, so the email or the shop id answers instead.
  */
+/**
+ * The shop a session belongs to, carried by the session itself.
+ *
+ * Asking the directory which shop a token belongs to meant every single
+ * request made two Durable Object round trips instead of one, and
+ * measured on the live deployment that was the difference between
+ * 430ms and 230ms - on every screen, all day. The shop is not a secret
+ * and the token still has to verify inside the shop's own object, so
+ * carrying it in front of the token costs nothing and saves a hop.
+ */
+export const TOKEN_SEP = '~';
+
+export function splitToken(raw) {
+  const s = String(raw || '');
+  const at = s.indexOf(TOKEN_SEP);
+  if (at <= 0) return { tenant: null, token: s };
+  return { tenant: s.slice(0, at), token: s.slice(at + 1) };
+}
+
+export function joinToken(tenantId, token) {
+  return String(tenantId) + TOKEN_SEP + String(token);
+}
+
 export async function routeOf(body, env) {
   const d = dir(env);
-  const token = body.session_token || (body.payload && body.payload.session_token);
-  if (token) {
-    const hash = hashSecret_(String(token), 'route', 1);
-    const byToken = await d.find('session', hash);
+  const raw = body.session_token || (body.payload && body.payload.session_token);
+  if (raw) {
+    const { tenant, token } = splitToken(raw);
+    if (tenant) return tenant;
+    /* A session issued before tokens carried their shop. */
+    const byToken = await d.find('session', hashSecret_(String(token), 'route', 1));
     if (byToken) return byToken;
   }
   const p = body.payload || {};

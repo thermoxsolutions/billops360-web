@@ -15,7 +15,8 @@ import { DurableObject } from 'cloudflare:workers';
 import { installShims } from './appsscript-shims.js';
 import * as backend from './backend-bundle.js';
 import {
-  ADMIN_TENANT, JSON_HEADERS, ADMIN_PREFIX, dir, routeOf, adminRoute, reply
+  ADMIN_TENANT, JSON_HEADERS, ADMIN_PREFIX, dir, routeOf, adminRoute, reply,
+  splitToken, joinToken
 } from './routing.js';
 
 /* The handlers expect Apps Script's globals, and so do the few helpers
@@ -401,21 +402,27 @@ export default {
       }), { headers: JSON_HEADERS });
     }
 
+    /* The shop's own object knows nothing about the prefix, so it is
+       taken off before the request goes in and put back on any token
+       that comes out. */
     const stub = env.TENANT.get(env.TENANT.idFromName(tenantId), HOME);
-    const envelope = await stub.call(body);
+    const inner = Object.assign({}, body);
+    const split = splitToken(body.session_token
+      || (body.payload && body.payload.session_token) || '');
+    if (split.tenant) {
+      inner.session_token = split.token;
+      if (inner.payload && inner.payload.session_token) {
+        inner.payload = Object.assign({}, inner.payload, { session_token: split.token });
+      }
+    }
+    const envelope = await stub.call(inner);
 
     /* A fresh session has to be findable on the next request, and a
        session that was just signed out has to stop being findable.
        Only the hash is kept, so the directory never holds a usable
        token even if somebody reads it. */
     const issued = envelope && envelope.ok && envelope.data && envelope.data.session_token;
-    if (issued) {
-      await dir(env).put('session', backend.hashSecret_(String(issued), 'route', 1), tenantId);
-    }
-    if (envelope && envelope.ok && body.action === 'logout') {
-      const old = body.session_token || (body.payload && body.payload.session_token);
-      if (old) await dir(env).forget('session', backend.hashSecret_(String(old), 'route', 1));
-    }
+    if (issued) envelope.data.session_token = joinToken(tenantId, issued);
 
     return reply(envelope);
   }
