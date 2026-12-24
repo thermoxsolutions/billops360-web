@@ -8,6 +8,10 @@
  */
 import { hashSecret_ } from './backend-bundle.js';
 
+/* Shops are in India, so their objects are made in Asia-Pacific rather
+   than wherever the first request happened to come from. */
+export const HOME = { locationHint: 'apac' };
+
 /**
  * The super admin's own object.
  *
@@ -46,7 +50,7 @@ export const JSON_HEADERS = {
 };
 
 export function dir(env) {
-  return env.DIRECTORY.get(env.DIRECTORY.idFromName('global'));
+  return env.DIRECTORY.get(env.DIRECTORY.idFromName('global'), HOME);
 }
 
 /**
@@ -93,7 +97,7 @@ export async function routeOf(body, env) {
 export async function fanOut(env, body, tenantIds) {
   const answers = await Promise.all(tenantIds.map(async (id) => {
     try {
-      const stub = env.TENANT.get(env.TENANT.idFromName(id));
+      const stub = env.TENANT.get(env.TENANT.idFromName(id), HOME);
       const env2 = await stub.call(body);
       return { tenant_id: id, ok: !!env2.ok, data: env2.data, message: env2.message };
     } catch (err) {
@@ -133,7 +137,7 @@ export async function fanOut(env, body, tenantIds) {
  * one shop it names, or to all of them, or to all of them as a write.
  */
 export async function adminRoute(action, body, env, from) {
-  const adminStub = env.TENANT.get(env.TENANT.idFromName(ADMIN_TENANT));
+  const adminStub = env.TENANT.get(env.TENANT.idFromName(ADMIN_TENANT), HOME);
 
   /* A super-admin session is registered against the admin object and
      nothing else is, so the directory saying so is the authorisation.
@@ -162,7 +166,7 @@ export async function adminRoute(action, body, env, from) {
 
   const named = body.payload && body.payload.tenant_id;
   if (named && String(named) !== ADMIN_TENANT) {
-    const stub = env.TENANT.get(env.TENANT.idFromName(String(named)));
+    const stub = env.TENANT.get(env.TENANT.idFromName(String(named)), HOME);
     const answer = await stub.call(body);
     /* A shop that has been closed should stop being offered at sign-in. */
     if (answer.ok && action === 'admin_tenant_status') {

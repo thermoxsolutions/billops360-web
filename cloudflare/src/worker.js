@@ -25,6 +25,16 @@ import {
  * them with its own secrets and its own outbox. */
 installShims(globalThis, { props: {} });
 
+/* Where a shop's object lives.
+ *
+ * A Durable Object is created once, in one place, and every request for
+ * that shop goes there for the rest of its life. Created near whoever
+ * happened to call first, that place could be anywhere; these shops are
+ * in India, so the objects belong in Asia-Pacific. The hint only
+ * applies when an object is first made, which is why it is worth
+ * getting right before there are any. */
+const HOME = { locationHint: 'apac' };
+
 /* --------------------------------------------------------------------
    The shop
    -------------------------------------------------------------------- */
@@ -287,7 +297,7 @@ export default {
       }), { headers: JSON_HEADERS });
     }
 
-    const stub = env.TENANT.get(env.TENANT.idFromName(tenantId));
+    const stub = env.TENANT.get(env.TENANT.idFromName(tenantId), HOME);
     const envelope = await stub.call(body);
 
     /* A fresh session has to be findable on the next request, and a
