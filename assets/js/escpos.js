@@ -57,37 +57,54 @@ export function align(mode) {
  * paper. Width is rounded up to a whole byte because a printer cannot
  * print half a byte.
  */
+/* How many rows go in one GS v 0 command.
+ *
+ * A whole receipt used to go as a single raster. A printer holds the
+ * command in RAM before it starts feeding, and a long bill is tens of
+ * kilobytes: the cheap ones run out, and what comes off the roll is
+ * broken up, half-printed, or stops partway - which over Bluetooth reads
+ * as the print "stuttering". Bands let the head start on the first one
+ * while the next arrives, and no single command is ever big enough to
+ * overrun anything. 64 rows at 80 mm is about 4.6 kB, which every
+ * printer tested takes without complaint. */
+const BAND_ROWS = 64;
+
 export function rasterFromCanvas(canvas) {
   const width = canvas.width;
   const height = canvas.height;
   const bytesPerRow = Math.ceil(width / 8);
   const pixels = canvas.getContext('2d').getImageData(0, 0, width, height).data;
-  const body = new Uint8Array(bytesPerRow * height);
 
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const i = (y * width + x) * 4;
-      const alpha = pixels[i + 3];
-      /* Transparent counts as paper, so a canvas that was never cleared
-         to white still prints correctly. */
-      const luma = alpha === 0
-        ? 255
-        : (pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114);
-      if (luma < 128) {
-        body[y * bytesPerRow + (x >> 3)] |= 0x80 >> (x & 7);
+  const bands = [];
+  for (let top = 0; top < height; top += BAND_ROWS) {
+    const rows = Math.min(BAND_ROWS, height - top);
+    const body = new Uint8Array(bytesPerRow * rows);
+    for (let y = 0; y < rows; y++) {
+      const srcY = top + y;
+      for (let x = 0; x < width; x++) {
+        const i = (srcY * width + x) * 4;
+        const alpha = pixels[i + 3];
+        /* Transparent counts as paper, so a canvas that was never cleared
+           to white still prints correctly. */
+        const luma = alpha === 0
+          ? 255
+          : (pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114);
+        if (luma < 128) {
+          body[y * bytesPerRow + (x >> 3)] |= 0x80 >> (x & 7);
+        }
       }
     }
+    const header = new Uint8Array([
+      GS, 0x76, 0x30, 0x00,
+      bytesPerRow & 0xff, (bytesPerRow >> 8) & 0xff,
+      rows & 0xff, (rows >> 8) & 0xff
+    ]);
+    const band = new Uint8Array(header.length + body.length);
+    band.set(header, 0);
+    band.set(body, header.length);
+    bands.push(band);
   }
-
-  const header = new Uint8Array([
-    GS, 0x76, 0x30, 0x00,
-    bytesPerRow & 0xff, (bytesPerRow >> 8) & 0xff,
-    height & 0xff, (height >> 8) & 0xff
-  ]);
-  const out = new Uint8Array(header.length + body.length);
-  out.set(header, 0);
-  out.set(body, header.length);
-  return out;
+  return concat(...bands);
 }
 
 export function concat(...parts) {

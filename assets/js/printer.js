@@ -386,12 +386,37 @@ async function writeUsb(bytes, printerId) {
 
 async function writeBytes(bytes, printerId) {
   const ch = await ensureConnected(printerId);
-  /* Many printers lose data if the writes arrive faster than they can
-     feed paper, so each chunk waits for the last one. */
-  for (const part of chunk(bytes, 180)) {
-    if (ch.writeValueWithoutResponse) await ch.writeValueWithoutResponse(part);
-    else await ch.writeValue(part);
-    await new Promise((r) => setTimeout(r, 12));
+
+  /* Bluetooth Low Energy carries 20 bytes per packet unless the two ends
+     negotiate more, and the browser will not say what was negotiated. A
+     180 byte write therefore relied on a larger packet having been agreed
+     - on the links where it had not, the tail of every write was dropped,
+     and the receipt came off the roll in pieces with gaps through it.
+     20 bytes always fits. */
+  const MTU_SAFE = 20;
+
+  /* A write "with response" waits for the printer to acknowledge, which
+     is real flow control: the printer sets the pace and cannot be
+     outrun. Without response is faster and has no backpressure at all,
+     which is the other half of why the print stuttered - the phone
+     emptied its queue into a printer that was still feeding paper. With
+     response is used wherever the printer offers it, and the sleep below
+     is only for the printers that offer nothing else. */
+  const canRespond = !ch.properties || ch.properties.write;
+  const write = canRespond && ch.writeValueWithResponse
+    ? (b) => ch.writeValueWithResponse(b)
+    : canRespond && ch.writeValue
+      ? (b) => ch.writeValue(b)
+      : (b) => ch.writeValueWithoutResponse(b);
+
+  const parts = chunk(bytes, MTU_SAFE);
+  for (let i = 0; i < parts.length; i++) {
+    await write(parts[i]);
+    /* Only when the printer never acknowledged anything. */
+    if (!canRespond) await new Promise((r) => setTimeout(r, 6));
+    /* Even an acknowledging printer prints slower than it receives, so
+       it is given a moment every kilobyte to let the head catch up. */
+    else if (i % 50 === 49) await new Promise((r) => setTimeout(r, 20));
   }
 }
 
@@ -498,8 +523,25 @@ export function printCanvasViaDialog(canvas) {
   else setTimeout(fire, 120);
 }
 
-/** A strip that proves the paper, the width and the connection all work. */
-export async function testPrint(width = printerPrefs().width) {
+/**
+ * A strip that proves the paper, the width and the connection all work.
+ *
+ * It takes the printer, not just a width. Rendering at one printer's
+ * paper and then sending through whatever the device default happened to
+ * be is how an 80 mm roll ended up with a 58 mm column printed down the
+ * middle of it: the two were resolved separately and nothing checked
+ * that they agreed. The slip also says which printer it went to and at
+ * what width, because that is the one question a narrow printout raises
+ * and there was no way to answer it.
+ */
+export async function testPrint(printerOrWidth) {
+  const printer = printerOrWidth && typeof printerOrWidth === 'object'
+    ? printerOrWidth
+    : null;
+  const width = printer ? printer.width
+    : (typeof printerOrWidth === 'string' ? printerOrWidth : printerPrefs().width);
+  const paper = String(width) === '58mm' ? '58mm' : '80mm';
+  const dots = paper === '58mm' ? 384 : 576;
   const { billCanvas } = await import('./receipt-canvas.js');
   const canvas = billCanvas({
     bill: {
@@ -508,11 +550,18 @@ export async function testPrint(width = printerPrefs().width) {
       gross_amount: 100, taxable_amount: 95.24, cgst_amount: 2.38, sgst_amount: 2.38,
       net_amount: 100, paid_cash: 100, customer_name: tr('Test print')
     },
-    items: [{ name: tr('Test item'), qty: 1, unit: 'pcs', rate: 100, line_total: 100 }],
+    items: [
+      { name: tr('Paper set to {p}', { p: paper === '58mm' ? '58 mm' : '80 mm' }),
+        qty: 1, unit: 'pcs', rate: 100, line_total: 100 },
+      { name: tr('Printing {n} dots wide', { n: dots }),
+        qty: 1, unit: 'pcs', rate: 0, line_total: 0 },
+      { name: (printer && printer.name) || tr('This device'),
+        qty: 1, unit: 'pcs', rate: 0, line_total: 0 }
+    ],
     print: { business: { name: tr('Printer test') },
-             amount_in_words: tr('If you can read this, printing works.') }
-  }, width);
-  const how = await printCanvas(canvas, { cut: true });
+             amount_in_words: tr('If this line reaches the edge of the paper, the width is right.') }
+  }, paper);
+  const how = await printCanvas(canvas, { cut: true, printer });
   toastOk(how === 'browser' ? tr('Sent to the print dialog.') : tr('Sent to the printer.'));
   return how;
 }

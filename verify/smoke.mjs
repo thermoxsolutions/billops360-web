@@ -1200,6 +1200,68 @@ console.log('\n=== 6v. one back arrow, in the same place, everywhere ===');
   void app;
 }
 
+console.log('\n=== 6o. the bytes that go down the wire ===');
+{
+  const escpos = mods.escpos;
+  const make = (w, h) => {
+    const c = doc.createElement('canvas');
+    c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#000'; g.fillRect(0, 0, w, 3);          /* a black bar on top */
+    return c;
+  };
+
+  /* GS v 0 is 1D 76 30 m xL xH yL yH. Count the commands and read the
+     row count out of each, so this checks the bytes, not the intent. */
+  const headers = (bytes) => {
+    const found = [];
+    for (let i = 0; i + 7 < bytes.length; i++) {
+      if (bytes[i] === 0x1d && bytes[i + 1] === 0x76 && bytes[i + 2] === 0x30) {
+        const widthBytes = bytes[i + 4] | (bytes[i + 5] << 8);
+        const rows = bytes[i + 6] | (bytes[i + 7] << 8);
+        found.push({ widthBytes, rows, at: i });
+        i += 7 + widthBytes * rows;
+      }
+    }
+    return found;
+  };
+
+  const tall = escpos.rasterFromCanvas(make(576, 500));
+  const bands = headers(tall);
+  /* A whole receipt in one command filled the printer's buffer and the
+     print came off the roll broken up - over Bluetooth it read as the
+     print stuttering. */
+  check('a long receipt is sent in bands, not one huge command',
+        bands.length > 1, String(bands.length));
+  check('no band is large enough to overrun a printer',
+        bands.every((b) => b.rows <= 64), JSON.stringify(bands.map((b) => b.rows)));
+  check('the bands add up to every row of the receipt',
+        bands.reduce((a, b) => a + b.rows, 0) === 500,
+        String(bands.reduce((a, b) => a + b.rows, 0)));
+
+  /* The width the printer is told, in bytes per row. 80 mm is 576 dots. */
+  check('an 80 mm canvas is sent as 72 bytes a row',
+        bands.every((b) => b.widthBytes === 72), JSON.stringify(bands[0]));
+  const narrowBands = headers(escpos.rasterFromCanvas(make(384, 120)));
+  check('a 58 mm canvas is sent as 48 bytes a row',
+        narrowBands.every((b) => b.widthBytes === 48), JSON.stringify(narrowBands[0]));
+
+  /* The black bar at the top has to survive being split into bands. */
+  const first = bands[0];
+  const rowStart = first.at + 8;
+  check('the ink is still where it was drawn',
+        tall[rowStart] === 0xff && tall[rowStart + 71] === 0xff,
+        `${tall[rowStart]} ${tall[rowStart + 71]}`);
+
+  /* Bluetooth carries 20 bytes a packet unless more was negotiated, and
+     the browser will not say whether it was. */
+  check('a Bluetooth write never exceeds one guaranteed packet',
+        escpos.chunk(new Uint8Array(205), 20).every((c) => c.length <= 20));
+  check('and nothing is dropped in the splitting',
+        escpos.chunk(new Uint8Array(205), 20).reduce((a, c) => a + c.length, 0) === 205);
+}
+
 console.log('\n=== 6p. what actually lands on the roll ===');
 {
   const print = mods['print'];

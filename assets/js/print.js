@@ -319,12 +319,20 @@ export async function openPrint(result, { size, drawer } = {}) {
   /* A shop that has set printers up in Settings has already answered
      these questions, printer by printer. */
   if (!hasPrinters()) await ensurePrinterSetup();
-  const chosen = paperSize(size, result) === '58mm' ? '58mm' : '80mm';
+
+  /* One printer, resolved once, deciding both the width it is drawn at
+     and the wire it goes down.
+     The canvas used to be sized from one answer and the bytes sent using
+     another, resolved separately a moment later. When the two disagreed
+     - which they do as soon as a shop has more than one printer saved -
+     an 80 mm roll was handed a 384 dot image and printed a 2 inch column
+     down the middle of 3 inch paper. */
   const printer = hasPrinters() ? printerFor('BILL') : null;
+  const chosen = (printer && printer.width ? printer.width : paperSize(size, result))
+    === '58mm' ? '58mm' : '80mm';
   const scale = (printer && printer.text_scale) || printerPrefs().text_scale;
   return sendCanvas(
-    () => billCanvas(result, printer && printer.width ? printer.width : chosen,
-                     { scale }),
+    () => billCanvas(result, chosen, { scale }),
     () => printHtml(receiptHtml(result, chosen)),
     { drawer: drawer === undefined ? Number(result.bill.paid_cash) > 0 : drawer,
       printer }

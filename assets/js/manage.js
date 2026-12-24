@@ -726,7 +726,7 @@ async function renderSettings(mount, params, ctx) {
                            busy(btn, true, tr('Printing\u2026'));
                            try {
                              savePrinterPrefs({ width: p.width });
-                             await testPrint(p.width);
+                             await testPrint(p);
                            } catch (err) { toastErr(err.message); }
                            finally { busy(btn, false); }
                          } }),
