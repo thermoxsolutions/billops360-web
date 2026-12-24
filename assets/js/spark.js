@@ -76,36 +76,60 @@ export function sparkline(values, opts = {}) {
  * afternoon is information: it is the lull, and squeezing it out would
  * hide the shape of the day.
  */
-export function hourBars(values, opts = {}) {
-  const data = (values || []).map((v) => Number(v) || 0);
-  const total = data.reduce((a, b) => a + b, 0);
-  if (!total) {
-    return el('p', { class: 'muted ta-c pad-y', text: opts.empty || tr('Nothing sold yet.') });
+export function columnChart(items, opts = {}) {
+  const rows = (items || []).map((r) => ({
+    label: String(r.label === undefined ? '' : r.label),
+    value: Number(r.value) || 0,
+    tip: r.tip
+  }));
+  const total = rows.reduce((a, r) => a + r.value, 0);
+  if (!rows.length || !total) {
+    return el('p', { class: 'muted ta-c pad-y', text: opts.empty || tr('Nothing to show yet.') });
   }
-  const hi = Math.max(...data);
-  const peak = data.indexOf(hi);
-  const wrap = el('div', { class: 'hours' });
+  const hi = Math.max(...rows.map((r) => r.value));
+  const peak = rows.findIndex((r) => r.value === hi);
+  /* Enough ticks to orient the reader, never so many that they collide.
+     All twenty-four hours, or thirty dates, is unreadable on a phone,
+     and the shape is what is being read, not each label. */
+  const every = opts.tickEvery || Math.max(1, Math.ceil(rows.length / 9));
 
-  data.forEach((v, h) => {
-    const pct = hi ? Math.max(v > 0 ? 4 : 0, (v / hi) * 100) : 0;
-    const col = el('div', {
-      class: 'hours__col' + (h === peak ? ' is-peak' : ''),
-      title: `${String(h).padStart(2, '0')}:00 - ${money(v)}`
+  const wrap = el('div', { class: 'hours', style: `grid-template-columns:repeat(${rows.length},1fr)` });
+  rows.forEach((r, i) => {
+    const pct = hi ? Math.max(r.value > 0 ? 4 : 0, (r.value / hi) * 100) : 0;
+    wrap.appendChild(el('div', {
+      class: 'hours__col' + (i === peak ? ' is-peak' : ''),
+      title: r.tip || `${r.label} - ${money(r.value)}`
     }, [
       el('div', { class: 'hours__bar', style: `height:${pct}%` }),
-      /* Every third hour is labelled; all 24 would be unreadable on a
-         phone and the shape is what is being read, not each tick. */
-      el('span', { class: 'hours__tick', text: h % 3 === 0 ? String(h) : '' })
-    ]);
-    wrap.appendChild(col);
+      el('span', { class: 'hours__tick', text: i % every === 0 ? r.label : '' })
+    ]));
   });
 
   return el('div', {}, [
     wrap,
-    el('p', { class: 'hours__note muted',
-              text: tr('Busiest at {h}:00 - {amt}',
-                       { h: String(peak).padStart(2, '0'), amt: money(hi) }) })
+    opts.note === false ? null
+      : el('p', { class: 'hours__note muted',
+                  text: opts.note || tr('Highest: {l} - {amt}',
+                                        { l: rows[peak].label, amt: money(hi) }) })
   ]);
+}
+
+/** Sales by hour: the same chart, with the hours already laid out. */
+export function hourBars(values, opts = {}) {
+  const data = (values || []).map((v) => Number(v) || 0);
+  if (!data.reduce((a, b) => a + b, 0)) {
+    return el('p', { class: 'muted ta-c pad-y', text: opts.empty || tr('Nothing sold yet.') });
+  }
+  const hi = Math.max(...data);
+  const peak = data.indexOf(hi);
+  return columnChart(data.map((v, h) => ({
+    label: String(h), value: v,
+    tip: `${String(h).padStart(2, '0')}:00 - ${money(v)}`
+  })), {
+    tickEvery: 3,
+    note: tr('Busiest at {h}:00 - {amt}',
+             { h: String(peak).padStart(2, '0'), amt: money(hi) })
+  });
 }
 
 /**

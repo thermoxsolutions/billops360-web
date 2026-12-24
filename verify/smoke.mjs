@@ -725,7 +725,7 @@ console.log('\n=== 6d. report library ===');
   check('its rows are rendered', /21 Dec 2026|2026-12-21|21\/12\/2026/.test(body),
         body.slice(0, 400).replace(/\s+/g, ' '));
   check('money is formatted, not raw', /1,161|₹/.test(body));
-  check('totals became headline tiles', doc.querySelectorAll('.stat').length >= 2);
+  check('totals became headline tiles', doc.querySelectorAll('.mini').length >= 2);
   check('CSV and print are offered', /Export CSV|CSV डाउनलोड/.test(body));
 
   /* Switching report re-runs against the server */
@@ -760,7 +760,7 @@ console.log('\n=== 6d. report library ===');
   const plBtn = [...doc.querySelectorAll('.report-item')]
     .find((b) => /लाभ एवं हानि/.test(b.textContent));
   if (plBtn) { plBtn.click(); await settle(300); }
-  const tiles = [...doc.querySelectorAll('.stat__label')].map((n) => n.textContent);
+  const tiles = [...doc.querySelectorAll('.mini__label')].map((n) => n.textContent);
   check('every headline tile is translated, none left as a key',
         tiles.length > 0 && tiles.every((x) => /[\u0900-\u097F]/.test(x)),
         tiles.join(' | '));

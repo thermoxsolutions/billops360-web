@@ -1509,6 +1509,8 @@ export const HI = {
   'new': 'नया',
   'level with {p}': '{p} के बराबर',
   'vs {p}': '{p} से',
+  'Nothing to show yet.': 'अभी दिखाने को कुछ नहीं।',
+  'Highest: {l} - {amt}': 'सबसे ज़्यादा: {l} - {amt}',
 };
 
 export default HI;

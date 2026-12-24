@@ -21,7 +21,7 @@ import {
 } from './core.js';
 import { icon } from './icons.js';
 import { drawChart } from './charts.js';
-import { sparkline, hourBars, propBars, deltaOf, deltaChip } from './spark.js';
+import { sparkline, hourBars, columnChart, propBars, deltaOf, deltaChip } from './spark.js';
 import { printNode } from './print.js';
 
 function list(data, key) {
@@ -31,37 +31,41 @@ function list(data, key) {
   return [];
 }
 
-function rangeControls(onChange, initial = 'TODAY') {
-  const preset = select([
-    { value: 'TODAY', label: tr('Today') },
-    { value: '7D', label: tr('Last 7 days') },
-    { value: '30D', label: tr('Last 30 days') },
-    { value: 'FY', label: tr('This financial year') },
-    { value: 'CUSTOM', label: tr('Custom') }
-  ], { value: initial });
-  const from = input({ type: 'date', value: todayStr() });
-  const to = input({ type: 'date', value: todayStr() });
-  const customWrap = el('div', { class: 'field-row', style: 'display:none' }, [
-    field(tr('From'), from), field(tr('To'), to)
-  ]);
+/**
+ * The windows a shopkeeper actually asks for, as chips.
+ *
+ * This used to be a full width dropdown that ate a whole row to hold one
+ * word. Chips show every choice at once and are a single tap on a till
+ * screen, where opening a native select is two.
+ */
+const PERIOD_CHIPS = [
+  { key: 'TODAY', label: 'Today', against: 'yesterday',
+    payload: () => ({ from: todayStr(), to: todayStr() }) },
+  { key: 'YESTERDAY', label: 'Yesterday', against: 'the day before',
+    payload: () => ({ from: addDays(todayStr(), -1), to: addDays(todayStr(), -1) }) },
+  { key: '7D', label: '7 days', against: 'the previous week',
+    payload: () => ({ range: '7D' }) },
+  { key: '30D', label: '30 days', against: 'the previous month',
+    payload: () => ({ range: '30D' }) },
+  { key: 'FY', label: 'This year', against: 'last year',
+    payload: () => ({ range: 'FY' }) }
+];
 
-  preset.addEventListener('change', () => {
-    customWrap.style.display = preset.value === 'CUSTOM' ? 'grid' : 'none';
-    if (preset.value !== 'CUSTOM') onChange(payload());
-  });
-  [from, to].forEach((n) => n.addEventListener('change', () => onChange(payload())));
-
-  function payload() {
-    if (preset.value === 'CUSTOM') return { from: from.value, to: to.value };
-    if (preset.value === 'TODAY') return { from: todayStr(), to: todayStr() };
-    return { range: preset.value };
-  }
-
-  return {
-    node: el('div', {}, [field(tr('Period'), preset), customWrap]),
-    payload
-  };
+function periodChips(onChange, initial = 'TODAY') {
+  let active = PERIOD_CHIPS.find((p) => p.key === initial) || PERIOD_CHIPS[0];
+  const node = el('div', { class: 'chips' }, PERIOD_CHIPS.map((p) => el('button', {
+    class: 'chip' + (p.key === active.key ? ' is-on' : ''),
+    text: tr(p.label),
+    onClick: (ev) => {
+      active = p;
+      for (const c of node.querySelectorAll('.chip')) c.classList.remove('is-on');
+      ev.currentTarget.classList.add('is-on');
+      onChange(active.payload());
+    }
+  })));
+  return { node, payload: () => active.payload(), against: () => tr(active.against) };
 }
+
 
 /* ======================================================================
  * Dashboard
@@ -71,36 +75,13 @@ async function renderDashboard(mount, params, ctx) {
   const cleanups = [];
   const body = el('div', { class: 'dash' });
 
-  /* Which window is on screen, and what to call the one before it. The
-     comparison is only honest if it is named: "+18%" means nothing until
-     the reader knows what it is +18% against. */
-  const PERIODS = [
-    { key: 'TODAY', label: tr('Today'), against: tr('yesterday'),
-      payload: () => ({ from: todayStr(), to: todayStr() }) },
-    { key: 'YESTERDAY', label: tr('Yesterday'), against: tr('the day before'),
-      payload: () => ({ from: addDays(todayStr(), -1), to: addDays(todayStr(), -1) }) },
-    { key: '7D', label: tr('7 days'), against: tr('the previous week'),
-      payload: () => ({ range: '7D' }) },
-    { key: '30D', label: tr('30 days'), against: tr('the previous month'),
-      payload: () => ({ range: '30D' }) },
-    { key: 'FY', label: tr('This year'), against: tr('last year'),
-      payload: () => ({ range: 'FY' }) }
-  ];
-  let active = PERIODS.find((p) => p.key === (params.range || 'TODAY')) || PERIODS[0];
-
-  const chips = el('div', { class: 'chips' }, PERIODS.map((p) => el('button', {
-    class: 'chip' + (p.key === active.key ? ' is-on' : ''),
-    text: p.label,
-    onClick: (ev) => {
-      active = p;
-      for (const c of chips.querySelectorAll('.chip')) c.classList.remove('is-on');
-      ev.currentTarget.classList.add('is-on');
-      load();
-    }
-  })));
+  /* The comparison is only honest if it is named: "+18%" means nothing
+     until the reader knows what it is +18% against, which is why the
+     chips carry the name of the window before each one. */
+  const controls = periodChips(() => load(), params.range || 'TODAY');
 
   async function load() {
-    const query = active.payload();
+    const query = controls.payload();
     if (!api.cache.peek('dashboard_summary', query)) clear(body).appendChild(spinner());
     try {
       /* The floor plan rides along in the same batch, so "right now"
@@ -120,7 +101,7 @@ async function renderDashboard(mount, params, ctx) {
     const t = data.totals || {};
     const cmp = data.compare || {};
     const alerts = data.alerts || {};
-    const against = active.against;
+    const against = controls.against();
 
     clear(body);
 
@@ -291,7 +272,7 @@ async function renderDashboard(mount, params, ctx) {
        [icon('refresh', 15)])
   ]);
 
-  appendAll(clear(mount), [chips, body]);
+  appendAll(clear(mount), [controls.node, body]);
   await load();
 
   return () => { for (const fn of cleanups.splice(0)) fn(); };
@@ -386,7 +367,7 @@ async function renderReports(mount, params, ctx) {
       }
     }
 
-    const controls = rangeControls(() => run(), '30D');
+    const controls = periodChips(() => run(), '30D');
     const out = el('div', { class: 'mt-3' });
     let lastData = null;
 
@@ -398,7 +379,7 @@ async function renderReports(mount, params, ctx) {
             el('p', { class: 'faint', text: tr(active.description) })
           ])
         ]),
-        el('div', { class: 'card mt-3' }, [controls.node]),
+        controls.node,
         out
       );
       clear(out).appendChild(spinner());
@@ -409,6 +390,44 @@ async function renderReports(mount, params, ctx) {
       } catch (err) {
         clear(out).appendChild(emptyState(tr('Could not load.'), err.message));
       }
+    }
+
+    /**
+     * Pick a chart for whatever the report returned, or none.
+     *
+     * A date column makes it a series and the order of the rows is the
+     * story. Otherwise a name against an amount ranks, and the top few
+     * are what gets looked at. Anything else - a list of settings, an
+     * audit trail - gets no chart rather than a meaningless one.
+     */
+    function reportChart(data) {
+      const cols = data.columns || [];
+      const rows = (data.rows || []).filter(Boolean);
+      if (rows.length < 2) return null;
+
+      const value = cols.find((c) => c.type === 'money' && !/cost|rate|mrp/i.test(c.key))
+                 || cols.find((c) => c.type === 'money');
+      if (!value) return null;
+
+      const dateCol = cols.find((c) => c.type === 'date');
+      if (dateCol) {
+        if (rows.length > 370) return null;
+        return columnChart(rows.map((r) => ({
+          label: String(fmtCell(r[dateCol.key], 'date')).replace(/ \d{4}$/, ''),
+          value: Number(r[value.key]) || 0,
+          tip: `${fmtCell(r[dateCol.key], 'date')} - ${money(r[value.key])}`
+        })), { note: false });
+      }
+
+      const nameCol = cols.find((c) => !c.type || c.type === 'text');
+      if (!nameCol) return null;
+      const ranked = rows
+        .map((r) => ({ label: String(r[nameCol.key] || ''), value: Number(r[value.key]) || 0 }))
+        .filter((r) => r.value > 0)
+        .sort((a, b) => b.value - a.value)
+        .slice(0, 8);
+      if (ranked.length < 2) return null;
+      return propBars(ranked);
     }
 
     function fmtCell(value, type) {
@@ -431,14 +450,28 @@ async function renderReports(mount, params, ctx) {
         .slice(0, 6)
         .map((k) => {
           const col = (data.columns || []).find((c) => c.key === k);
-          return el('div', { class: 'stat' }, [
-            el('p', { class: 'stat__label',
+          return el('div', { class: 'mini' }, [
+            el('p', { class: 'mini__label',
                       text: tr(TOTAL_LABELS[k] || (col && col.label) || humanKey(k)) }),
-            el('p', { class: 'stat__value', style: 'font-size:1.25rem',
+            el('p', { class: 'mini__value',
                       text: fmtCell(totals[k], col ? col.type : guessType(k)) })
           ]);
         });
-      if (tiles.length) nodes.push(el('div', { class: 'grid grid--stats mb-3' }, tiles));
+      if (tiles.length) nodes.push(el('div', { class: 'hero__side mb-3' }, tiles));
+
+      /* A picture of the rows before the rows themselves.
+       *
+       * Every report arrived as a wall of figures, and a table is the
+       * wrong first thing to meet: thirty days of sales is a shape long
+       * before it is thirty numbers. Which chart to draw is worked out
+       * from the columns the report already describes, so this holds for
+       * every report in the catalogue and for any added later. */
+      const chartNode = reportChart(data);
+      if (chartNode) {
+        nodes.push(el('section', { class: 'panel mb-3' }, [
+          el('div', { class: 'panel__body' }, [chartNode])
+        ]));
+      }
 
       if (data.note) {
         nodes.push(el('div', { class: 'banner banner--info' },
@@ -624,7 +657,7 @@ async function renderReports(mount, params, ctx) {
 
   /* ---- GST ---- */
   async function drawGst() {
-    const controls = rangeControls(() => run(), '30D');
+    const controls = periodChips(() => run(), '30D');
     const out = el('div', { class: 'mt-3' });
 
     async function run() {
@@ -684,7 +717,7 @@ async function renderReports(mount, params, ctx) {
       ]);
     }
 
-    appendAll(clear(body), [el('div', { class: 'card' }, [controls.node]), out]);
+    appendAll(clear(body), [controls.node, out]);
     await run();
   }
 
@@ -697,7 +730,7 @@ async function renderReports(mount, params, ctx) {
 
   /* ---- Claude report pack (Mode 1) ---- */
   async function drawPack() {
-    const controls = rangeControls(() => run(), '30D');
+    const controls = periodChips(() => run(), '30D');
     const out = el('div', { class: 'mt-3' });
 
     async function run() {
@@ -748,7 +781,7 @@ async function renderReports(mount, params, ctx) {
       ]);
     }
 
-    appendAll(clear(body), [el('div', { class: 'card' }, [controls.node]), out]);
+    appendAll(clear(body), [controls.node, out]);
     await run();
   }
 

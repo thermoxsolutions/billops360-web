@@ -2029,9 +2029,11 @@ body.order-open { overflow: hidden; }
 }
 @media (prefers-reduced-motion: reduce) { .live__dot { animation: none; } }
 
+/* Grouped at the left, not stretched across the strip. Spreading them
+   evenly pushed "to clear" half a screen from "KOTs pending", and these
+   are read together, at a glance, while standing at the till. */
 .live__cells {
-  display: grid; gap: var(--sp-3) var(--sp-5); flex: 1 1 auto;
-  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-6); flex: 1 1 auto;
 }
 .live__cell { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .live__value {
