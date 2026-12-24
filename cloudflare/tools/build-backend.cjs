@@ -77,6 +77,7 @@ export {
   ROLE,
   ok_,
   errToEnvelope_,
+  defaultModulesFor_,
   str_,
   nowIso_,
   hashSecret_,

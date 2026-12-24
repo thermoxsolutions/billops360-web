@@ -614,6 +614,21 @@ check('OWNER cannot admin', store.can('admin_tenants_list') === false);
 check('module gate works', store.hasModule('retail') === true);
 check('whatsapp_api module off', store.hasModule('whatsapp_api') === false);
 check('wa_send blocked by module', store.can('wa_send') === false);
+/* A provisioning path once stored the modules as a list of names rather
+   than a map, and every gated screen silently disappeared. Both shapes
+   are read now, so that mistake cannot blank the sidebar again. */
+{
+  const t = store.default.tenant;
+  const saved = t.modules;
+  t.modules = ['RETAIL', 'Dining'];
+  check('a list of module names is understood too',
+        store.hasModule('retail') === true && store.hasModule('dining') === true,
+        JSON.stringify([store.hasModule('retail'), store.hasModule('dining')]));
+  check('a list still says no to what is absent',
+        store.hasModule('parking') === false);
+  t.modules = saved;
+  check('the map shape still works after', store.hasModule('retail') === true);
+}
 
 console.log('\n=== 6. views render ===');
 for (const [route, probe] of [['dashboard', '.stat'], ['retail', '.pos'],

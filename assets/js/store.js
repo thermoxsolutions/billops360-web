@@ -169,11 +169,25 @@ export function setFlag(key, value) {
  * Permissions
  * ==================================================================== */
 
-/** Tenant ke liye ye module on hai ya nahi. */
+/**
+ * Is this module switched on for the tenant?
+ *
+ * Sign-up stores a map - { retail: true, dining: true, ... } - and that is
+ * the shape to expect. A provisioning path once stored a plain list of
+ * names instead, and because a list has no such keys every gated screen
+ * read as switched off: Billing, Dining, Kitchen, Deliveries and Parking
+ * all vanished from the sidebar at once, with nothing on screen to say
+ * why. A list is read here as well so that a shape the app did not expect
+ * costs the shopkeeper nothing.
+ */
 export function hasModule(moduleKey) {
   if (!moduleKey) return true;
   if (state.is_super_admin) return true;
   const modules = (state.tenant && state.tenant.modules) || {};
+  if (Array.isArray(modules)) {
+    const want = String(moduleKey).toLowerCase();
+    return modules.some((m) => String(m).toLowerCase() === want);
+  }
   return modules[moduleKey] === true || modules[moduleKey] === 'true';
 }
 

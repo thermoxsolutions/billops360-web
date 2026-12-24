@@ -179,18 +179,38 @@ export class Tenant extends DurableObject {
     backend.__bindDb(this.db());
 
     const M = backend.Repo_('m', backend.MASTER_SCHEMA);
-    if (M.findRow(backend.MT.TENANTS, 'tenant_id', tenantId)) {
-      return { ok: false, message: 'That shop already exists.' };
+
+    /* The demo shop shows off every module, so it is set up the way a
+       sign-up would set an all-in-one business up. Taking the module map
+       from the same function sign-up uses means this cannot drift into a
+       shape the app does not understand: it once held the list
+       ['FNB','RETAIL'], and because the app looks modules up by key, the
+       whole of Billing, Dining, Kitchen, Deliveries and Parking simply
+       never appeared in the sidebar. */
+    const DEMO_TYPE = 'ALL_IN_ONE';
+    const DEMO_MODULES = backend.defaultModulesFor_(DEMO_TYPE);
+
+    const existing = M.findRow(backend.MT.TENANTS, 'tenant_id', tenantId);
+    if (existing) {
+      /* Repair a demo shop seeded by an older version rather than refusing
+         outright; this route only ever touches the demo tenant. */
+      M.updateRow(backend.MT.TENANTS, existing, {
+        business_type: DEMO_TYPE,
+        modules_json: JSON.stringify(DEMO_MODULES),
+        updated_at: backend.nowIso_()
+      });
+      return { ok: true, repaired: true, tenant_id: tenantId,
+               message: 'Demo shop already existed; its modules were brought up to date.' };
     }
 
     const now = backend.nowIso_();
     const salt = backend.newSalt_();
     const userId = backend.newId_('USR');
     M.append(backend.MT.TENANTS, {
-      tenant_id: tenantId, business_name: 'Demo Dhaba', business_type: 'FNB',
+      tenant_id: tenantId, business_name: 'Demo Dhaba', business_type: DEMO_TYPE,
       owner_user_id: userId, owner_name: 'Demo Owner', owner_email: email,
       state_code: '09', state_name: 'Uttar Pradesh', status: 'ACTIVE',
-      plan_code: 'TRIAL', modules_json: JSON.stringify(['FNB', 'RETAIL']),
+      plan_code: 'TRIAL', modules_json: JSON.stringify(DEMO_MODULES),
       tenant_sheet_id: 'self', trial_start_at: now,
       trial_end_at: backend.nowIso_(new Date(Date.now() + 30 * 864e5)),
       created_at: now, updated_at: now, signup_source: 'DEMO'
