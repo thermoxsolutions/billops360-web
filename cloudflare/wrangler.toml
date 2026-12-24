@@ -1,0 +1,32 @@
+# BillOps360 on Cloudflare Workers.
+#
+# One Durable Object per shop, each with its own SQLite database. The
+# directory is a single object that says which shop a request belongs
+# to, so a login with no session still reaches the right place.
+
+name = "billops360"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[durable_objects.bindings]]
+name = "TENANT"
+class_name = "Tenant"
+
+[[durable_objects.bindings]]
+name = "DIRECTORY"
+class_name = "Directory"
+
+# SQLite, not the older key-value backend: the SQL API is what answers
+# synchronously, and that is what lets the handlers run unchanged.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Tenant", "Directory"]
+
+# Secrets are set with `wrangler secret put NAME`, never written here.
+# SUPER_ADMIN_EMAIL, SUPER_ADMIN_PASS_HASH, SUPER_ADMIN_SALT,
+# WHATSAPP_CLOUD_TOKEN, WHATSAPP_PHONE_ID, ANTHROPIC_API_KEY,
+# REPORT_FEED_KEY, MAIL_ENDPOINT, MAIL_KEY
+
+[observability]
+enabled = true
