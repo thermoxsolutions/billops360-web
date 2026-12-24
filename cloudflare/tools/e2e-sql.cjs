@@ -1047,6 +1047,19 @@ console.log('\n=== 11b. DATE-RANGE READS (Sheets Date coercion) ===');
           w.data.compare.range.from === shiftDateStr_(today, -13),
           w.ok ? JSON.stringify(w.data.compare.range) : w.code);
   }
+  {
+    const w = post('dashboard_summary',
+                   { from: shiftDateStr_(today, -6), to: today }, TOKEN);
+    check('the trend covers every day, not only the ones that sold',
+          w.ok && w.data.revenue_trend.length === 7,
+          w.ok ? String(w.data.revenue_trend.length) : w.code);
+    check('a quiet day shows as zero rather than vanishing',
+          w.ok && w.data.revenue_trend.some((d) => d.net === 0),
+          w.ok ? JSON.stringify(w.data.revenue_trend.map((d) => d.net)) : w.code);
+    check('the trend adds up to the period total',
+          w.ok && Math.abs(w.data.revenue_trend.reduce((a, d) => a + d.net, 0)
+                           - w.data.totals.net) < 0.05);
+  }
   check('dashboard reports sales by hour',
         d.ok && Array.isArray(d.data.hourly_sales) && d.data.hourly_sales.length === 24,
         d.ok ? String(d.data.hourly_sales && d.data.hourly_sales.length) : d.code);

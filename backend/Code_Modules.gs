@@ -4040,9 +4040,24 @@ function api_dashboardSummary_(payload, ctx) {
   var khataDue = 0;
   for (var o = 0; o < customers.length; o++) khataDue = round2_(khataDue + num_(customers[o].balance_due));
 
-  var trendSeries = Object.keys(trend).sort().map(function (d) {
-    return { date: d, net: trend[d] };
-  });
+  /* Every day in the window, including the ones that took nothing.
+     Listing only the days that had a sale drew a line that skipped the
+     quiet days, which flatters a bad week and hides a closed Monday -
+     and a shop whose first day it is got a single point, which is not a
+     trend and cannot be drawn. A span longer than a year is left as the
+     days that traded, since nobody reads 400 points as a shape. */
+  var trendSeries = [];
+  var trendSpan = daysBetweenStr_(range.from, range.to);
+  if (trendSpan >= 0 && trendSpan <= 366) {
+    for (var td = 0; td <= trendSpan; td++) {
+      var tday = shiftDateStr_(range.from, td);
+      trendSeries.push({ date: tday, net: trend[tday] || 0 });
+    }
+  } else {
+    trendSeries = Object.keys(trend).sort().map(function (d) {
+      return { date: d, net: trend[d] };
+    });
+  }
 
   return ok_({
     range: range,

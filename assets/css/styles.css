@@ -2029,7 +2029,10 @@ body.order-open { overflow: hidden; }
 }
 @media (prefers-reduced-motion: reduce) { .live__dot { animation: none; } }
 
-.live__cells { display: flex; gap: var(--sp-5); flex-wrap: wrap; flex: 1 1 auto; }
+.live__cells {
+  display: grid; gap: var(--sp-3) var(--sp-5); flex: 1 1 auto;
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+}
 .live__cell { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .live__value {
   font-size: 1.1rem; font-weight: 650; font-variant-numeric: tabular-nums;
@@ -2092,13 +2095,28 @@ body.order-open { overflow: hidden; }
   height: 8px; border-radius: 999px; background: var(--bg-sunken);
   overflow: hidden; display: block;
 }
+/* A ramp of the shop's own accent rather than six unrelated hues.
+   Fixed colours fought the skin: in the restaurant palette the brand is
+   orange, so the amber second series was all but the same bar, and the
+   blue third looked like it had wandered in from another application.
+   Each row is already labelled and carries its amount, so a ramp reads
+   fine and always belongs to the theme. The plain colours come first as
+   a fallback for anything that cannot mix. */
 .props__fill { display: block; height: 100%; border-radius: 999px; }
 .props__fill--1 { background: var(--brand-500); }
-.props__fill--2 { background: var(--amber-500); }
-.props__fill--3 { background: var(--blue-600); }
-.props__fill--4 { background: var(--violet-500); }
-.props__fill--5 { background: var(--red-500); }
-.props__fill--6 { background: var(--ink-400); }
+.props__fill--2 { background: var(--brand-600); }
+.props__fill--3 { background: var(--brand-700); }
+.props__fill--4 { background: var(--ink-500); }
+.props__fill--5 { background: var(--ink-400); }
+.props__fill--6 { background: var(--ink-300); }
+
+@supports (background: color-mix(in srgb, red 50%, blue)) {
+  .props__fill--2 { background: color-mix(in srgb, var(--brand-500) 74%, var(--bg-sunken)); }
+  .props__fill--3 { background: color-mix(in srgb, var(--brand-500) 54%, var(--bg-sunken)); }
+  .props__fill--4 { background: color-mix(in srgb, var(--brand-500) 38%, var(--bg-sunken)); }
+  .props__fill--5 { background: color-mix(in srgb, var(--brand-500) 26%, var(--bg-sunken)); }
+  .props__fill--6 { background: color-mix(in srgb, var(--brand-500) 17%, var(--bg-sunken)); }
+}
 .props__value {
   font-size: 0.86rem; font-weight: 600; font-variant-numeric: tabular-nums;
   text-align: right; white-space: nowrap;
