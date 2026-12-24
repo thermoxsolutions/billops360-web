@@ -78,6 +78,12 @@ check('and the shop comes back with it', login.ok && login.data.tenant.business_
 const wrong = post('login', { email: 'owner@test.in', password: 'Secret@124' });
 check('a wrong password is refused', wrong.ok === false && wrong.code !== 'SERVER_ERROR', wrong.code);
 
+/* A shop that charges GST is registered and has a GSTIN; an
+   unregistered dealer may not collect it, and the bill below is a tax
+   invoice. */
+check('the shop is on the GST register',
+      post('settings_update', { settings: { 'biz.gstin': '02AAACS1234A1ZV' } }, TOKEN).ok);
+
 /* A product, a bill, and the GST that makes it a real invoice. */
 const prod = post('product_save', { name: 'Tata Salt 1kg', selling_price: 28,
   gst_rate: 5, opening_stock: 100, unit: 'pcs' }, TOKEN);

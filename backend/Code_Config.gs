@@ -860,8 +860,14 @@ function computeBill_(rawItems, opts) {
 
   for (var k = 0; k < lines.length; k++) {
     var L = lines[k];
-    var gstRate = num_(L.gst_rate);
-    var cessRate = num_(L.cess_rate);
+    /* A shop with no GSTIN is not registered, and an unregistered dealer
+       may not collect GST at all - its document is a Bill of Supply with
+       no tax on it. The bill was printing "BILL OF SUPPLY" at the top and
+       a CGST and SGST line underneath, which is the one combination that
+       cannot be right. The rate is read from the item as before once the
+       shop is registered. */
+    var gstRate = o.tax_free ? 0 : num_(L.gst_rate);
+    var cessRate = o.tax_free ? 0 : num_(L.cess_rate);
     var taxableValue, taxAmount, cessAmount;
 
     if (L.tax_inclusive) {

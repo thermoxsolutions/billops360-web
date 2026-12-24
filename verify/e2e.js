@@ -433,6 +433,11 @@ check('no session rejected', post('products_list',{}).code === 'UNAUTHORIZED');
 
 freshRateWindow();
 console.log('\n=== 5. RETAIL: PRODUCT -> BILL -> STOCK -> KHATA ===');
+/* A shop that charges GST is registered and has a GSTIN. Everything
+   below bills with tax, so the shop is put on the register first; the
+   unregistered case is asserted on its own further down. */
+check('the shop registers for GST',
+      post('settings_update', { settings: { 'biz.gstin': '02AAACS1234A1ZV' } }, TOKEN).ok);
 r = post('product_save', { name:'Tata Salt 1kg', sku:'SKU001', barcode:'8904004400018',
   unit:'pcs', hsn_code:'2501', gst_rate:5, mrp:28, purchase_price:21, selling_price:26,
   tax_inclusive:true, opening_stock:100, low_stock_alert:10, category:'Grocery' }, TOKEN);
@@ -1036,6 +1041,32 @@ console.log('\n=== 11b. DATE-RANGE READS (Sheets Date coercion) ===');
           byHour && byHour.chart === 'series', byHour && byHour.chart);
     const items = (cat.data.reports || []).find((r) => r.key === 'report_item_sales');
     check('item sales is a ranking', items && items.chart === 'rank', items && items.chart);
+  }
+
+  {
+    /* A shop with no GSTIN is not registered, and an unregistered dealer
+       may not collect GST. The bill used to print "BILL OF SUPPLY" at
+       the top with a CGST and SGST line under it, which is the one
+       combination that cannot be right. */
+    const saved = '02AAACS1234A1ZV';
+    check('the shop can come off the register',
+          post('settings_update', { settings: { 'biz.gstin': '' } }, TOKEN).ok);
+    const u = post('bill_create', { items: [{ product_id: GPID, qty: 1 }],
+      payments: { cash: 26 }, idempotency_key: 'idem-unregistered' }, CTOKEN);
+    const ub = u.ok ? u.data.bill : {};
+    check('an unregistered shop charges no GST',
+          u.ok && ub.cgst_amount === 0 && ub.sgst_amount === 0 && ub.igst_amount === 0,
+          u.ok ? [ub.cgst_amount, ub.sgst_amount, ub.igst_amount] : u.message);
+    check('and the customer pays the shelf price, nothing on top',
+          u.ok && ub.net_amount === ub.taxable_amount,
+          u.ok ? [ub.net_amount, ub.taxable_amount] : u.message);
+    check('the shop goes back on the register',
+          post('settings_update', { settings: { 'biz.gstin': saved } }, TOKEN).ok);
+    const back = post('bill_create', { items: [{ product_id: GPID, qty: 1 }],
+      payments: { cash: 26 }, idempotency_key: 'idem-registered-again' }, CTOKEN);
+    check('a registered shop charges it again',
+          back.ok && (back.data.bill.cgst_amount + back.data.bill.sgst_amount) > 0,
+          back.ok ? [back.data.bill.cgst_amount, back.data.bill.sgst_amount] : back.message);
   }
 
   const g = post('gst_summary', { from: today, to: today }, TOKEN);

@@ -304,8 +304,13 @@ function createBillCore_(ctx, args) {
   var packaging = billOrderType ? typeCharges.packaging_charge : args.packaging_charge;
   var delivery = billOrderType ? typeCharges.delivery_charge : round2_(num_(args.delivery_charge));
 
+  /* Registered or not. Without a GSTIN the shop may not collect GST, so
+     no tax is charged and the document stays a Bill of Supply. */
+  var shopGstin = str_(setting_(settings, 'biz.gstin', ctx.tenant.gstin));
+
   var computed = computeBill_(args.items, {
     is_interstate: interstate,
+    tax_free: !shopGstin,
     bill_discount_type: args.bill_discount_type,
     bill_discount_value: args.bill_discount_value,
     service_charge_pct: args.service_charge_pct,
