@@ -1511,6 +1511,7 @@ export const HI = {
   'vs {p}': '{p} से',
   'Nothing to show yet.': 'अभी दिखाने को कुछ नहीं।',
   'Highest: {l} - {amt}': 'सबसे ज़्यादा: {l} - {amt}',
+  'Parked now': 'अभी खड़ी गाड़ियाँ',
 };
 
 export default HI;

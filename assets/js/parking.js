@@ -44,7 +44,7 @@ async function renderParking(mount, params, ctx) {
 
   const TABS = [
     ['gate', 'Gate (entry / exit)'],
-    ['live', 'Andar khadi gaadiyan'],
+    ['live', 'Parked now'],
     ['slots', 'Slot map'],
     ['passes', 'Monthly pass'],
     ['rates', 'Rates']
