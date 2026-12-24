@@ -18,6 +18,13 @@ import {
   ADMIN_TENANT, JSON_HEADERS, ADMIN_PREFIX, dir, routeOf, adminRoute, reply
 } from './routing.js';
 
+/* The handlers expect Apps Script's globals, and so do the few helpers
+ * the Worker itself borrows from them - hashing a session token to look
+ * it up, for one. Installing them once when the isolate loads means
+ * nothing has to remember to do it first; a request then reinstalls
+ * them with its own secrets and its own outbox. */
+installShims(globalThis, { props: {} });
+
 /* --------------------------------------------------------------------
    The shop
    -------------------------------------------------------------------- */
@@ -51,6 +58,7 @@ export class Tenant extends DurableObject {
 
   prepare() {
     if (this.ready) return;
+    installShims(globalThis, { props: {} });
     backend.__bindDb(this.db());
 
     /* Both schemas live here, and they share no table name. */
@@ -93,8 +101,12 @@ export class Tenant extends DurableObject {
 
     const outbox = [];
     const mails = [];
+    /* props() hashes, so the shims have to be in place before it is
+       asked for them - the module-level install above guarantees that,
+       and this one gives the request its own secrets and outbox. */
+    const props = this.props();
     installShims(globalThis, {
-      props: this.props(),
+      props,
       cache: this.cache || (this.cache = new Map()),
       mails,
       outbox
