@@ -139,6 +139,11 @@ These steps need an account, so they are yours to run.
        wrangler secret put ANTHROPIC_API_KEY
 
 4. `npm run deploy`
+
+   `keep_vars = true` is set, so variables added in the dashboard
+   survive a deploy. Without it wrangler replaces them with whatever
+   the config lists, and a setting added through the dashboard
+   disappears the next time anybody pushes.
 5. Point the app at the new URL: `assets/js/config.js`, `API_URL`.
 
 ## Moving a shop across

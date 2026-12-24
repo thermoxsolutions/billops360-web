@@ -9,6 +9,16 @@ main = "src/worker.js"
 compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
 
+# Keep variables that were set in the dashboard.
+#
+# Without this, every deploy replaces the Worker's variables with
+# whatever this file lists - which is nothing - so a setting added
+# through the dashboard quietly disappears the next time anybody
+# pushes. Secrets survive either way; plain variables do not. That is
+# how SUPER_ADMIN_EMAIL went missing and sign-in started answering
+# "check the shop ID" to a correct address.
+keep_vars = true
+
 [[durable_objects.bindings]]
 name = "TENANT"
 class_name = "Tenant"
