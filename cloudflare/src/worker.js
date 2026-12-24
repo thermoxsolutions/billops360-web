@@ -71,8 +71,16 @@ export class Tenant extends DurableObject {
       MASTER_SHEET_ID: 'master',
       SAAS_DB_FOLDER_ID: 'na',
       SUPER_ADMIN_EMAIL: e.SUPER_ADMIN_EMAIL || '',
-      SUPER_ADMIN_PASS_HASH: e.SUPER_ADMIN_PASS_HASH || '',
-      SUPER_ADMIN_SALT: e.SUPER_ADMIN_SALT || '',
+      /* The super admin's password is typed straight into Cloudflare's
+         secret store and nowhere else - not into a file, not into a
+         chat, not into anyone's hands. The salt and hash the backend
+         wants are derived from it here, so the plaintext is never
+         written down and the stored shape is unchanged. */
+      SUPER_ADMIN_SALT: adminSalt(e),
+      SUPER_ADMIN_PASS_HASH: e.SUPER_ADMIN_PASS_HASH
+        || (e.SUPER_ADMIN_PASS
+            ? backend.hashSecret_(e.SUPER_ADMIN_PASS, adminSalt(e))
+            : ''),
       WHATSAPP_CLOUD_TOKEN: e.WHATSAPP_CLOUD_TOKEN || '',
       WHATSAPP_PHONE_ID: e.WHATSAPP_PHONE_ID || '',
       ANTHROPIC_API_KEY: e.ANTHROPIC_API_KEY || '',
@@ -159,6 +167,18 @@ export class Tenant extends DurableObject {
     }
     return out;
   }
+}
+
+/**
+ * A salt for the super admin, fixed for a given address.
+ *
+ * It has to be the same on every request or the password would stop
+ * matching between one call and the next, and it must not be a
+ * constant, or every deployment of this code would share one.
+ */
+function adminSalt(env) {
+  if (env.SUPER_ADMIN_SALT) return env.SUPER_ADMIN_SALT;
+  return backend.hashSecret_(String(env.SUPER_ADMIN_EMAIL || 'admin'), 'billops360-admin', 1);
 }
 
 /* --------------------------------------------------------------------
