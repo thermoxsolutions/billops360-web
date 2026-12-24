@@ -395,28 +395,28 @@ async function writeBytes(bytes, printerId) {
      20 bytes always fits. */
   const MTU_SAFE = 20;
 
-  /* A write "with response" waits for the printer to acknowledge, which
-     is real flow control: the printer sets the pace and cannot be
-     outrun. Without response is faster and has no backpressure at all,
-     which is the other half of why the print stuttered - the phone
-     emptied its queue into a printer that was still feeding paper. With
-     response is used wherever the printer offers it, and the sleep below
-     is only for the printers that offer nothing else. */
-  const canRespond = !ch.properties || ch.properties.write;
-  const write = canRespond && ch.writeValueWithResponse
-    ? (b) => ch.writeValueWithResponse(b)
-    : canRespond && ch.writeValue
-      ? (b) => ch.writeValue(b)
-      : (b) => ch.writeValueWithoutResponse(b);
+  /* A bill is a bitmap, and at 80 mm that is around 40 kB - two thousand
+     packets. Waiting for an acknowledgement on each one costs a radio
+     round trip, and at a 7.5 ms connection interval the counter would
+     stand there for a quarter of a minute per customer. So the packets
+     go out unacknowledged, which is what the radio is good at, and the
+     pacing is done by pausing every tenth one instead.
+     That pause is the part that was missing. The old code sent as fast
+     as the queue would take it and the printer, which feeds paper far
+     slower than it receives, simply lost what it could not hold - which
+     is what came out as a print full of gaps. */
+  const fast = !ch.properties || ch.properties.writeWithoutResponse;
+  const write = fast && ch.writeValueWithoutResponse
+    ? (b) => ch.writeValueWithoutResponse(b)
+    : ch.writeValueWithResponse
+      ? (b) => ch.writeValueWithResponse(b)
+      : (b) => ch.writeValue(b);
 
   const parts = chunk(bytes, MTU_SAFE);
   for (let i = 0; i < parts.length; i++) {
     await write(parts[i]);
-    /* Only when the printer never acknowledged anything. */
-    if (!canRespond) await new Promise((r) => setTimeout(r, 6));
-    /* Even an acknowledging printer prints slower than it receives, so
-       it is given a moment every kilobyte to let the head catch up. */
-    else if (i % 50 === 49) await new Promise((r) => setTimeout(r, 20));
+    /* An acknowledged write already waited for the printer. */
+    if (fast && i % 10 === 9) await new Promise((r) => setTimeout(r, 8));
   }
 }
 
