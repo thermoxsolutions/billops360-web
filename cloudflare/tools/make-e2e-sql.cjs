@@ -8,7 +8,9 @@
  * test rather than as a surprise in a shop.
  */
 const fs = require('fs');
-const src = fs.readFileSync('/home/claude/verify/e2e.js', 'utf8');
+const path = require('path');
+const REPO = path.resolve(__dirname, '..', '..');
+const src = fs.readFileSync(path.join(REPO, 'verify', 'e2e.js'), 'utf8');
 
 const marker = "// ------- helpers -------";
 if (src.indexOf(marker) < 0) throw new Error('e2e.js changed shape; update this script.');
@@ -22,7 +24,7 @@ const Database = require('better-sqlite3');
    second copy to drift. */
 const RepoSql_ = (function () {
   const src = require('fs')
-    .readFileSync('/home/claude/billops-cf/src/repo-sql.js', 'utf8')
+    .readFileSync(require('path').join(__dirname, '..', 'src', 'repo-sql.js'), 'utf8')
     .replace(/export \\{[^}]*\\};?/g, '');
   const load = new Function(src + ';return RepoSql_;');
   return load();
@@ -61,7 +63,8 @@ globalThis.__SQL_BOOKS = BOOKS;
 ` + marker;
 
 let out = src.replace(marker, inject)
-  .replace("require('./sheets-mock.js')", "require('/home/claude/verify/sheets-mock.js')");
+  .replace("require('./sheets-mock.js')",
+           "require(" + JSON.stringify(path.join(REPO, 'verify', 'sheets-mock.js')) + ")");
 
 /* Two assertions reach for a Sheet directly rather than through the
    repository. They are kept, asking the same question of SQLite: does
@@ -97,5 +100,5 @@ out = out.replace(
   "    globalThis.__SQL_BOOKS[prop_('MASTER_SHEET_ID')]\n" +
   "      .exec('ALTER TABLE \"Master_Users\" DROP COLUMN \"denied_screens\"', []);");
 
-fs.writeFileSync('/home/claude/billops-cf/tools/e2e-sql.cjs', out);
+fs.writeFileSync(path.join(__dirname, 'e2e-sql.cjs'), out);
 console.log('written');

@@ -12,7 +12,8 @@
 const fs = require('fs');
 const path = require('path');
 
-const BACKEND = '/home/claude/billing-ops-saas/backend';
+const REPO = path.resolve(__dirname, '..', '..');
+const BACKEND = path.join(REPO, 'backend');
 const ORDER = [
   'Code_Config.gs', 'Code_Master.gs', 'Code_Modules.gs', 'Code_Reports.gs',
   'Code_Settings.gs', 'Code_OrderTypes.gs', 'Code_Devices.gs'
@@ -85,7 +86,7 @@ export {
 };
 `;
 
-fs.writeFileSync(path.join('/home/claude/billops-cf/src', 'backend-bundle.js'), head + body + tail);
+fs.writeFileSync(path.join(__dirname, '..', 'src', 'backend-bundle.js'), head + body + tail);
 
 const lines = (head + body + tail).split('\n').length;
 console.log(JSON.stringify({ files: ORDER.length, lines }, null, 1));

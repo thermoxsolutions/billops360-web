@@ -16,7 +16,8 @@
 const fs = require('fs');
 const path = require('path');
 
-const BACKEND = '/home/claude/billing-ops-saas/backend';
+const REPO = path.resolve(__dirname, '..', '..');
+const BACKEND = path.join(REPO, 'backend');
 const sandbox = { MT: null, TT: null, MASTER_SCHEMA: null, TENANT_SCHEMA: null };
 
 /* Only the declarations are needed, so the file is evaluated with the
@@ -65,7 +66,7 @@ function build(schema, label) {
   return out.join('\n');
 }
 
-const outDir = '/home/claude/billops-cf/src';
+const outDir = path.join(__dirname, '..', 'src');
 fs.writeFileSync(path.join(outDir, 'schema-master.sql'), build(MASTER, 'Master'));
 fs.writeFileSync(path.join(outDir, 'schema-tenant.sql'), build(TENANT, 'Tenant'));
 

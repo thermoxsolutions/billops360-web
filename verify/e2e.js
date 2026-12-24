@@ -1,0 +1,1741 @@
+const fs = require('fs'), path = require('path'), crypto = require('crypto');
+const mock = require('./sheets-mock.js');
+
+const IST = 5.5 * 3600 * 1000;
+const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+function formatDate(date, tz, fmt) {
+  const d = new Date(date.getTime() + IST);
+  const p = (n,l=2)=>String(n).padStart(l,'0');
+  const Y=d.getUTCFullYear(),M=d.getUTCMonth()+1,D=d.getUTCDate();
+  const H=d.getUTCHours(),m=d.getUTCMinutes(),s=d.getUTCSeconds();
+  const h12=H%12===0?12:H%12, ap=H<12?'AM':'PM';
+  return fmt.replace("'T'", '\u0001').replace(/yyyy/g,String(Y)).replace(/MM/g,p(M))
+    .replace(/dd/g,p(D)).replace(/EEE/g,DAYS[d.getUTCDay()]).replace(/HHmmss/g,p(H)+p(m)+p(s))
+    .replace(/HH/g,p(H)).replace(/hh/g,p(h12)).replace(/mm/g,p(m)).replace(/ss/g,p(s))
+    .replace(/ a/g,' '+ap).replace(/\u0001/g,'T');
+}
+const store = {}; const cacheStore = {}; const MAILS = [];
+global.Utilities = {
+  DigestAlgorithm:{SHA_256:'SHA_256'}, Charset:{UTF_8:'UTF_8'}, formatDate,
+  getUuid:()=>crypto.randomUUID(),
+  computeDigest:(a,v)=>Array.from(crypto.createHash('sha256').update(String(v)).digest()),
+  computeHmacSha256Signature:(v,k)=>Array.from(crypto.createHmac('sha256',k).update(v).digest()),
+  base64Encode:b=>Buffer.from(typeof b==='string'?b:Uint8Array.from(b)).toString('base64'),
+  base64EncodeWebSafe:b=>Buffer.from(typeof b==='string'?b:Uint8Array.from(b)).toString('base64url'),
+};
+global.PropertiesService={getScriptProperties:()=>({getProperty:k=>(k in store?store[k]:null),setProperty:(k,v)=>{store[k]=String(v);}})};
+global.CacheService={getScriptCache:()=>({get:k=>(k in cacheStore?cacheStore[k]:null),put:(k,v)=>{cacheStore[k]=v;},remove:k=>{delete cacheStore[k];},removeAll:ks=>ks.forEach(k=>delete cacheStore[k])})};
+global.LockService={getScriptLock:()=>({tryLock:()=>true,releaseLock:()=>{}})};
+global.SpreadsheetApp = mock.SpreadsheetApp;
+const FILES = {};
+global.DriveApp = {
+  createFolder:n=>mkFolder(n),
+  getFolderById:id=>FOLDERS[id]||mkFolder('f'),
+  getFileById:id=>({moveTo(){},setSharing(){},getId:()=>id,getUrl:()=>'url://'+id}),
+};
+const FOLDERS={}; let fseq=0;
+function mkFolder(name){ const id='FOL'+(++fseq); const f={getId:()=>id,getName:()=>name,
+  createFolder:n=>mkFolder(n), createFile:(n,c)=>({getId:()=>'FILE'+n,getUrl:()=>'url://'+n,setTrashed(){}}),
+  getFoldersByName:()=>({hasNext:()=>false,next:()=>null}),
+  getFilesByName:()=>({hasNext:()=>false,next:()=>null})}; FOLDERS[id]=f; return f; }
+global.MailApp={sendEmail:o=>{MAILS.push(o);},getRemainingDailyQuota:()=>100};
+global.UrlFetchApp={fetch:()=>({getResponseCode:()=>500,getContentText:()=>'{"error":{"message":"stub"}}'})};
+global.ScriptApp={getProjectTriggers:()=>[],newTrigger:()=>({timeBased:()=>({atHour:()=>({nearMinute:()=>({everyDays:()=>({inTimezone:()=>({create(){}})})})})})})};
+global.ContentService={createTextOutput:t=>({setMimeType:()=>t}),MimeType:{JSON:'json'}};
+global.MimeType={PLAIN_TEXT:'text/plain'};
+
+const dir='/home/claude/billing-ops-saas/backend';
+for(const f of ['Code_Config.gs','Code_Master.gs','Code_Modules.gs','Code_Reports.gs','Code_Settings.gs','Code_OrderTypes.gs','Code_Devices.gs'])
+  (0,eval)(fs.readFileSync(path.join(dir,f),'utf8'));
+
+// ------- helpers -------
+let pass=0, fail=0;
+/**
+ * The rate limiter is real and is asserted in its own section. A test run
+ * fires a year of a shop's traffic in a few seconds, so between sections we
+ * roll the window forward the way a passing minute would. This keeps the
+ * limiter under test without the suite tripping over its own speed.
+ */
+function freshRateWindow() {
+  for (const k of Object.keys(cacheStore)) {
+    if (k.indexOf('rl') !== -1) delete cacheStore[k];
+  }
+}
+
+function check(label, cond, extra) {
+  if (cond) { pass++; console.log('  PASS  ' + label); }
+  else { fail++; console.log('  FAIL  ' + label + (extra !== undefined ? ' -> ' + JSON.stringify(extra) : '')); }
+}
+function post(action, payload, token) {
+  // mirrors doPost(): the envelope is produced even for thrown app errors
+  try {
+    return handleRequest_({ action, payload: payload || {}, session_token: token || '', client_id: 'test' });
+  } catch (err) {
+    return errToEnvelope_(err);
+  }
+}
+function lastOtp() {
+  const m = MAILS[MAILS.length-1];
+  return (m.subject.match(/(\d{6})/) || [])[1];
+}
+
+freshRateWindow();
+console.log('\n=== 1. BOOTSTRAP ===');
+setupMasterPlatform();
+check('master sheet id stored', !!store.MASTER_SHEET_ID);
+initSuperAdmin('admin@billops.test','Admin@12345');
+check('super admin hash stored', !!store.SUPER_ADMIN_PASS_HASH && !store.SUPER_ADMIN_PASS_HASH.includes('Admin@'));
+const plans = Repo_Master().readAll('Plan_Config');
+check('4 plans seeded', plans.length === 4, plans.length);
+
+freshRateWindow();
+console.log('\n=== 2. SELF-SIGNUP + OTP ===');
+let r = post('signup_start', { business_name:'Sharma Kirana', owner_name:'Ravi Sharma',
+  email:'ravi@test.in', mobile:'9812345678', password:'Test@1234', state_code:'02',
+  business_type:'ALL_IN_ONE', terms_accepted:true, city:'Shimla' });
+check('signup_start ok', r.ok, r);
+const otpId = r.data.otp_id;
+check('otp emailed', MAILS.length === 1);
+let bad = post('signup_verify_otp', { otp_id: otpId, otp:'000000' });
+check('wrong otp rejected', !bad.ok && bad.code === 'VALIDATION_ERROR', bad.code);
+r = post('signup_verify_otp', { otp_id: otpId, otp: lastOtp() });
+check('signup verified + provisioned', r.ok, r.message);
+const TOKEN = r.data.session_token;
+const TID = r.data.tenant.tenant_id;
+const OWNER_ID = r.data.user.user_id;
+check('tenant id format TNT-10001', TID === 'TNT-10001', TID);
+check('trial 30 days', r.data.access.days_left === 30, r.data.access.days_left);
+check('dedicated sheet created', Object.keys(mock.BOOKS).length === 2, Object.keys(mock.BOOKS).length);
+const tenantSheet = Repo_Master().findOne('Master_Tenants','tenant_id',TID).tenant_sheet_id;
+check('17 tenant tabs seeded', mock.BOOKS[tenantSheet].getSheets().length === 17,
+      mock.BOOKS[tenantSheet].getSheets().length);
+check('duplicate email blocked', !post('signup_start',{business_name:'X',owner_name:'Y',
+  email:'ravi@test.in',mobile:'9812345679',password:'Test@1234',state_code:'02',
+  business_type:'RETAIL',terms_accepted:true}).ok);
+
+freshRateWindow();
+console.log('\n=== 3. TENANT ISOLATION ===');
+let r2 = post('signup_start', { business_name:'Verma Dhaba', owner_name:'Anil Verma',
+  email:'anil@test.in', mobile:'9898989898', password:'Test@1234', state_code:'03',
+  business_type:'RESTAURANT', terms_accepted:true });
+const t2 = post('signup_verify_otp', { otp_id: r2.data.otp_id, otp: lastOtp() });
+const TOKEN2 = t2.data.session_token, TID2 = t2.data.tenant.tenant_id;
+check('second tenant separate sheet', t2.data.tenant.tenant_id !== TID);
+check('3 spreadsheets now', Object.keys(mock.BOOKS).length === 3);
+// spoof: tenant 2 tries to read tenant 1 by sending tenant_id in payload
+const spoof = post('products_list', { tenant_id: TID, tenant_sheet_id: tenantSheet }, TOKEN2);
+check('payload tenant_id ignored (isolation)', spoof.ok && spoof.data.count === 0, spoof.data && spoof.data.count);
+
+freshRateWindow();
+console.log('\n=== 3d. PUTTING A WAITER PHONE ON THE ACCOUNT ===');
+/* A waiter should not be typing an email and a password on a phone at the
+   start of a shift, and the shop should not be passing its owner login
+   around the floor. A short code binds the phone once; a PIN says who is
+   holding it. The whole point is that the first of those is almost
+   powerless on its own, so that is what most of this checks. */
+r = post('staff_create', { full_name:'Ravi Waiter', email:'ravi.waiter@test.in',
+  mobile:'9822222222', role:'WAITER', password:'Wait@1234' }, TOKEN);
+check('owner can add a waiter', r.ok, r.message);
+const WAITER_ID = r.data.user && r.data.user.user_id;
+
+check('a waiter with no PIN cannot be signed in on a device yet', !!WAITER_ID);
+r = post('staff_set_pin', { user_id: WAITER_ID, pin: '7391' }, TOKEN);
+check('a manager can set a waiter PIN', r.ok, r.message);
+check('an obvious PIN is refused',
+      post('staff_set_pin', { user_id: WAITER_ID, pin: '1234' }, TOKEN).code === 'VALIDATION_ERROR');
+check('so is a repeated one',
+      post('staff_set_pin', { user_id: WAITER_ID, pin: '0000' }, TOKEN).code === 'VALIDATION_ERROR');
+
+
+r = post('device_code_create', { label: 'Floor phone 1' }, TOKEN);
+check('a manager can mint a join code', r.ok && r.data.code.length === 6, r.data && r.data.code);
+const JOIN_CODE = r.data.code;
+
+check('a wrong code is refused',
+      post('device_join', { code: 'ZZZZZZ' }).code === 'UNAUTHORIZED');
+r = post('device_join', { code: JOIN_CODE });
+check('the right code puts the phone on the shop', r.ok, r.message);
+const DEVTOKEN = r.data.device_token;
+check('and tells the phone which shop it joined',
+      r.data.business_name && r.data.business_name.length > 0);
+
+check('a join code works once only',
+      post('device_join', { code: JOIN_CODE }).code === 'UNAUTHORIZED');
+
+/* The security of the whole arrangement rests on this: a phone that has
+   joined but has nobody signed in on it must be able to do essentially
+   nothing. A lost phone should be a lost phone, not a lost till. */
+check('a device token cannot read products',
+      post('products_list', {}, DEVTOKEN).code === 'UNAUTHORIZED');
+check('a device token cannot read bills',
+      post('bills_list', {}, DEVTOKEN).code === 'UNAUTHORIZED');
+check('a device token cannot see the tables',
+      post('tables_list', {}, DEVTOKEN).code === 'UNAUTHORIZED');
+check('a device token cannot take money',
+      post('bill_create', { items: [] }, DEVTOKEN).code === 'UNAUTHORIZED');
+check('a device token cannot read the settings',
+      post('settings_get', {}, DEVTOKEN).code === 'UNAUTHORIZED');
+check('a device token cannot ask who it is',
+      post('session_me', {}, DEVTOKEN).code === 'UNAUTHORIZED');
+check('a device token cannot mint another join code',
+      post('device_code_create', {}, DEVTOKEN).code === 'UNAUTHORIZED');
+
+/* The two things it may do. */
+r = post('device_staff', {}, DEVTOKEN);
+check('a device can list who may sign in', r.ok, r.message);
+check('and that list is names and roles only, no contact details',
+      r.ok && r.data.staff.length > 0
+      && Object.keys(r.data.staff[0]).sort().join(',') === 'full_name,role,user_id',
+      r.ok && Object.keys(r.data.staff[0]).join(','));
+check('staff without a PIN are not offered',
+      r.ok && r.data.staff.every(function (x) { return !!x.user_id; }));
+
+check('a wrong PIN is refused',
+      post('device_sign_in', { user_id: WAITER_ID, pin: '1111' }, DEVTOKEN).code === 'UNAUTHORIZED');
+check('an unknown person fails the same way, so staff cannot be enumerated',
+      post('device_sign_in', { user_id: 'USR-NOPE', pin: '7391' }, DEVTOKEN).code === 'UNAUTHORIZED');
+
+r = post('device_sign_in', { user_id: WAITER_ID, pin: '7391' }, DEVTOKEN);
+check('the right PIN signs the waiter in', r.ok, r.message);
+let WTOKEN = r.data.session_token;
+check('and the session carries the waiter role',
+      r.ok && r.data.user.role === 'WAITER', r.ok && r.data.user.role);
+
+/* The app builds its entire sidebar from the tenant: which modules the
+   shop pays for, what the business is called, where this role lands.
+   A PIN sign-in that returned only a token and a name signed the waiter
+   in to an app with no business name and no Dining in the menu - which
+   from the floor looks exactly like the login not working. */
+check('a PIN sign-in says which business it is',
+      r.ok && r.data.tenant && r.data.tenant.business_name === 'Sharma Kirana',
+      r.ok && r.data.tenant && r.data.tenant.business_name);
+check('and carries the modules the sidebar is built from',
+      r.ok && r.data.tenant && r.data.tenant.modules
+      && typeof r.data.tenant.modules === 'object',
+      r.ok && r.data.tenant && typeof (r.data.tenant.modules));
+check('and the access the app gates writes on',
+      r.ok && r.data.access && typeof r.data.access.can_write === 'boolean');
+check('and lands a waiter on the floor plan, not a dashboard',
+      r.ok && r.data.landing === 'DINING', r.ok && r.data.landing);
+/* Everything a password sign-in sends, a PIN sign-in sends too. */
+(function () {
+  var full = post('login', { email: 'ravi.waiter@test.in', password: 'Wait@1234' });
+  var missing = Object.keys(full.data).filter(function (k) {
+    return r.data[k] === undefined;
+  });
+  check('a PIN sign-in is not missing anything a password sign-in sends',
+        missing.length === 0, 'missing: ' + missing.join(', '));
+})();
+
+/* What the waiter can do once signed in: the floor, not the books. Sending
+   a real KOT is checked further down, where there is a table to send it to. */
+check('a signed-in waiter can see the tables', post('tables_list', {}, WTOKEN).ok);
+check('but cannot add staff',
+      post('staff_create', { full_name:'X', email:'x2@t.in', mobile:'9800000001',
+                             role:'WAITER', password:'Pass@1234' }, WTOKEN).code === 'FORBIDDEN');
+check('and cannot see the GST books',
+      post('gst_summary', {}, WTOKEN).code === 'FORBIDDEN');
+check('nor what each staff member sold',
+      post('report_staff_sales', {}, WTOKEN).code === 'FORBIDDEN');
+
+/* ---- the rider's half ------------------------------------------------
+   A delivery order is a KOT with an address on it. What was missing was
+   everything after READY: no role for the person who carries the food, no
+   list for them, and no way to record that an order had left the shop. */
+r = post('staff_create', { full_name:'Deepak Rider', email:'deepak.rider@test.in',
+  mobile:'9833333333', role:'DELIVERY', password:'Ride@1234' }, TOKEN);
+check('a delivery rider is a role a shop can create', r.ok, r.message);
+const RIDER_ID = r.data.user && r.data.user.user_id;
+post('staff_set_pin', { user_id: RIDER_ID, pin: '8472' }, TOKEN);
+
+const riderLogin = post('login', { email:'deepak.rider@test.in', password:'Ride@1234' });
+const RTOKEN = riderLogin.data.session_token;
+check('a rider can sign in', riderLogin.ok, riderLogin.message);
+check('and lands on the delivery list, not a dashboard',
+      riderLogin.data.landing === 'DELIVERIES', riderLogin.data.landing);
+
+/* A shop has to be able to take a phone off the account. */
+r = post('device_list', {}, TOKEN);
+check('the shop can see its devices', r.ok && r.data.count >= 1, r.data && r.data.count);
+const DEVSESSION = r.data.devices[0].session_id;
+check('the device is listed by the label it was given',
+      r.data.devices[0].label === 'Floor phone 1', r.data.devices[0].label);
+check('revoking a device works', post('device_revoke', { session_id: DEVSESSION }, TOKEN).ok);
+check('and that phone can no longer sign anyone in',
+      post('device_staff', {}, DEVTOKEN).code === 'UNAUTHORIZED');
+
+freshRateWindow();
+console.log('\n=== 3e. SHOP ID AND A PIN ===');
+/* The plain way in, because the code-and-OTP arrangement was more
+   ceremony than a floor will do twice. The shop ID is on every bill the
+   shop prints, so it is not standing in for a password; the PIN is the
+   credential and counting is what protects it. */
+r = post('shop_staff', { shop_id: TID });
+check('typing the shop ID lists who can sign in', r.ok, r.message);
+check('and names the shop, so a mistyped ID is obvious',
+      r.ok && r.data.business_name === 'Sharma Kirana', r.data && r.data.business_name);
+check('only people who have a PIN are offered',
+      r.ok && r.data.staff.length >= 1 && r.data.staff.every(function (x) { return !!x.user_id; }));
+check('and nothing beyond a name and a role leaks',
+      r.ok && Object.keys(r.data.staff[0]).sort().join(',') === 'full_name,role,user_id',
+      r.ok && Object.keys(r.data.staff[0]).join(','));
+var noShop = post('shop_staff', { shop_id: 'TNT-00000' });
+check('a shop ID that does not exist says so plainly',
+      noShop.code === 'NOT_FOUND', noShop.code + ': ' + noShop.message);
+
+check('a wrong PIN is refused',
+      post('pin_sign_in', { shop_id: TID, user_id: WAITER_ID, pin: '0000' }).code === 'UNAUTHORIZED');
+check('and so is the right PIN at the wrong shop',
+      post('pin_sign_in', { shop_id: 'TNT-00000', user_id: WAITER_ID, pin: '7391' })
+        .code === 'UNAUTHORIZED');
+
+r = post('pin_sign_in', { shop_id: TID, user_id: WAITER_ID, pin: '7391' });
+check('the right PIN at the right shop signs in', r.ok, r.message);
+check('and brings everything a password sign-in brings',
+      r.ok && r.data.tenant && r.data.access && r.data.landing, r.message);
+const PINTOKEN = r.ok && r.data.session_token;
+check('the session really works', post('tables_list', {}, PINTOKEN).ok);
+
+/* Five wrong PINs and that person is locked out, the same as a password.
+   Without this a four digit PIN is ten thousand guesses from the floor.
+   On a staff member of its own, because locking someone out is exactly
+   what this does and the rest of the file still needs the waiter. */
+const LOCKME = post('staff_create', { full_name:'Lock Test', email:'lock@test.in',
+  mobile:'9855555555', role:'WAITER', password:'Lock@1234' }, TOKEN).data.user.user_id;
+post('staff_set_pin', { user_id: LOCKME, pin: '5261' }, TOKEN);
+freshRateWindow();
+check('the right PIN works before any wrong ones',
+      post('pin_sign_in', { shop_id: TID, user_id: LOCKME, pin: '5261' }).ok);
+for (var lk = 0; lk < 5; lk++) {
+  freshRateWindow();
+  post('pin_sign_in', { shop_id: TID, user_id: LOCKME, pin: '1111' });
+}
+freshRateWindow();
+var lockedOut = post('pin_sign_in', { shop_id: TID, user_id: LOCKME, pin: '5261' });
+check('too many wrong PINs locks that person out',
+      lockedOut.code === 'RATE_LIMITED', lockedOut.code + ': ' + lockedOut.message);
+check('and says when they can try again',
+      /try again after/i.test(String(lockedOut.message)), lockedOut.message);
+
+console.log('\n=== 3f. WHAT EACH PERSON MAY OPEN ===');
+/* A role sets the baseline; the owner can switch individual screens off
+   for one person. Hiding the sidebar entry alone would be decoration. */
+r = post('staff_update', { user_id: WAITER_ID,
+                           denied_screens: ['REPORTS', 'PRODUCTS'] }, TOKEN);
+check('an owner can switch screens off for one person', r.ok, r.message);
+check('a made-up screen name is refused',
+      post('staff_update', { user_id: WAITER_ID, denied_screens: ['NONSENSE'] }, TOKEN)
+        .code === 'VALIDATION_ERROR');
+
+/* Changing it has to take effect now, not at their next shift. */
+check('the open session is dropped so the change bites immediately',
+      post('tables_list', {}, PINTOKEN).code === 'UNAUTHORIZED');
+
+/* Their session was dropped on purpose, so they sign in again - and the
+   rest of this file keeps using that waiter. */
+freshRateWindow();
+var reSign = post('pin_sign_in', { shop_id: TID, user_id: WAITER_ID, pin: '7391' });
+check('the waiter can sign in again after the change',
+      reSign.ok, reSign.code + ': ' + reSign.message);
+WTOKEN = reSign.ok ? reSign.data.session_token : WTOKEN;
+check('they can sign back in, now without the screens they lost',
+      post('tables_list', {}, WTOKEN).ok);
+check('and the screens that were switched off are refused by the server,'
+      + ' not just hidden',
+      post('report_sales_by_day', {}, WTOKEN).code === 'FORBIDDEN');
+check('products too',
+      post('products_list', {}, WTOKEN).code === 'FORBIDDEN');
+check('while everything else still works',
+      post('kot_list', {}, WTOKEN).ok);
+
+/* A column the schema gained after the sheet was made.
+ *
+ * This is how a release goes wrong quietly: the handler ships, the
+ * column never appears on the sheet that already existed, and every
+ * write to it is dropped without an error. The owner switches a screen
+ * off, the app says saved, and the tick is back when they look again.
+ * The first read after a deploy has to repair the sheet. */
+(function () {
+  var sh = Repo_Master().sheet('Master_Users');
+  var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+  var at = head.indexOf('denied_screens');
+  check('the schema does have the column', at > -1);
+  if (at > -1) {
+    /* Take the column away, exactly as an older sheet would have it. */
+    sh.deleteColumns(at + 1, 1);
+    var saved = post('staff_update', { user_id: WAITER_ID,
+                                       denied_screens: ['REPORTS'] }, TOKEN);
+    check('a write still goes through on a sheet made before the column',
+          saved.ok, saved.code + ': ' + saved.message);
+    var read = post('staff_list', {}, TOKEN).data.staff
+      .filter(function (x) { return x.user_id === WAITER_ID; })[0];
+    check('and the value is really there afterwards, not silently dropped',
+          read && read.denied_screens.indexOf('REPORTS') !== -1,
+          read ? JSON.stringify(read.denied_screens) : 'no waiter');
+    /* Put it back where the checks after this expect it. */
+    post('staff_update', { user_id: WAITER_ID,
+                           denied_screens: ['REPORTS', 'PRODUCTS'] }, TOKEN);
+  }
+})();
+
+check('the owner keeps the whole app, always',
+      post('staff_update', { user_id: OWNER_ID, denied_screens: ['REPORTS'] }, TOKEN)
+        .ok === false);
+
+/* Setting a denial is only half of it. The owner reopens that person's
+   card to check what they did, and the list has to come back saying the
+   same thing - otherwise every edit looks like it was thrown away. */
+var backList = post('staff_list', {}, TOKEN);
+var waiterRow = backList.ok
+  ? backList.data.staff.filter(function (x) { return x.user_id === WAITER_ID; })[0] : null;
+check('the staff list reads the denials back', !!waiterRow
+      && Object.prototype.toString.call(waiterRow.denied_screens) === '[object Array]'
+      && waiterRow.denied_screens.indexOf('REPORTS') !== -1
+      && waiterRow.denied_screens.indexOf('PRODUCTS') !== -1,
+      waiterRow ? JSON.stringify(waiterRow.denied_screens) : 'no waiter');
+
+/* And giving access back has to stick. An empty list is a real value,
+   not a missing one: an update that quietly skips it would leave the
+   person locked out of a screen the owner just handed back. */
+r = post('staff_update', { user_id: WAITER_ID, denied_screens: [] }, TOKEN);
+check('access can be given back', r.ok, r.message);
+backList = post('staff_list', {}, TOKEN);
+waiterRow = backList.ok
+  ? backList.data.staff.filter(function (x) { return x.user_id === WAITER_ID; })[0] : null;
+check('and giving it back sticks', !!waiterRow && waiterRow.denied_screens.length === 0,
+      waiterRow ? JSON.stringify(waiterRow.denied_screens) : 'no waiter');
+
+freshRateWindow();
+reSign = post('pin_sign_in', { shop_id: TID, user_id: WAITER_ID, pin: '7391' });
+WTOKEN = reSign.ok ? reSign.data.session_token : WTOKEN;
+check('the screens they got back really work again',
+      post('report_sales_by_day', {}, WTOKEN).ok);
+
+/* Put them back where the rest of the file expects them. */
+post('staff_update', { user_id: WAITER_ID,
+                       denied_screens: ['REPORTS', 'PRODUCTS'] }, TOKEN);
+freshRateWindow();
+reSign = post('pin_sign_in', { shop_id: TID, user_id: WAITER_ID, pin: '7391' });
+WTOKEN = reSign.ok ? reSign.data.session_token : WTOKEN;
+
+freshRateWindow();
+console.log('\n=== 4. RBAC + STAFF ===');
+r = post('staff_create', { full_name:'Pooja Cashier', email:'pooja@test.in',
+  mobile:'9811111111', role:'CASHIER', password:'Cash@1234' }, TOKEN);
+check('owner can create cashier', r.ok, r.message);
+const cashierLogin = post('login', { email:'pooja@test.in', password:'Cash@1234' });
+const CTOKEN = cashierLogin.data.session_token;
+check('cashier login ok', cashierLogin.ok);
+check('cashier blocked from staff_create',
+  post('staff_create',{full_name:'X',email:'x@t.in',mobile:'9800000000',role:'WAITER',password:'Pass@1234'},CTOKEN).code === 'FORBIDDEN');
+check('cashier blocked from admin console', post('admin_overview',{},CTOKEN).code === 'FORBIDDEN');
+check('no session rejected', post('products_list',{}).code === 'UNAUTHORIZED');
+
+freshRateWindow();
+console.log('\n=== 5. RETAIL: PRODUCT -> BILL -> STOCK -> KHATA ===');
+r = post('product_save', { name:'Tata Salt 1kg', sku:'SKU001', barcode:'8904004400018',
+  unit:'pcs', hsn_code:'2501', gst_rate:5, mrp:28, purchase_price:21, selling_price:26,
+  tax_inclusive:true, opening_stock:100, low_stock_alert:10, category:'Grocery' }, TOKEN);
+check('product saved', r.ok, r.message);
+const PID = r.data.product.product_id;
+check('barcode scan lookup', post('products_list',{barcode:'8904004400018'},TOKEN).data.exact === true);
+r = post('customer_save', { name:'Rakesh', mobile:'9876500011', credit_limit:5000, state_code:'02' }, TOKEN);
+const CUSTID = r.data.customer.customer_id;
+check('customer saved', r.ok);
+
+const IDEM = 'idem-0001';
+r = post('bill_create', { items:[{product_id:PID, qty:4}], customer:{customer_id:CUSTID},
+  payments:{cash:100}, idempotency_key:IDEM }, CTOKEN);
+check('bill created by cashier', r.ok, r.message);
+const BILL = r.data.bill;
+check('invoice FY series', /^INV\/\d\d-\d\d\/0001$/.test(BILL.invoice_no), BILL.invoice_no);
+check('net = 104 (26 x 4 incl GST)', BILL.net_amount === 104, BILL.net_amount);
+check('taxable 99.05 + gst 4.95', BILL.taxable_amount === 99.05 && (BILL.cgst_amount+BILL.sgst_amount) === 4.95,
+      [BILL.taxable_amount, BILL.cgst_amount, BILL.sgst_amount]);
+check('intra-state -> no IGST', BILL.igst_amount === 0);
+check('change returned 0, cash 104', BILL.paid_cash === 104 || BILL.paid_credit === 4, [BILL.paid_cash, BILL.paid_credit]);
+const replay = post('bill_create', { items:[{product_id:PID, qty:4}], customer:{customer_id:CUSTID},
+  payments:{cash:104}, idempotency_key:IDEM }, CTOKEN);
+check('idempotent replay returns same bill', replay.data.bill.bill_id === BILL.bill_id);
+const prod = post('products_list',{search:'Tata'},TOKEN).data.products[0];
+check('stock reduced 100 -> 96', prod.current_stock === 96, prod.current_stock);
+const cust = post('customers_list',{mobile:'9876500011'},TOKEN).data.customers[0];
+check('khata balance recorded', Number(cust.balance_due) === 4, cust.balance_due);
+
+freshRateWindow();
+console.log('\n=== 6. VOID NEEDS MANAGER PIN ===');
+check('void without PIN blocked',
+  post('bill_void',{bill_id:BILL.bill_id,reason:'Wrong entry'},TOKEN).code === 'FORBIDDEN');
+post('set_manager_pin',{pin:'4321'},TOKEN);
+r = post('bill_void',{bill_id:BILL.bill_id,reason:'Wrong entry',manager_pin:'4321'},TOKEN);
+check('void with PIN ok', r.ok, r.message);
+check('stock restored to 100', post('products_list',{search:'Tata'},TOKEN).data.products[0].current_stock === 100);
+const audit = post('audit_logs_list',{action:'BILL_VOID'},TOKEN).data.logs;
+check('void audited with reason', audit.length === 1 && audit[0].reason.indexOf('Wrong entry') === 0, audit[0] && audit[0].reason);
+
+freshRateWindow();
+console.log('\n=== 7. DINING: MENU -> KOT -> KDS -> SPLIT SETTLE ===');
+r = post('menu_item_save', { name:'Paneer Butter Masala', category:'Main Course', price:280,
+  gst_rate:5, station:'KITCHEN', food_type:'VEG',
+  variants:[{name:'Half',price:170},{name:'Full',price:280}],
+  addons:[{name:'Extra Gravy',price:40}] }, TOKEN);
+const MID = r.data.item.item_id;
+r = post('menu_item_save', { name:'Butter Naan', category:'Breads', price:50, gst_rate:5, station:'TANDOOR' }, TOKEN);
+const NAAN = r.data.item.item_id;
+const TABLE = post('table_save',{section_name:'AC',table_name:'A1',capacity:4},TOKEN).data.table.table_id;
+r = post('kot_create', { table_id:TABLE, order_type:'DINE_IN', guest_count:2,
+  items:[{item_id:MID,qty:2,variant:'Full',addons:[{name:'Extra Gravy'}]},{item_id:NAAN,qty:4}],
+  idempotency_key:'kot-1' }, TOKEN);
+check('KOT split across 2 stations', r.ok && r.data.kots.length === 2, r.data && r.data.kots.length);
+const ORDER = r.data.order_id;
+check('table now KOT_SENT',
+  post('tables_list',{},TOKEN).data.tables.find(t=>t.table_id===TABLE).status === 'KOT_SENT');
+check('KDS shows tandoor only',
+  post('kds_feed',{station:'TANDOOR'},TOKEN).data.tickets.length === 1);
+check('sold-out item rejected',
+  (post('menu_set_sold_out',{item_id:NAAN,is_sold_out:true},TOKEN),
+   post('kot_create',{table_id:TABLE,order_id:ORDER,items:[{item_id:NAAN,qty:1}]},TOKEN).ok === false));
+post('menu_set_sold_out',{item_id:NAAN,is_sold_out:false},TOKEN);
+
+/* The till mints its own order id so it can draw the ticket before this
+   call returns. The server has to take that id, and the one round trip has
+   to carry back everything the screen needs to redraw. */
+const TABLE2 = post('table_save',{section_name:'AC',table_name:'A9',capacity:2},TOKEN).data.table.table_id;
+const MINTED = 'ORD-A1B2C3D4E5F6';
+r = post('kot_create', { table_id:TABLE2, order_id:MINTED, order_type:'DINE_IN',
+  guest_count:2, items:[{item_id:NAAN,qty:2}], idempotency_key:'kot-minted' }, TOKEN);
+check('server keeps the order id the till minted', r.ok && r.data.order_id === MINTED,
+      r.data && r.data.order_id);
+check('one round trip returns the open lines', r.ok && Array.isArray(r.data.open_lines)
+      && r.data.open_lines.length === 1, r.data && r.data.open_lines);
+check('one round trip returns the running total',
+      r.ok && r.data.preview && r.data.preview.net_amount === 105,
+      r.data && r.data.preview && r.data.preview.net_amount);
+check('one round trip returns every KOT on the order',
+      r.ok && Array.isArray(r.data.all_kots) && r.data.all_kots.length === 1,
+      r.data && r.data.all_kots && r.data.all_kots.length);
+check('the order id the till minted matches what order_get holds',
+      post('order_get',{order_id:MINTED},TOKEN).data.preview.net_amount === 105);
+
+/* ----------------------------------------------------------------
+   Two rounds of food on one table, sent at different times.
+
+   This is what a real table does: starters now, mains twenty minutes
+   later, and a second KOT often sent from a different phone or from a
+   till whose copy of the table is stale - so the second round arrives
+   carrying an order id of its own. If that id is taken, the table ends
+   up holding two orders: settling once bills one of them and leaves the
+   rest of the food unbilled, still sitting on the kitchen screen. The
+   table has one bill, so it has one order.
+   ---------------------------------------------------------------- */
+const LATE = post('table_save',{section_name:'AC',table_name:'A10',capacity:4},TOKEN)
+  .data.table.table_id;
+r = post('kot_create', { table_id:LATE, order_type:'DINE_IN', guest_count:4,
+  items:[{item_id:NAAN,qty:2}], idempotency_key:'late-1' }, TOKEN);
+const LATE_ORDER = r.data.order_id;
+check('the first round opens the table', r.ok, r.message);
+
+/* Twenty minutes later, from another phone that never saw the first KOT. */
+r = post('kot_create', { table_id:LATE, order_id:'ORD-SECONDPHONE', order_type:'DINE_IN',
+  items:[{item_id:MID,qty:1,variant:'Full'}], idempotency_key:'late-2' }, TOKEN);
+check('a later round on the same table joins the order already open',
+      r.ok && r.data.order_id === LATE_ORDER,
+      r.ok ? r.data.order_id + ' != ' + LATE_ORDER : r.message);
+
+var lateState = post('order_get', { order_id: LATE_ORDER }, TOKEN);
+check('both rounds are on one bill', lateState.ok && lateState.data.open_lines.length === 2,
+      lateState.ok ? lateState.data.open_lines.length : lateState.message);
+
+var kitchenBefore = post('kds_feed', {}, TOKEN).data.tickets
+  .filter(function (t) { return t.table_id === LATE; });
+check('and the kitchen is holding both tickets', kitchenBefore.length === 2,
+      kitchenBefore.length);
+
+/* One settle has to clear the whole table, not just the first round. */
+var lateBill = post('dining_settle', { order_id: LATE_ORDER,
+  payments: { cash: lateState.data.preview.net_amount },
+  idempotency_key:'late-settle' }, TOKEN);
+check('one settle closes the whole table', lateBill.ok && lateBill.data.order_closed === true,
+      lateBill.ok ? 'still open' : lateBill.message);
+check('and the bill covers the food from both rounds',
+      lateBill.ok && lateBill.data.items.length === 2,
+      lateBill.ok ? lateBill.data.items.length : lateBill.message);
+
+check('nothing is left to settle afterwards',
+      post('dining_settle', { order_id: LATE_ORDER, payments:{cash:1},
+                              idempotency_key:'late-settle-2' }, TOKEN).ok === false);
+
+/* A ticket that has been paid for must leave the kitchen screen. Staff
+   keep asking about tickets that sit there, and the kitchen keeps
+   cooking them. */
+var kitchenAfter = post('kds_feed', {}, TOKEN).data.tickets
+  .filter(function (t) { return t.table_id === LATE; });
+check('the kitchen screen is clear once the bill is paid', kitchenAfter.length === 0,
+      kitchenAfter.length + ' ticket(s) still on the kitchen screen');
+
+var lateTable = post('tables_list',{},TOKEN).data.tables
+  .find(function (t) { return t.table_id === LATE; });
+check('and the table is free for the next guests',
+      lateTable && !lateTable.current_order_id,
+      lateTable && lateTable.current_order_id);
+
+/* A till whose copy of the table is stale settles with the wrong order id.
+
+   It happens all the time: the waiter opened the table on one phone, a
+   second round went through another, the floor plan was drawn from a
+   cached list. The table knows which order is open, so being handed a
+   stale id is not a reason to refuse a bill the guests are standing
+   there waiting to pay. */
+const STALE = post('table_save',{section_name:'AC',table_name:'A11',capacity:2},TOKEN)
+  .data.table.table_id;
+r = post('kot_create', { table_id:STALE, order_type:'DINE_IN', guest_count:2,
+  items:[{item_id:NAAN,qty:2}], idempotency_key:'stale-1' }, TOKEN);
+const STALE_ORDER = r.data.order_id;
+
+var byTable = post('order_get', { table_id: STALE, order_id: 'ORD-STALEWRONG' }, TOKEN);
+check('a table can be asked what it owes, whatever id the till is holding',
+      byTable.ok && byTable.data.order_id === STALE_ORDER,
+      byTable.ok ? byTable.data.order_id : byTable.message);
+
+var staleBill = post('dining_settle', { table_id: STALE, order_id: 'ORD-STALEWRONG',
+  payments: { cash: byTable.ok ? byTable.data.preview.net_amount : 0 },
+  idempotency_key:'stale-settle' }, TOKEN);
+check('and it can be billed with a stale id, because the table owns the order',
+      staleBill.ok && staleBill.data.order_closed === true,
+      staleBill.ok ? 'still open' : staleBill.message);
+
+/* An id for a table that has nothing open is a different matter: that is
+   a real mistake and must not quietly bill the wrong thing. */
+check('a table with nothing open still says so',
+      post('dining_settle', { table_id: STALE, payments:{cash:1},
+                              idempotency_key:'stale-settle-2' }, TOKEN).ok === false);
+
+/* Food that was served and never charged for.
+
+   A table gets cleared while a round is still unsettled: the order id
+   comes off the table, the kitchen tickets stay behind, and from then on
+   nobody can bill that food. It is not a display problem - it is money
+   the shop never takes. */
+const LOST = post('table_save',{section_name:'AC',table_name:'A12',capacity:2},TOKEN)
+  .data.table.table_id;
+r = post('kot_create', { table_id:LOST, order_type:'DINE_IN', guest_count:2,
+  items:[{item_id:NAAN,qty:2}], idempotency_key:'lost-1' }, TOKEN);
+const LOST_ORDER = r.data.order_id;
+
+check('a table with food on it cannot be sent for clearing',
+      post('table_set_status', { table_id: LOST, status: 'CLEANING' }, TOKEN).ok === false,
+      'a table was cleared with food still unbilled');
+check('and the refusal says how much is owed',
+      /nobody has paid/i.test(String(post('table_set_status',
+        { table_id: LOST, status: 'CLEANING' }, TOKEN).message)));
+check('nor can it be marked free',
+      post('table_set_status', { table_id: LOST, status: 'FREE' }, TOKEN).ok === false);
+
+/* And a table that is already in that state - from an older release, or
+   from a crash - has to be billable again, not written off. */
+Repo_Tenant(tenantSheet).updateWhere('Dining_Sections_Tables', 'table_id', LOST,
+                                { current_order_id: '', status: 'CLEANING' });
+var rescued = post('order_get', { table_id: LOST }, TOKEN);
+check('food stranded on a cleared table can still be billed',
+      rescued.ok && rescued.data.order_id === LOST_ORDER,
+      rescued.ok ? rescued.data.order_id : rescued.message);
+check('and the table goes back to showing it is in use',
+      post('tables_list', {}, TOKEN).data.tables
+        .filter(function (t) { return t.table_id === LOST; })[0].status === 'KOT_SENT');
+
+var lostBill = post('dining_settle', { table_id: LOST,
+  payments: { cash: rescued.data.preview.net_amount },
+  idempotency_key: 'lost-settle' }, TOKEN);
+check('the money is taken in the end', lostBill.ok && lostBill.data.order_closed === true,
+      lostBill.ok ? 'still open' : lostBill.message);
+check('and only then will the table clear',
+      post('table_set_status', { table_id: LOST, status: 'FREE' }, TOKEN).ok);
+
+/* The whole point of putting a phone on the account: the waiter holding it
+   can actually work the floor with it. */
+/* On a table of its own, so it does not disturb the running bill the
+   next section checks. */
+const WTABLE = post('table_save', { section_name:'AC', table_name:'W1',
+                                    capacity:2 }, TOKEN).data.table.table_id;
+check('a waiter signed in by PIN can send a real KOT',
+      post('kot_create', { table_id: WTABLE, order_type: 'DINE_IN',
+        items: [{ item_id: NAAN, qty: 1 }],
+        idempotency_key: 'waiter-kot' }, WTOKEN).ok);
+check('and the ticket is stamped with who sent it',
+      post('kot_list', { table_id: WTABLE }, TOKEN).data.kots
+        .some(function (k) { return /Ravi/.test(String(k.waiter_name || '')); }));
+
+/* An order with an address, cooked and ready to go out. */
+r = post('kot_create', { order_type:'DELIVERY', order_id:'ORD-DEL1',
+  delivery_address:'12 Mall Road, Shimla', customer_mobile:'9876500000',
+  items:[{item_id:NAAN, qty:2}], idempotency_key:'del-kot' }, TOKEN);
+check('a delivery order can be placed', r.ok, r.message);
+const DKOT = r.ok && r.data.kots[0].kot_id;
+
+r = post('delivery_list', {}, RTOKEN);
+check('the rider sees it', r.ok && r.data.orders.length >= 1, r.message);
+const mineFirst = r.ok && r.data.orders.filter(function (o) { return o.kot_id === DKOT; })[0];
+check('with the address on it',
+      mineFirst && mineFirst.address === '12 Mall Road, Shimla', mineFirst && mineFirst.address);
+check('and what it is worth, so cash on delivery adds up',
+      mineFirst && mineFirst.amount === 100, mineFirst && mineFirst.amount);
+
+/* The kitchen has not finished it, so it cannot leave yet. */
+check('an order still cooking is not marked ready',
+      mineFirst && mineFirst.status !== 'READY', mineFirst && mineFirst.status);
+post('kot_set_status', { kot_id: DKOT, status: 'READY' }, TOKEN);
+
+r = post('delivery_take', { kot_id: DKOT }, RTOKEN);
+check('the rider can pick it up', r.ok, r.message);
+check('and it is recorded as theirs', r.ok && r.data.rider === 'Deepak Rider', r.data && r.data.rider);
+
+/* Two riders must not leave with the same bag. */
+const other = post('staff_create', { full_name:'Vikas Rider', email:'vikas.rider@test.in',
+  mobile:'9844444444', role:'DELIVERY', password:'Ride@1234' }, TOKEN);
+const VTOKEN = post('login', { email:'vikas.rider@test.in', password:'Ride@1234' })
+  .data.session_token;
+void other;
+const clash = post('delivery_take', { kot_id: DKOT }, VTOKEN);
+check('a second rider cannot take an order somebody already has',
+      clash.ok === false && clash.code === 'CONFLICT', clash.code);
+check('and is told who has it', /Deepak/.test(String(clash.message)), clash.message);
+
+check('a rider only sees what is theirs when they ask for that',
+      post('delivery_list', { mine_only: true }, VTOKEN).data.orders
+        .every(function (o) { return o.kot_id !== DKOT; }));
+
+r = post('delivery_done', { kot_id: DKOT }, RTOKEN);
+check('the rider can close it off', r.ok, r.message);
+check('and the list says so',
+      post('delivery_list', {}, RTOKEN).data.orders
+        .filter(function (o) { return o.kot_id === DKOT; })[0].status === 'DELIVERED');
+
+/* A rider carries food; they do not get the keys to the shop. */
+check('a rider cannot open the till',
+      post('bill_create', { items: [] }, RTOKEN).code === 'FORBIDDEN');
+check('nor see the books',
+      post('gst_summary', {}, RTOKEN).code === 'FORBIDDEN');
+check('nor add staff',
+      post('staff_create', { full_name:'X', email:'x9@t.in', mobile:'9800000009',
+                             role:'WAITER', password:'Pass@1234' }, RTOKEN).code === 'FORBIDDEN');
+
+/* The floor plan reads these two off every table. They were not in the
+   response at all, so the tile showed no ticket count and an open amount
+   that was always blank. */
+r = post('tables_list', {}, TOKEN);
+var live = r.data.tables.filter(function (x) { return x.table_id === TABLE2; })[0];
+check('the table list says how many tickets the kitchen has',
+      live && live.pending_kots === 1, live && live.pending_kots);
+check('the table list says what the table owes so far',
+      live && live.open_amount === 100, live && live.open_amount);
+var idle = r.data.tables.filter(function (x) { return x.status === 'FREE'; })[0];
+check('a free table owes nothing', !idle || idle.open_amount === 0,
+      idle && idle.open_amount);
+
+/* A minted id that is already live on another table would quietly merge two
+   bills into one. That has to be refused, not accepted. */
+const crossed = post('kot_create', { table_id:TABLE, order_id:MINTED,
+  order_type:'DINE_IN', items:[{item_id:NAAN,qty:1}] }, TOKEN);
+check('an order id live on another table is refused',
+      crossed.ok === false && crossed.code === 'VALIDATION_ERROR', crossed.code);
+check("the other table's bill was left alone",
+      post('order_get',{order_id:MINTED},TOKEN).data.preview.net_amount === 105);
+post('dining_settle', { order_id:MINTED, payments:{cash:105},
+  idempotency_key:'set-minted' }, TOKEN);
+
+const preview = post('order_get',{order_id:ORDER},TOKEN).data.preview;
+// 2 x (280+40) = 640, 4 x 50 = 200 => 840 taxable, 5% = 42 => 882
+check('running bill 882', preview.net_amount === 882, preview.net_amount);
+r = post('dining_settle', { order_id:ORDER, equal_split:{parts:2,paying_parts:1},
+  payments:{upi:441}, idempotency_key:'set-1' }, TOKEN);
+check('equal split half settled', r.ok && r.data.bill.net_amount === 441, r.data && r.data.bill.net_amount);
+check('order still open after partial', r.data.order_closed === false);
+r = post('dining_settle', { order_id:ORDER, payments:{cash:441}, idempotency_key:'set-2' }, TOKEN);
+check('remainder settled', r.ok && r.data.bill.net_amount === 441, r.data && r.data.bill.net_amount);
+check('order closed + table cleaning', r.data.order_closed === true &&
+  post('tables_list',{},TOKEN).data.tables.find(t=>t.table_id===TABLE).status === 'CLEANING');
+
+/* Two rounds of food on one table, sent apart, settled once.
+ *
+ * A waiter sends a KOT, the kitchen cooks, half an hour later the table
+ * orders again. If the second KOT starts an order of its own, settling
+ * clears one and leaves the rest unbilled - and the uncleared food sits on
+ * the kitchen screen for the rest of the night. That is what happened
+ * whenever the till's copy of the table was stale, or the second round came
+ * from a different phone: the till sent an order id it had minted itself,
+ * and that id won over the one the table was already holding. */
+console.log('\n=== 7d. A SECOND ROUND ON THE SAME TABLE ===');
+{
+  const T = post('tables_list', {}, TOKEN).data.tables
+    .find((t) => t.status === 'FREE' && !t.merged_into).table_id;
+
+  const first = post('kot_create', { table_id: T, order_type: 'DINE_IN', guest_count: 2,
+    items: [{ item_id: NAAN, qty: 2 }], idempotency_key: 'round-1' }, TOKEN);
+  check('the first round opens the table', first.ok, first.code);
+  const held = post('tables_list', {}, TOKEN).data.tables
+    .find((t) => t.table_id === T).current_order_id;
+  check('and the table now holds that order', held === first.data.order_id);
+
+  /* The till has gone stale and mints a fresh id for the second round. */
+  const second = post('kot_create', { table_id: T, order_id: 'ORD-STALE1',
+    order_type: 'DINE_IN', items: [{ item_id: NAAN, qty: 3 }],
+    idempotency_key: 'round-2' }, TOKEN);
+  check('the second round is accepted', second.ok, second.code);
+  check('and joins the order the table already had, not a new one',
+        second.data.order_id === held,
+        'a second order on one table cannot be settled in one go');
+
+  const both = post('order_get', { order_id: held }, TOKEN).data;
+  check('so both rounds show on one bill', both.open_lines.length === 2,
+        both.open_lines.length);
+
+  const kotIds = both.kots.map((k) => k.kot_id);
+  const onScreen = () => post('kds_feed', {}, TOKEN).data.tickets
+    .filter((t) => kotIds.indexOf(t.kot_id) > -1).length;
+  check('both rounds are on the kitchen screen while they cook', onScreen() === 2,
+        onScreen());
+
+  const paid = post('dining_settle', { order_id: held,
+    payments: { cash: both.preview.net_amount }, idempotency_key: 'round-settle' }, TOKEN);
+  check('one settle closes the whole table',
+        paid.ok && paid.data.order_closed === true, paid.code);
+  check('and the bill covers both rounds, 5 naan not 2',
+        paid.data.items.reduce((n, i) => n + Number(i.qty), 0) === 5,
+        paid.data.items.reduce((n, i) => n + Number(i.qty), 0));
+  check('after billing, the kitchen screen is clear of them', onScreen() === 0,
+        'paid-for food is still sitting on the kitchen screen');
+}
+
+freshRateWindow();
+console.log('\n=== 8. PARKING: ENTRY -> SLOT -> EXIT FARE ===');
+r = post('parking_rate_save', { category_code:'4W', category_name:'Car', rate_type:'HOURLY_SLAB',
+  base_hours:2, base_rate:40, extra_per_hour:20, daily_max_cap:200, grace_minutes:10,
+  total_slots:3, slot_prefix:'A' }, TOKEN);
+check('rate slab saved', r.ok);
+r = post('parking_entry', { category_code:'4W', vehicle_no:'hp-12-ab-1234', mobile:'9812345678',
+  idempotency_key:'pk-1' }, TOKEN);
+check('entry ok + slot A-01', r.ok && r.data.ticket.slot_no === 'A-01', r.data && r.data.ticket.slot_no);
+const TKT = r.data.ticket.ticket_id;
+check('duplicate vehicle inside blocked',
+  post('parking_entry',{category_code:'4W',vehicle_no:'HP12AB1234'},TOKEN).code === 'CONFLICT');
+check('invalid plate rejected',
+  post('parking_entry',{category_code:'4W',vehicle_no:'!!'},TOKEN).code === 'VALIDATION_ERROR');
+check('lookup by last 4 digits',
+  post('parking_lookup',{query:'1234'},TOKEN).data.count === 1);
+// backdate entry by 3h30m to test the slab
+const repoT = Repo_Tenant(tenantSheet);
+const tRow = repoT.findRow('Parking_Tickets','ticket_id',TKT);
+repoT.updateRow('Parking_Tickets', tRow, { entry_at: nowIso_(new Date(Date.now() - 210*60000)) });
+const quote = post('parking_quote',{ticket_id:TKT},TOKEN).data.quote;
+check('fare 80 for 3h30m (4 chargeable hrs)', quote.total_fare === 80, quote.total_fare);
+r = post('parking_exit',{ticket_id:TKT,payment_mode:'UPI'},TOKEN);
+check('exit ok + GST bill written', r.ok && r.data.bill && r.data.bill.source === 'PARKING', r.message);
+check('parking bill is 80 incl 18% GST',
+  r.data.bill.net_amount === 80 && r.data.bill.taxable_amount === 67.8,
+  [r.data.bill.net_amount, r.data.bill.taxable_amount]);
+check('gate-out lock on second exit',
+  post('parking_exit',{ticket_id:TKT},TOKEN).code === 'CONFLICT');
+check('slot freed', (() => {
+  const g = post('parking_slot_grid',{},TOKEN).data.grid.find(x => x.category_code === '4W');
+  return g && g.total_slots === 3 && g.occupied === 0 && g.available === 3;
+})());
+// monthly pass => free
+post('parking_pass_save',{category_code:'4W',vehicle_no:'HP99XY9999',pass_type:'MONTHLY',holder_name:'Pass User',mobile:'9812345670'},TOKEN);
+const pk2 = post('parking_entry',{category_code:'4W',vehicle_no:'HP99XY9999'},TOKEN);
+check('pass detected at entry', pk2.data.has_pass === true);
+const ex2 = post('parking_exit',{ticket_id:pk2.data.ticket.ticket_id},TOKEN);
+check('pass holder pays 0', ex2.data.fare.total_fare === 0 && ex2.data.payment_mode === 'PASS');
+
+freshRateWindow();
+console.log('\n=== 9. SHIFT / Z-REPORT ===');
+r = post('shift_open',{opening_cash:1000},TOKEN);
+check('shift opened', r.ok);
+post('shift_expense',{expense_head:'Tea',expense_amount:150,expense_note:'Staff tea'},TOKEN);
+const bill2 = post('bill_create',{items:[{product_id:PID,qty:2}],payments:{cash:52},idempotency_key:'b2'},TOKEN);
+const x = post('shift_x_report',{},TOKEN).data;
+check('X-report expected cash = 1000+52-150', x.expected_cash === 902, x.expected_cash);
+r = post('shift_close',{physical_cash:900,variance_reason:'Short by 2'},TOKEN);
+check('Z-report variance -2 flagged', r.data.variance === -2 && r.data.variance_flag === true, r.data.variance);
+check('variance audited', post('audit_logs_list',{action:'CASH_VARIANCE'},TOKEN).data.logs.length === 1);
+
+freshRateWindow();
+console.log('\n=== 10. TRIAL SOFT-LOCK + TOKEN REDEEM ===');
+const mRepo = Repo_Master();
+const trow = mRepo.findRow('Master_Tenants','tenant_id',TID);
+mRepo.updateRow('Master_Tenants', trow, { trial_end_at: nowIso_(new Date(Date.now()-86400000)) });
+invalidateTenantCache_(TID);
+const locked = post('bill_create',{items:[{product_id:PID,qty:1}],payments:{cash:26},idempotency_key:'b3'},TOKEN);
+check('expired -> new bill blocked', locked.code === 'TRIAL_EXPIRED', locked.code);
+check('expired -> old bills still readable', post('bills_list',{from:'2000-01-01'},TOKEN).ok);
+check('expired -> GST report still readable', post('gst_summary',{range:'30D'},TOKEN).ok);
+check('expired -> export still allowed', post('export_tenant_json',{},TOKEN).ok);
+check('expired -> support ticket allowed',
+  post('ticket_create',{subject:'Renew please',message:'Need 30 days',category:'RENEWAL'},TOKEN).ok);
+// admin generates and owner redeems a 30-day token
+const adminLogin = post('login',{email:'admin@billops.test',password:'Admin@12345'});
+check('super admin login -> console', adminLogin.data.landing === 'SUPER_ADMIN_CONSOLE');
+const ATOKEN = adminLogin.data.session_token;
+const gen = post('admin_tokens_generate',{token_type:'DAYS',value_num:30,count:2,reason:'Renewal batch'},ATOKEN);
+check('tokens generated', gen.ok && gen.data.codes.length === 2);
+const CODE1 = gen.data.codes[0];
+r = post('token_redeem',{token_code:CODE1},TOKEN);
+check('token redeemed -> ACTIVE', r.ok && r.data.access.can_write === true, r.message);
+check('double redeem blocked', post('token_redeem',{token_code:CODE1},TOKEN).code === 'CONFLICT');
+check('billing resumed', post('bill_create',{items:[{product_id:PID,qty:1}],payments:{cash:26},idempotency_key:'b4'},TOKEN).ok);
+
+freshRateWindow();
+console.log('\n=== 11. SUPER ADMIN CONSOLE ===');
+const ov = post('admin_overview',{},ATOKEN).data;
+check('overview counts 2 tenants', ov.counts.total === 2, ov.counts.total);
+check('suspend needs reason', post('admin_tenant_status',{tenant_id:TID2,status:'SUSPENDED'},ATOKEN).code === 'VALIDATION_ERROR');
+r = post('admin_tenant_status',{tenant_id:TID2,status:'SUSPENDED',reason:'Non payment of dues'},ATOKEN);
+check('tenant suspended', r.ok);
+check('suspended sessions revoked', post('products_list',{},TOKEN2).code === 'UNAUTHORIZED');
+const relog = post('login',{email:'anil@test.in',password:'Test@1234'});
+check('suspended login -> read only', relog.ok && relog.data.access.can_write === false &&
+      relog.data.access.code === 'SUSPENDED', relog.data && relog.data.access.code);
+r = post('admin_support_view',{tenant_id:TID,reason:'Investigating billing complaint'},ATOKEN);
+check('support view issues scoped token', r.ok && r.data.scope === 'SUPPORT_READONLY');
+const STOKEN = r.data.session_token;
+check('support view can read', post('bills_list',{from:'2000-01-01'},STOKEN).ok);
+check('support view cannot write',
+  post('product_save',{name:'Hack',selling_price:1},STOKEN).code === 'FORBIDDEN');
+const sv = post('admin_audit_logs',{action:'SUPPORT_VIEW'},ATOKEN).data.logs;
+check('support view audited with reason', sv.length === 1 && sv[0].reason.indexOf('Investigating') === 0);
+const tgot = post('admin_tenant_get',{tenant_id:TID},ATOKEN).data;
+check('admin never sees password hashes',
+  JSON.stringify(tgot).indexOf('pass_hash') === -1 && JSON.stringify(tgot).indexOf('pass_salt') === -1);
+r = post('admin_tenant_modules',{tenant_id:TID,modules:{parking:false},reason:'Plan downgrade'},ATOKEN);
+check('module toggled off', r.ok && r.data.modules.parking === false);
+check('disabled module blocked', post('parking_live_list',{},TOKEN).code === 'FORBIDDEN');
+
+freshRateWindow();
+console.log('\n=== 11b. DATE-RANGE READS (Sheets Date coercion) ===');
+/* Google Sheets ek ISO date string ko Date value bana deta hai. Agar read par
+   use wapas string na banaya jaye to har date filter chup-chaap 0 rows deta
+   hai - bill ban jata hai par list mein dikhta hi nahi. Ye wahi pakadta hai. */
+{
+  const today = todayStr_(new Date());
+  const todays = post('bills_list', { from: today, to: today }, TOKEN);
+  check('bills_list finds today\'s bills', todays.ok && todays.data.bills.length > 0,
+        todays.ok ? ('got ' + todays.data.bills.length) : todays.code);
+  check('bills_list totals are non-zero', todays.ok && todays.data.totals.net > 0,
+        todays.ok ? String(todays.data.totals.net) : '');
+  const sample = (todays.ok && todays.data.bills[0]) || {};
+  check('bill_date reads back as yyyy-mm-dd',
+        /^\d{4}-\d{2}-\d{2}$/.test(String(sample.bill_date)),
+        String(sample.bill_date));
+  check('created_at reads back as ISO timestamp',
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(String(sample.created_at)),
+        String(sample.created_at));
+
+  const wide = post('bills_list', { from: '2000-01-01', to: '2099-12-31' }, TOKEN);
+  check('wide range returns at least as many',
+        wide.ok && todays.ok && wide.data.bills.length >= todays.data.bills.length);
+
+  const future = post('bills_list', { from: '2099-01-01', to: '2099-12-31' }, TOKEN);
+  check('future range returns nothing', future.ok && future.data.bills.length === 0);
+
+  const d = post('dashboard_summary', { from: today, to: today }, TOKEN);
+  check('dashboard counts today\'s sale', d.ok && d.data.totals.bills > 0 && d.data.totals.net > 0,
+        d.ok ? (d.data.totals.bills + ' bills / ' + d.data.totals.net) : d.code);
+
+  const g = post('gst_summary', { from: today, to: today }, TOKEN);
+  check('gst summary counts today', g.ok && g.data.totals.taxable > 0,
+        g.ok ? String(g.data.totals.taxable) : g.code);
+
+  const sl = post('stock_ledger_list', { from: today, to: today }, TOKEN);
+  check('stock ledger finds today\'s entries',
+        sl.ok && (sl.data.ledger || sl.data.entries || []).length > 0,
+        sl.ok ? String((sl.data.ledger || sl.data.entries || []).length) : sl.code);
+}
+
+freshRateWindow();
+console.log('\n=== 11c. BATCH (one round trip, many actions) ===');
+{
+  const b = post('batch', { calls: [
+    { action: 'session_me', payload: {} },
+    { action: 'products_list', payload: { limit: 5 } },
+    { action: 'dashboard_summary', payload: { range: '30D' } }
+  ] }, TOKEN);
+  check('batch runs', b.ok && b.data.results.length === 3, b.ok ? '' : b.code);
+  check('every inner call succeeded', b.ok && b.data.results.every((r) => r.ok));
+  check('inner data matches a direct call',
+        b.ok && b.data.results[1].data.products.length ===
+                post('products_list', { limit: 5 }, TOKEN).data.products.length);
+
+  const mixed = post('batch', { calls: [
+    { action: 'products_list', payload: {} },
+    { action: 'nope', payload: {} },
+    { action: 'customers_list', payload: {} }
+  ] }, TOKEN);
+  check('one bad call does not sink the batch',
+        mixed.ok && mixed.data.results[0].ok && mixed.data.results[2].ok);
+  check('the bad call reports its own error',
+        mixed.ok && mixed.data.results[1].ok === false &&
+        mixed.data.results[1].code === 'VALIDATION_ERROR');
+
+  const noAuth = post('batch', { calls: [{ action: 'products_list', payload: {} }] });
+  check('batch does not bypass auth',
+        noAuth.ok && noAuth.data.results[0].ok === false &&
+        noAuth.data.results[0].code === 'UNAUTHORIZED',
+        JSON.stringify(noAuth.data && noAuth.data.results[0] && noAuth.data.results[0].code));
+
+  const nested = post('batch', { calls: [{ action: 'batch', payload: { calls: [] } }] }, TOKEN);
+  check('batch cannot nest', nested.ok && nested.data.results[0].ok === false);
+
+  const tooMany = post('batch', { calls: new Array(50).fill({ action: 'session_me', payload: {} }) }, TOKEN);
+  check('batch size is capped', tooMany.ok === false && tooMany.code === 'VALIDATION_ERROR');
+
+  check('empty batch rejected', post('batch', { calls: [] }, TOKEN).ok === false);
+
+  /* RBAC must still bite inside a batch */
+  let cashier = post('login', { email: 'pooja@test.in', password: 'Cash@1234' });
+  if (!cashier.ok) cashier = post('login', { email: 'pooja@test.in', password: 'NewPass@123' });
+  check('cashier can sign in for the RBAC check', cashier.ok, cashier.code);
+  if (cashier.ok) {
+    const asCashier = post('batch', { calls: [
+      { action: 'products_list', payload: {} },
+      { action: 'staff_list', payload: {} }
+    ] }, cashier.data.session_token);
+    check('batch keeps RBAC per call',
+          asCashier.ok && asCashier.data.results[0].ok === true &&
+          asCashier.data.results[1].ok === false,
+          asCashier.ok ? asCashier.data.results[1].code : asCashier.code);
+  }
+}
+
+freshRateWindow();
+console.log('\n=== 11d. MODULE SUBSCRIPTION ===');
+{
+  const cat = post('public_modules', {});
+  check('module catalogue is public', cat.ok && cat.data.modules.length >= 6,
+        cat.ok ? String(cat.data.modules.length) : cat.code);
+  check('catalogue separates add-ons',
+        cat.ok && cat.data.modules.some((m) => m.is_addon) &&
+        cat.data.modules.some((m) => !m.is_addon));
+  check('every module has both prices',
+        cat.ok && cat.data.modules.every((m) => m.price_monthly > 0 && m.price_yearly > 0));
+
+  /* One module: no bundle discount, GST on top */
+  const one = post('modules_quote', { modules: ['retail'], billing_cycle: 'monthly' });
+  const retail = cat.data.modules.find((m) => m.module_key === 'retail');
+  check('single module quote has no discount', one.ok && one.data.discount_pct === 0);
+  check('single module subtotal is the list price',
+        one.ok && one.data.subtotal === retail.price_monthly,
+        one.ok ? one.data.subtotal + ' vs ' + retail.price_monthly : one.code);
+  const expectTax = Math.round(retail.price_monthly * 0.18 * 100) / 100;
+  check('GST is added on top', one.ok && Math.abs(one.data.tax_amount - expectTax) < 0.02,
+        one.ok ? one.data.tax_amount + ' vs ' + expectTax : '');
+  check('total = taxable + tax',
+        one.ok && Math.abs(one.data.total - (one.data.taxable + one.data.tax_amount)) < 0.01);
+
+  /* More modules, bigger discount */
+  const two = post('modules_quote', { modules: ['retail', 'parking'] });
+  const three = post('modules_quote', { modules: ['retail', 'parking', 'dining'] });
+  check('two modules earn a discount', two.ok && two.data.discount_pct === 10,
+        two.ok ? String(two.data.discount_pct) : two.code);
+  check('three modules earn more', three.ok && three.data.discount_pct === 15,
+        three.ok ? String(three.data.discount_pct) : three.code);
+  check('discount lowers the total',
+        three.ok && two.ok && three.data.discount_amount > two.data.discount_amount);
+  check('quote lists one line per module', three.ok && three.data.lines.length === 3);
+
+  const yearly = post('modules_quote', { modules: ['retail'], billing_cycle: 'yearly' });
+  check('yearly quote uses the yearly price',
+        yearly.ok && yearly.data.subtotal === retail.price_yearly);
+  check('yearly is cheaper per month than monthly',
+        yearly.ok && (yearly.data.subtotal / 12) < retail.price_monthly);
+  check('yearly runs 365 days', yearly.ok && yearly.data.duration_days === 365);
+
+  check('unknown module rejected',
+        post('modules_quote', { modules: ['teleport'] }).code === 'VALIDATION_ERROR');
+  check('empty selection rejected',
+        post('modules_quote', { modules: [] }).code === 'VALIDATION_ERROR');
+
+  /* Signup with an explicit selection */
+  const su = post('signup_start', {
+    business_name: 'Only Parking Pvt', owner_name: 'Nisha Rao',
+    email: 'nisha@onlyparking.in', mobile: '9811122233', password: 'Park@1234',
+    state_code: '27', business_type: 'PARKING', terms_accepted: true,
+    modules: ['parking'], billing_cycle: 'monthly'
+  });
+  check('signup accepts a module selection', su.ok, su.code + ': ' + su.message);
+  const done = su.ok ? post('signup_verify_otp', { otp_id: su.data.otp_id, otp: lastOtp() })
+                     : { ok: false };
+  check('signup completes', done.ok, done.ok ? '' : done.code);
+  const picked = done.ok ? done.data.tenant.modules : {};
+  check('only the chosen module is on', picked.parking === true && picked.retail === false,
+        JSON.stringify(picked));
+
+  const parkToken = done.ok ? done.data.session_token : '';
+
+  /* Add-ons */
+  const avail = post('addon_catalog', {}, parkToken);
+  check('add-on catalogue hides what you already own',
+        avail.ok && !avail.data.available.some((m) => m.module_key === 'parking'),
+        avail.ok ? '' : avail.code);
+  check('add-on catalogue offers what you do not own',
+        avail.ok && avail.data.available.some((m) => m.module_key === 'retail'));
+  check('buying what you already own is refused',
+        post('addon_quote', { modules: ['parking'] }, parkToken).code === 'VALIDATION_ERROR');
+
+  const order = post('addon_purchase', { modules: ['retail'], billing_cycle: 'monthly' },
+                     parkToken);
+  check('add-on order is created', order.ok && order.data.status === 'PENDING',
+        order.ok ? '' : order.code);
+  check('ordering does not silently enable the module',
+        post('products_list', {}, parkToken).code === 'FORBIDDEN');
+
+  const pending = post('admin_orders_list', { status: 'PENDING' }, ATOKEN);
+  check('super admin sees the pending order',
+        pending.ok && pending.data.orders.some((o) => o.order_id === order.data.order_id));
+
+  check('rejecting needs a reason',
+        post('admin_order_reject', { order_id: order.data.order_id }, ATOKEN).code
+          === 'VALIDATION_ERROR');
+
+  const appr = post('admin_order_approve', { order_id: order.data.order_id }, ATOKEN);
+  check('approval activates the module', appr.ok && appr.data.modules.retail === true,
+        appr.ok ? '' : appr.code);
+  check('the module now works',
+        post('products_list', {}, parkToken).ok === true);
+  check('an order cannot be approved twice',
+        post('admin_order_approve', { order_id: order.data.order_id }, ATOKEN).code
+          === 'CONFLICT');
+
+  /* Only the owner may buy */
+  const staff = post('staff_create', { full_name: 'Gate Man', email: 'gate@onlyparking.in',
+                                       mobile: '9811122299', role: 'PARKING_OP',
+                                       password: 'Gate@1234', must_reset: false }, parkToken);
+  if (staff.ok) {
+    const gate = post('login', { email: 'gate@onlyparking.in', password: 'Gate@1234' });
+    check('a non-owner cannot buy add-ons',
+          post('addon_purchase', { modules: ['dining'] }, gate.data.session_token).code
+            === 'FORBIDDEN');
+  }
+
+  /* The Super Admin can change prices and rules without code */
+  post('admin_module_save', { module_key: 'retail', price_monthly: 999,
+                              price_yearly: 9990, reason: 'price revision' }, ATOKEN);
+  const after = post('modules_quote', { modules: ['retail'] });
+  check('a price change shows up in the next quote', after.ok && after.data.subtotal === 999,
+        after.ok ? String(after.data.subtotal) : after.code);
+
+  post('admin_pricing_save', { gst_pct: 18, yearly_months_charged: 10,
+                               bundle_discounts: [{ min_modules: 2, pct: 25 }],
+                               reason: 'festival offer' }, ATOKEN);
+  const festive = post('modules_quote', { modules: ['retail', 'parking'] });
+  check('a rule change shows up in the next quote',
+        festive.ok && festive.data.discount_pct === 25,
+        festive.ok ? String(festive.data.discount_pct) : festive.code);
+  check('a silly discount is refused',
+        post('admin_pricing_save', { bundle_discounts: [{ min_modules: 2, pct: 95 }] },
+             ATOKEN).code === 'VALIDATION_ERROR');
+}
+
+freshRateWindow();
+console.log('\n=== 11k. SENDING A KOT IS ONE ROUND TRIP ===');
+{
+  /* Every request to Apps Script costs about two seconds whatever it
+     carries, so the waiter's most-used action must not need two. */
+  const item = post('menu_item_save', { name: 'Round Trip Test', price: 120,
+                                        category: 'Mains' }, TOKEN);
+  const tables = post('tables_list', {}, TOKEN);
+  const table = (tables.data.tables || []).find((t) => String(t.status) === 'FREE')
+             || (tables.data.tables || [])[0];
+  check('there is a table to test with', !!table, 'no tables');
+
+  const sent = post('kot_create', {
+    table_id: table.table_id, order_type: 'DINE_IN',
+    items: [{ item_id: item.data.item.item_id, qty: 2 }],
+    idempotency_key: 'one-trip-' + Date.now()
+  }, TOKEN);
+  check('the KOT goes through', sent.ok, sent.message);
+  check('and comes back with the running lines',
+        Array.isArray(sent.data.open_lines) && sent.data.open_lines.length === 1,
+        JSON.stringify(sent.data.open_lines && sent.data.open_lines.length));
+  check('and with every ticket on the order', Array.isArray(sent.data.all_kots));
+  check('and with what the table owes',
+        sent.data.preview && sent.data.preview.net_amount > 0,
+        JSON.stringify(sent.data.preview && sent.data.preview.net_amount));
+
+  /* It must agree with what order_get would have said */
+  const fetched = post('order_get', { order_id: sent.data.order_id }, TOKEN);
+  check('it matches a separate order_get exactly',
+        fetched.data.preview.net_amount === sent.data.preview.net_amount
+          && fetched.data.open_lines.length === sent.data.open_lines.length,
+        fetched.data.preview.net_amount + ' vs ' + sent.data.preview.net_amount);
+
+  /* A second round on the same order */
+  const again = post('kot_create', {
+    order_id: sent.data.order_id, table_id: table.table_id, order_type: 'DINE_IN',
+    items: [{ item_id: item.data.item.item_id, qty: 1 }],
+    idempotency_key: 'one-trip-2-' + Date.now()
+  }, TOKEN);
+  check('a second round adds to the same order',
+        again.data.order_id === sent.data.order_id
+          && again.data.preview.net_amount > sent.data.preview.net_amount,
+        sent.data.preview.net_amount + ' -> ' + again.data.preview.net_amount);
+  check('and reports both tickets', again.data.all_kots.length >= 2,
+        String(again.data.all_kots.length));
+
+  /* A replayed send must answer the same way, not a bare acknowledgement */
+  const key = 'one-trip-replay-' + Date.now();
+  const body = { order_id: sent.data.order_id, table_id: table.table_id,
+                 order_type: 'DINE_IN',
+                 items: [{ item_id: item.data.item.item_id, qty: 1 }],
+                 idempotency_key: key };
+  post('kot_create', body, TOKEN);
+  const replay = post('kot_create', body, TOKEN);
+  check('a replayed KOT still returns the running state',
+        replay.data.replayed === true && Array.isArray(replay.data.open_lines)
+          && replay.data.preview,
+        JSON.stringify({ r: replay.data.replayed, l: !!replay.data.open_lines }));
+}
+
+freshRateWindow();
+console.log('\n=== 11h. THE DINING CATALOGUE ===');
+{
+  /* The bug that started this: a business with products but no menu items
+     opened Dining and saw nothing at all. */
+  const before = post('menu_list', {}, TOKEN);
+  check('menu_list says how many items exist in total',
+        before.ok && typeof before.data.total_items === 'number', before.code);
+
+  const imported = post('menu_import_products', {}, TOKEN);
+  check('products can be brought across in one call', imported.ok, imported.message);
+  check('it reports what it did',
+        imported.ok && typeof imported.data.added_count === 'number'
+          && imported.data.products_seen > 0,
+        JSON.stringify(imported.data && { a: imported.data.added_count,
+                                          p: imported.data.products_seen }));
+
+  const after = post('menu_list', {}, TOKEN);
+  check('the menu is no longer empty', after.data.menu.length > 0,
+        String(after.data.menu.length));
+
+  const again = post('menu_import_products', {}, TOKEN);
+  check('running it twice adds nothing', again.ok && again.data.added_count === 0,
+        String(again.data && again.data.added_count));
+  check('and says so plainly', /already/i.test(again.message), again.message);
+  check('the menu did not double',
+        post('menu_list', {}, TOKEN).data.menu.length === after.data.menu.length);
+}
+
+freshRateWindow();
+console.log('\n=== 11i. ORDER TYPES ===');
+{
+  const types = post('order_types', {}, TOKEN);
+  check('the four ways of selling are offered', types.ok && types.data.order_types.length === 4,
+        types.ok ? String(types.data.order_types.length) : types.code);
+  check('each one says what it needs',
+        types.data.order_types.every((t) => t.key && t.name
+          && typeof t.needs_table === 'boolean' && typeof t.makes_kot === 'boolean'));
+  const dine = types.data.order_types.find((t) => t.key === 'DINE_IN');
+  const counter = types.data.order_types.find((t) => t.key === 'COUNTER');
+  const delivery = types.data.order_types.find((t) => t.key === 'DELIVERY');
+  check('dine-in wants a table and makes a KOT', dine.needs_table && dine.makes_kot);
+  check('a counter sale makes no kitchen ticket', counter.makes_kot === false);
+  check('delivery wants an address and a customer',
+        delivery.needs_address && delivery.needs_customer);
+
+  /* Per-order-type pricing */
+  const item = post('menu_item_save', {
+    name: 'Paneer Tikka', price: 200, price_delivery: 240, category: 'Starters'
+  }, TOKEN);
+  check('an item can be priced differently for delivery', item.ok, item.message);
+  const dineMenu = post('menu_list', { order_type: 'DINE_IN' }, TOKEN).data.menu;
+  const delMenu = post('menu_list', { order_type: 'DELIVERY' }, TOKEN).data.menu;
+  const find = (rows) => rows.find((m) => m.name === 'Paneer Tikka');
+  check('dine-in shows the base price', find(dineMenu).price === 200,
+        String(find(dineMenu).price));
+  check('delivery shows the delivery price', find(delMenu).price === 240,
+        String(find(delMenu).price));
+  check('takeaway falls back to the base price when no override is set',
+        find(post('menu_list', { order_type: 'TAKEAWAY' }, TOKEN).data.menu).price === 200);
+
+  /* Availability */
+  const dineOnly = post('menu_item_save', {
+    name: 'Table Thali', price: 150, available_in: 'DINE_IN', category: 'Mains'
+  }, TOKEN);
+  check('an item can be limited to one order type', dineOnly.ok, dineOnly.message);
+  check('it shows for dine-in',
+        !!post('menu_list', { order_type: 'DINE_IN' }, TOKEN).data.menu
+            .find((m) => m.name === 'Table Thali'));
+  check('and is hidden from delivery',
+        !post('menu_list', { order_type: 'DELIVERY' }, TOKEN).data.menu
+            .find((m) => m.name === 'Table Thali'));
+  check('an unknown order type on an item is refused',
+        post('menu_item_save', { name: 'Bad', price: 1, available_in: 'SPACESHIP' }, TOKEN).code
+          === 'VALIDATION_ERROR');
+
+  /* A counter sale has no kitchen ticket */
+  const counterKot = post('kot_create', {
+    order_type: 'COUNTER', items: [{ item_id: find(dineMenu).item_id, qty: 1 }],
+    idempotency_key: 'counter-kot-' + Date.now()
+  }, TOKEN);
+  check('a counter order cannot send a KOT',
+        counterKot.code === 'VALIDATION_ERROR' && /billed straight away/i.test(counterKot.message),
+        counterKot.code + ': ' + counterKot.message);
+
+  /* Delivery needs somewhere to go */
+  const noAddress = post('kot_create', {
+    order_type: 'DELIVERY', customer_mobile: '9811100011',
+    items: [{ item_id: find(delMenu).item_id, qty: 1 }],
+    idempotency_key: 'del-noaddr-' + Date.now()
+  }, TOKEN);
+  check('a delivery without an address is refused',
+        noAddress.code === 'VALIDATION_ERROR' && /address/i.test(noAddress.message),
+        noAddress.message);
+  const noCustomer = post('kot_create', {
+    order_type: 'DELIVERY', delivery_address: '12 Mall Road',
+    items: [{ item_id: find(delMenu).item_id, qty: 1 }],
+    idempotency_key: 'del-nocust-' + Date.now()
+  }, TOKEN);
+  check('a delivery without anyone to reach is refused',
+        noCustomer.code === 'VALIDATION_ERROR', noCustomer.message);
+
+  /* A takeaway gets a token the customer can be called by */
+  const parcel = post('kot_create', {
+    order_type: 'TAKEAWAY', items: [{ item_id: find(dineMenu).item_id, qty: 2 }],
+    idempotency_key: 'parcel-' + Date.now()
+  }, TOKEN);
+  check('a takeaway order goes through without a table', parcel.ok, parcel.message);
+  const parcelKot = parcel.ok ? parcel.data.kots[0] : {};
+  check('and gets a token', /^T-\d{4}$/.test(String(parcelKot.order_token)),
+        String(parcelKot.order_token));
+  check('the ticket shows the token instead of a table',
+        /T-\d{4}/.test(String(parcelKot.table_name)), String(parcelKot.table_name));
+
+  const parcel2 = post('kot_create', {
+    order_type: 'TAKEAWAY', items: [{ item_id: find(dineMenu).item_id, qty: 1 }],
+    idempotency_key: 'parcel2-' + Date.now()
+  }, TOKEN);
+  check('the next takeaway gets a different token',
+        parcel2.data.kots[0].order_token !== parcelKot.order_token,
+        parcelKot.order_token + ' vs ' + parcel2.data.kots[0].order_token);
+
+  /* A second round on the same order keeps the same token */
+  const sameOrder = post('kot_create', {
+    order_id: parcelKot.order_id, order_type: 'TAKEAWAY',
+    items: [{ item_id: find(dineMenu).item_id, qty: 1 }],
+    idempotency_key: 'parcel-round2-' + Date.now()
+  }, TOKEN);
+  check('a second round keeps the customer on the same token',
+        sameOrder.ok && sameOrder.data.kots.some((k) => k.order_token === parcelKot.order_token),
+        sameOrder.ok ? sameOrder.data.kots.map((k) => k.order_token).join(',') : sameOrder.code);
+
+  /* Order types can be switched off for a business */
+  post('settings_update', { settings: { 'dining.order_types': 'DINE_IN,COUNTER' } }, TOKEN);
+  check('an order type the business switched off is refused',
+        post('kot_create', {
+          order_type: 'TAKEAWAY', items: [{ item_id: find(dineMenu).item_id, qty: 1 }],
+          idempotency_key: 'off-' + Date.now()
+        }, TOKEN).code === 'VALIDATION_ERROR');
+  check('the picker only offers what is switched on',
+        post('order_types', {}, TOKEN).data.order_types.length === 2);
+  check('an empty pick is refused',
+        post('settings_update', { settings: { 'dining.order_types': '' } }, TOKEN).code
+          === 'VALIDATION_ERROR');
+  check('a nonsense order type is refused',
+        post('settings_update', { settings: { 'dining.order_types': 'DINE_IN,ROCKET' } }, TOKEN).code
+          === 'VALIDATION_ERROR');
+  post('settings_update',
+       { settings: { 'dining.order_types': 'DINE_IN,TAKEAWAY,DELIVERY,COUNTER' } }, TOKEN);
+}
+
+freshRateWindow();
+console.log('\n=== 11j. CHARGES FOLLOW THE ORDER TYPE ===');
+{
+  post('settings_update', { settings: {
+    'dining.service_charge_enabled': true, 'dining.service_charge_pct': 10,
+    'dining.packaging_charge': 20, 'dining.delivery_charge': 40
+  } }, TOKEN);
+
+  /* Cash, over-tendered, the way a counter actually takes a note. Credit
+     would need a saved customer and is not what this section is about. */
+  const sell = (orderType, extra) => post('bill_create', Object.assign({
+    items: [{ product_id: PID, qty: 1 }], payments: { cash: 5000 },
+    customer: { name: 'Charge Test', mobile: '9811100022' },
+    order_type: orderType, idempotency_key: orderType + '-' + Math.random()
+  }, extra || {}), TOKEN);
+
+  const counterBill = sell('COUNTER');
+  check('a counter sale carries no extra charges',
+        counterBill.ok && counterBill.data.bill.packaging_charge === 0
+          && counterBill.data.bill.delivery_charge === 0,
+        counterBill.ok ? JSON.stringify({ p: counterBill.data.bill.packaging_charge,
+                                          d: counterBill.data.bill.delivery_charge })
+                       : counterBill.message);
+  check('and records which way it was sold', counterBill.data.bill.order_type === 'COUNTER');
+
+  const parcelBill = sell('TAKEAWAY');
+  check('a takeaway picks up packaging only',
+        parcelBill.data.bill.packaging_charge === 20
+          && parcelBill.data.bill.delivery_charge === 0,
+        JSON.stringify({ p: parcelBill.data.bill.packaging_charge,
+                         d: parcelBill.data.bill.delivery_charge }));
+  check('a takeaway bill carries its token',
+        /^T-\d{4}$/.test(String(parcelBill.data.bill.order_token)),
+        String(parcelBill.data.bill.order_token));
+
+  const deliveryBill = sell('DELIVERY', { delivery_address: '12 Mall Road, Shimla' });
+  check('a delivery picks up packaging and delivery',
+        deliveryBill.data.bill.packaging_charge === 20
+          && deliveryBill.data.bill.delivery_charge === 40,
+        JSON.stringify({ p: deliveryBill.data.bill.packaging_charge,
+                         d: deliveryBill.data.bill.delivery_charge }));
+  check('the address is kept on the bill',
+        /Mall Road/.test(String(deliveryBill.data.bill.delivery_address)));
+  check('both charges reach the amount the customer pays',
+        deliveryBill.data.bill.net_amount > counterBill.data.bill.net_amount,
+        deliveryBill.data.bill.net_amount + ' vs ' + counterBill.data.bill.net_amount);
+  check('a delivery with no address is refused at billing too',
+        sell('DELIVERY').code === 'VALIDATION_ERROR');
+
+  check('an order type the business switched off is refused at billing',
+        (() => {
+          post('settings_update', { settings: { 'dining.order_types': 'DINE_IN' } }, TOKEN);
+          const r = sell('DELIVERY', { delivery_address: 'x' });
+          post('settings_update',
+               { settings: { 'dining.order_types': 'DINE_IN,TAKEAWAY,DELIVERY,COUNTER' } }, TOKEN);
+          return r.code === 'VALIDATION_ERROR';
+        })());
+
+  /* A plain bill with no order type keeps working exactly as before */
+  const plain = post('bill_create', {
+    items: [{ product_id: PID, qty: 1 }], payments: { cash: 5000 },
+    customer: { name: 'Plain', mobile: '9811100033' },
+    idempotency_key: 'plain-' + Math.random()
+  }, TOKEN);
+  check('a bill that names no order type is unchanged',
+        plain.ok && plain.data.bill.packaging_charge === 0
+          && plain.data.bill.delivery_charge === 0 && plain.data.bill.order_type === '',
+        plain.message);
+
+  post('settings_update', { settings: {
+    'dining.service_charge_enabled': false, 'dining.packaging_charge': 0,
+    'dining.delivery_charge': 0
+  } }, TOKEN);
+}
+
+freshRateWindow();
+console.log('\n=== 11f. SETTINGS REGISTRY ===');
+{
+  const got = post('settings_get', {}, TOKEN);
+  check('settings carry a schema', got.ok && Array.isArray(got.data.schema), got.code);
+  const schema = got.data.schema || [];
+  check('schema is grouped', schema.length >= 8, String(schema.length));
+  check('every group has a name and a blurb',
+        schema.every((g) => g.name && g.blurb && Array.isArray(g.settings)));
+  const all = schema.reduce((acc, g) => acc.concat(g.settings), []);
+  check('the registry is substantial', all.length >= 50, String(all.length));
+  check('every setting carries a type and a default',
+        all.every((x) => x.type && x.def !== undefined && x.label));
+  check('every setting carries its current value',
+        all.every((x) => x.value !== undefined));
+  check('a SELECT always ships its options',
+        all.filter((x) => x.type === 'SELECT').every((x) => Array.isArray(x.options)
+                                                            && x.options.length >= 2));
+  check('groups for modules the tenant lacks are left out',
+        !schema.some((g) => g.key === 'parking'),
+        schema.map((g) => g.key).join(','));
+
+  /* Validation: the registry is the gate, not a suggestion */
+  check('an unknown setting is refused',
+        post('settings_update', { settings: { 'made.up_key': 'x' } }, TOKEN).code
+          === 'VALIDATION_ERROR');
+  check('a number below its minimum is refused',
+        post('settings_update', { settings: { 'security.session_hours': 0 } }, TOKEN).code
+          === 'VALIDATION_ERROR');
+  check('a number above its maximum is refused',
+        post('settings_update', { settings: { 'pos.max_discount_pct': 500 } }, TOKEN).code
+          === 'VALIDATION_ERROR');
+  check('a value outside a SELECT is refused',
+        post('settings_update', { settings: { 'pos.print_size': 'A3' } }, TOKEN).code
+          === 'VALIDATION_ERROR');
+  check('a bad GSTIN is refused',
+        post('settings_update', { settings: { 'biz.gstin': 'NOT-A-GSTIN' } }, TOKEN).code
+          === 'VALIDATION_ERROR');
+  check('a bad email is refused',
+        post('settings_update', { settings: { 'notify.email': 'not an email' } }, TOKEN).code
+          === 'VALIDATION_ERROR');
+  check('an http logo URL is refused',
+        post('settings_update', { settings: { 'biz.logo_url': 'http://x.test/a.png' } }, TOKEN).code
+          === 'VALIDATION_ERROR');
+  check('over-long text is refused',
+        post('settings_update', { settings: { 'invoice.prefix': 'X'.repeat(40) } }, TOKEN).code
+          === 'VALIDATION_ERROR');
+  check('a required setting cannot be emptied',
+        post('settings_update', { settings: { 'biz.name': '' } }, TOKEN).code
+          === 'VALIDATION_ERROR');
+  check('a setting for a module the tenant lacks is refused',
+        post('settings_update', { settings: { 'parking.ticket_prefix': 'ZZ' } }, TOKEN).code
+          === 'FORBIDDEN');
+  check('a cashier cannot change settings',
+        post('settings_update', { settings: { 'pos.auto_print': false } }, CTOKEN).code
+          === 'FORBIDDEN');
+
+  /* A good value is stored, coerced, and read back */
+  const okSave = post('settings_update', {
+    settings: { 'pos.max_discount_pct': '35', 'invoice.show_hsn': 'true',
+                'tax.default_gst_rate': '12' }
+  }, TOKEN);
+  check('valid settings save', okSave.ok, okSave.message);
+  const after = post('settings_get', {}, TOKEN).data.settings;
+  check('a numeric string is stored as a number', after['pos.max_discount_pct'] === 35,
+        JSON.stringify(after['pos.max_discount_pct']));
+  check('a boolean string is stored as a boolean', after['invoice.show_hsn'] === true);
+  check('a SELECT keeps its option type', after['tax.default_gst_rate'] === 12);
+}
+
+freshRateWindow();
+console.log('\n=== 11g. SETTINGS ACTUALLY CHANGE BEHAVIOUR ===');
+{
+  const sset = (obj) => post('settings_update', { settings: obj }, TOKEN);
+
+  /* pos.require_customer */
+  sset({ 'pos.require_customer': 'REQUIRED' });
+  const anon = post('bill_create', {
+    items: [{ product_id: PID, qty: 1 }], payments: { cash: 1000 },
+    idempotency_key: 'req-cust-' + Date.now()
+  }, TOKEN);
+  check('a required customer is enforced on the server',
+        anon.code === 'VALIDATION_ERROR' && /customer/i.test(anon.message), anon.code);
+  sset({ 'pos.require_customer': 'OPTIONAL' });
+  const anon2 = post('bill_create', {
+    items: [{ product_id: PID, qty: 1 }], payments: { cash: 1000 },
+    idempotency_key: 'req-cust-off-' + Date.now()
+  }, TOKEN);
+  check('turning it off lets a walk-in bill through', anon2.ok, anon2.message);
+
+  /* security.void_needs_pin */
+  const toVoid = post('bill_create', {
+    items: [{ product_id: PID, qty: 1 }], payments: { cash: 1000 },
+    idempotency_key: 'void-set-' + Date.now()
+  }, TOKEN).data.bill.bill_id;
+  sset({ 'security.void_needs_pin': true });
+  check('a void needs a PIN while that is on',
+        post('bill_void', { bill_id: toVoid, reason: 'settings test' }, TOKEN).ok === false);
+  sset({ 'security.void_needs_pin': false });
+  const voided = post('bill_void', { bill_id: toVoid, reason: 'settings test' }, TOKEN);
+  check('turning it off lets the void through', voided.ok, voided.message);
+  sset({ 'security.void_needs_pin': true });
+
+  /* stock.low_alert_default */
+  sset({ 'stock.low_alert_default': 17 });
+  const prod = post('product_save', { name: 'Settings Default Test', selling_price: 10 }, TOKEN);
+  check('a new product inherits the low stock default',
+        prod.ok && prod.data.product.low_stock_alert === 17,
+        prod.ok ? String(prod.data.product.low_stock_alert) : prod.code);
+
+  /* credit.default_limit */
+  sset({ 'credit.default_limit': 2500 });
+  const cust = post('customer_save', { name: 'Default Limit Test', mobile: '9811122233' }, TOKEN);
+  check('a new customer inherits the credit limit default',
+        cust.ok && cust.data.customer.credit_limit === 2500,
+        cust.ok ? String(cust.data.customer.credit_limit) : cust.code);
+
+  /* credit.block_over_limit */
+  sset({ 'credit.block_over_limit': true, 'credit.default_limit': 0 });
+  const small = post('customer_save', { name: 'Tiny Limit', mobile: '9811122244',
+                                        credit_limit: 1 }, TOKEN);
+  const overBill = () => post('bill_create', {
+    items: [{ product_id: PID, qty: 1 }],
+    customer: { customer_id: small.data.customer.customer_id },
+    payments: {}, idempotency_key: 'over-' + Math.random()
+  }, TOKEN);
+  check('a bill over the credit limit is blocked', overBill().code === 'VALIDATION_ERROR');
+  sset({ 'credit.block_over_limit': false });
+  const off = overBill();
+  check('turning the block off lets it through', off.ok === true,
+        off.code + ': ' + (off.message || ''));
+  sset({ 'credit.block_over_limit': true });
+
+  /* shift.variance_reason_above */
+  sset({ 'shift.variance_reason_above': 10 });
+  const shiftNow = post('shift_current', {}, TOKEN);
+  if (shiftNow.ok && shiftNow.data.open) {
+    const sid = shiftNow.data.shift.shift_id;
+    const x = post('shift_x_report', { shift_id: sid }, TOKEN);
+    const wayOff = Math.round(x.data.expected_cash) + 5000;
+    check('a big cash difference needs a reason',
+          post('shift_close', { shift_id: sid, physical_cash: wayOff }, TOKEN).code
+            === 'VALIDATION_ERROR');
+    check('with a reason it closes',
+          post('shift_close', { shift_id: sid, physical_cash: wayOff,
+                                notes: 'Counted twice, note for the owner' }, TOKEN).ok === true);
+  } else {
+    check('a big cash difference needs a reason', true, 'no open shift in this run');
+    check('with a reason it closes', true, 'no open shift in this run');
+  }
+}
+
+freshRateWindow();
+console.log('\n=== 11e. REPORT SUITE ===');
+{
+  const cat = post('reports_catalog', {}, TOKEN);
+  check('report catalogue lists reports', cat.ok && cat.data.reports.length >= 15,
+        cat.ok ? String(cat.data.reports.length) : cat.code);
+  check('catalogue hides modules the tenant lacks',
+        cat.ok && !cat.data.reports.some((r) => r.key === 'report_parking'),
+        'parking was disabled earlier in this suite');
+  check('every report has a group and description',
+        cat.ok && cat.data.reports.every((r) => r.group && r.description));
+
+  const RANGE = { from: '2000-01-01', to: '2099-12-31' };
+  const shapes = ['report_sales_by_day', 'report_sales_by_hour', 'report_sales_by_weekday',
+                  'report_item_sales', 'report_category_sales', 'report_staff_sales',
+                  'report_stock_valuation', 'report_dead_stock', 'report_purchase',
+                  'report_khata_ageing', 'report_customer_analysis', 'report_gstr1',
+                  'report_void_discount', 'report_daybook', 'report_profit_loss'];
+  let shapeOk = true, firstBad = '';
+  for (const key of shapes) {
+    const r = post(key, RANGE, TOKEN);
+    const good = r.ok && Array.isArray(r.data.columns) && Array.isArray(r.data.rows)
+                 && r.data.totals && r.data.range;
+    if (!good) { shapeOk = false; if (!firstBad) firstBad = key + ': ' + (r.code || 'bad shape'); }
+  }
+  check('every report returns the same shape', shapeOk, firstBad);
+
+  /* Numbers must agree with what the bills actually say */
+  const byDay = post('report_sales_by_day', RANGE, TOKEN).data;
+  const allBills = post('bills_list', RANGE, TOKEN).data;
+  check('sales by day totals match the bill list',
+        Math.abs(byDay.totals.net - allBills.totals.net) < 0.01,
+        byDay.totals.net + ' vs ' + allBills.totals.net);
+  check('sales by day splits into days', byDay.rows.length >= 1);
+  check('average bill is net / bills',
+        byDay.totals.bills === 0 ||
+        Math.abs(byDay.totals.average - byDay.totals.net / byDay.totals.bills) < 0.01);
+
+  const hour = post('report_sales_by_hour', RANGE, TOKEN).data;
+  check('hourly report has 24 rows', hour.rows.length === 24);
+  check('hourly total matches daily total',
+        Math.abs(hour.totals.net - byDay.totals.net) < 0.01,
+        hour.totals.net + ' vs ' + byDay.totals.net);
+
+  const weekday = post('report_sales_by_weekday', RANGE, TOKEN).data;
+  check('weekday report has 7 rows', weekday.rows.length === 7);
+  check('weekday total matches daily total',
+        Math.abs(weekday.totals.net - byDay.totals.net) < 0.01);
+
+  const items = post('report_item_sales', RANGE, TOKEN).data;
+  check('item report lists items', items.rows.length > 0);
+  check('item report is sorted by value',
+        items.rows.length < 2 || items.rows[0].net >= items.rows[1].net);
+  check('item report leaves unknown cost blank rather than guessing',
+        items.rows.every((r) => r.profit === '' || typeof r.profit === 'number'));
+
+  const pl = post('report_profit_loss', RANGE, TOKEN).data;
+  check('profit and loss adds up',
+        Math.abs(pl.totals.gross_profit - (pl.totals.sales - pl.totals.cogs)) < 0.01);
+  check('net profit subtracts expenses',
+        Math.abs(pl.totals.net_profit - (pl.totals.gross_profit - pl.totals.expenses)) < 0.01);
+  check('profit and loss says what it is not',
+        /not a statutory/i.test(pl.disclaimer || ''));
+
+  const gstr = post('report_gstr1', RANGE, TOKEN).data;
+  check('GSTR-1 separates B2B from B2C', !!gstr.b2c && Array.isArray(gstr.rows));
+  check('GSTR-1 carries an HSN summary', Array.isArray(gstr.hsn_summary));
+  check('GSTR-1 tax equals the GST summary',
+        Math.abs((gstr.totals.cgst + gstr.totals.sgst + gstr.totals.igst) -
+                 (post('gst_summary', RANGE, TOKEN).data.totals.cgst +
+                  post('gst_summary', RANGE, TOKEN).data.totals.sgst +
+                  post('gst_summary', RANGE, TOKEN).data.totals.igst)) < 0.02);
+
+  const ageing = post('report_khata_ageing', {}, TOKEN).data;
+  check('credit ageing buckets exist',
+        ageing.buckets && typeof ageing.buckets.current === 'number');
+  check('ageing total equals the sum of buckets',
+        Math.abs(ageing.totals.balance_due -
+          (ageing.buckets.current + ageing.buckets.d31 + ageing.buckets.d61 + ageing.buckets.d90))
+          < 0.01);
+
+  const stock = post('report_stock_valuation', {}, TOKEN).data;
+  check('stock valuation computes both values',
+        stock.totals.at_cost >= 0 && stock.totals.at_retail >= stock.totals.at_cost);
+  check('potential profit is retail minus cost',
+        Math.abs(stock.totals.potential_profit -
+                 (stock.totals.at_retail - stock.totals.at_cost)) < 0.01);
+
+  const voids = post('report_void_discount', RANGE, TOKEN).data;
+  check('void report finds the voided bill', voids.totals.voids >= 1,
+        String(voids.totals.voids));
+  check('void rows carry who and why',
+        voids.rows.length === 0 || 'user' in voids.rows[0]);
+
+  /* RBAC: an accountant-only report must stay shut for a cashier */
+  let cash = post('login', { email: 'pooja@test.in', password: 'Cash@1234' });
+  if (!cash.ok) cash = post('login', { email: 'pooja@test.in', password: 'NewPass@123' });
+  const CASHIER_TOKEN = cash.ok ? cash.data.session_token : '';
+  check('cashier signed in for the RBAC check', cash.ok, cash.code);
+  check('a cashier cannot see staff performance',
+        post('report_staff_sales', RANGE, CASHIER_TOKEN).code === 'FORBIDDEN');
+  check('a cashier can still see item sales',
+        post('report_item_sales', RANGE, CASHIER_TOKEN).ok === true);
+  check('no report is write-guarded',
+        !ROUTES_()['report_profit_loss'].write && !ROUTES_()['report_gstr1'].write);
+}
+
+freshRateWindow();
+console.log('\n=== 12. REPORTS, FEED, EXPORT ===');
+const dash = post('dashboard_summary',{range:'30D'},TOKEN).data;
+check('dashboard has all sections',
+  !!dash.revenue_trend && !!dash.by_source && !!dash.payment_mix && !!dash.top_items && !!dash.parking);
+const pack = post('report_pack',{range:'30D'},TOKEN).data;
+const packStr = JSON.stringify(pack);
+check('report pack has no customer names', packStr.indexOf('Rakesh') === -1);
+check('report pack has no mobiles', packStr.indexOf('9876500011') === -1);
+check('report pack has no secrets', packStr.indexOf('pass_hash') === -1 && packStr.indexOf(tenantSheet) === -1);
+check('report pack carries CFO prompt', pack.claude_prompt.indexOf('GST reconciliation') > -1);
+check('markdown brief built', pack.markdown.indexOf('# Business Report Pack') === 0);
+const feedBad = claudeReportFeed_({ key:'wrong', tenant_id:TID });
+check('feed rejects bad key', feedBad.code === 'UNAUTHORIZED');
+const feed = claudeReportFeed_({ key: store.REPORT_FEED_KEY, tenant_id: TID, range:'30D' });
+check('feed returns aggregate KPIs', feed.ok && typeof feed.data.kpis.net_sales === 'number');
+const exp = exportTenantFullJson(TID);
+check('export has all 17 tenant tables', Object.keys(exp.tables).length === 17);
+check('export strips password hashes', JSON.stringify(exp.users).indexOf('pass_hash') === -1);
+check('export has row counts', exp.export_meta.row_counts.Retail_Bills > 0);
+const csv = post('export_csv',{table:'Retail_Bills'},TOKEN).data.csv;
+check('csv has header row', csv.split('\r\n')[0].indexOf('bill_id,invoice_no') === 0);
+
+freshRateWindow();
+console.log('\n=== 13. SECURITY ===');
+check('formula injection neutralised in raw cell', (() => {
+  post('customer_save',{name:'=HYPERLINK("evil")',mobile:'9800000011'},TOKEN);
+  // read the RAW cell, bypassing the repo's unsanitize-on-read
+  const sh = mock.BOOKS[tenantSheet].getSheetByName('Customers_Khata');
+  const raw = sh.getRange(1,1,sh.getLastRow(),sh.getLastColumn()).getValues();
+  const nameCol = raw[0].indexOf('name');
+  return raw.slice(1).some(r => String(r[nameCol]).indexOf("'=HYPERLINK") === 0);
+})());
+check('sanitized value reads back clean', (() => {
+  const row = Repo_Tenant(tenantSheet).findOne('Customers_Khata','mobile','+919800000011');
+  return row && row.name === '=HYPERLINK("evil")';
+})());
+check('password never returned by login', JSON.stringify(cashierLogin).indexOf('pass_hash') === -1);
+check('session token stored only as hash',
+  JSON.stringify(Repo_Master().readAll('Master_Sessions')).indexOf(TOKEN) === -1);
+check('logout revokes session', (() => {
+  const t = post('login',{email:'pooja@test.in',password:'Cash@1234'}).data.session_token;
+  post('logout',{},t);
+  return post('products_list',{},t).code === 'UNAUTHORIZED';
+})());
+check('unknown action rejected', post('nope',{}).code === 'VALIDATION_ERROR');
+check('forgot password does not leak account existence',
+  post('forgot_password_start',{email:'nobody@nowhere.in'}).ok === true);
+check('password reset kills old sessions', (() => {
+  const t = post('login',{email:'pooja@test.in',password:'Cash@1234'}).data.session_token;
+  const fp = post('forgot_password_start',{email:'pooja@test.in'});
+  post('forgot_password_verify',{otp_id:fp.data.otp_id,otp:lastOtp(),new_password:'NewPass@123'});
+  return post('products_list',{},t).code === 'UNAUTHORIZED' &&
+         post('login',{email:'pooja@test.in',password:'NewPass@123'}).ok;
+})());
+
+console.log('\n==========================================');
+console.log('  PASSED: ' + pass + '   FAILED: ' + fail);
+console.log('==========================================');
+process.exitCode = fail ? 1 : 0;

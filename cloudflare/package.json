@@ -9,6 +9,6 @@
     "deploy": "npm run build && wrangler deploy"
   },
   "devDependencies": {
-    "better-sqlite3": "^11.0.0"
+    "better-sqlite3": "^11.10.0"
   }
 }
