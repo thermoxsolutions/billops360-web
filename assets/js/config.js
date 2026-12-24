@@ -10,7 +10,7 @@ export const CONFIG = {
   API_BASE_URL: 'https://billops360.thermoxsolutions.workers.dev/',
 
   APP_NAME: 'BillOps360',
-  APP_VERSION: '2.21.0',
+  APP_VERSION: '2.22.0',
 
   /* Indian defaults */
   CURRENCY: 'INR',

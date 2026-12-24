@@ -3908,18 +3908,21 @@ function resolveRange_(payload, ctx) {
   return { from: from, to: to, preset: preset || 'CUSTOM' };
 }
 
-function api_dashboardSummary_(payload, ctx) {
-  var range = resolveRange_(payload, ctx);
-  var repo = ctx.repo;
-  var bills = repo.between(TT.BILLS, 'bill_date', range.from, range.to);
-  /* Only the lines belonging to the bills just read, rather than every
-     line the shop has ever printed. */
-  var __billIds = [];
-  for (var __b = 0; __b < bills.length; __b++) __billIds.push(bills[__b].bill_id);
-  var billItems = repo.whereIn(TT.BILL_ITEMS, 'bill_id', __billIds);
-
+/**
+ * Adds a set of bills up the way the dashboard needs them.
+ *
+ * Pulled out of the dashboard handler so the period being shown and the
+ * period before it are counted by the same code. A comparison is only
+ * worth putting on screen if both halves were worked out identically.
+ */
+function tallyBills_(bills, range) {
   var trend = {}, bySource = { RETAIL: 0, DINING: 0, PARKING: 0 };
   var payMix = { cash: 0, upi: 0, card: 0, credit: 0 };
+  var orderTypes = {};
+  /* Sales by hour of the day. A restaurant lives or dies by its peak,
+     and the hour is already sitting on every bill. */
+  var hourly = [];
+  for (var h = 0; h < 24; h++) hourly.push(0);
   var totals = { bills: 0, net: 0, taxable: 0, cgst: 0, sgst: 0, igst: 0, cess: 0,
                  discount: 0, voids: 0, average: 0 };
   var billIds = {};
@@ -3945,6 +3948,13 @@ function api_dashboardSummary_(payload, ctx) {
     trend[d] = round2_((trend[d] || 0) + num_(b.net_amount));
     var src = str_(b.source) || 'RETAIL';
     bySource[src] = round2_((bySource[src] || 0) + num_(b.net_amount));
+
+    var ot = str_(b.order_type);
+    if (ot) orderTypes[ot] = round2_((orderTypes[ot] || 0) + num_(b.net_amount));
+
+    var hh = parseInt(str_(b.bill_time).slice(0, 2), 10);
+    if (hh >= 0 && hh <= 23) hourly[hh] = round2_(hourly[hh] + num_(b.net_amount));
+
     payMix.cash = round2_(payMix.cash + num_(b.paid_cash));
     payMix.upi = round2_(payMix.upi + num_(b.paid_upi));
     payMix.card = round2_(payMix.card + num_(b.paid_card));
@@ -3952,6 +3962,34 @@ function api_dashboardSummary_(payload, ctx) {
   }
   totals.average = totals.bills ? round2_(totals.net / totals.bills) : 0;
   totals.gst_liability = round2_(totals.cgst + totals.sgst + totals.igst + totals.cess);
+
+  return { totals: totals, trend: trend, bySource: bySource, payMix: payMix,
+           orderTypes: orderTypes, hourly: hourly, billIds: billIds };
+}
+
+function api_dashboardSummary_(payload, ctx) {
+  var range = resolveRange_(payload, ctx);
+  var repo = ctx.repo;
+  var bills = repo.between(TT.BILLS, 'bill_date', range.from, range.to);
+  /* Only the lines belonging to the bills just read, rather than every
+     line the shop has ever printed. */
+  var __billIds = [];
+  for (var __b = 0; __b < bills.length; __b++) __billIds.push(bills[__b].bill_id);
+  var billItems = repo.whereIn(TT.BILL_ITEMS, 'bill_id', __billIds);
+
+  var tally = tallyBills_(bills, range);
+  var totals = tally.totals, trend = tally.trend, bySource = tally.bySource;
+  var payMix = tally.payMix, billIds = tally.billIds;
+
+  /* The same window again, immediately before this one, so every figure
+     on screen can say whether it is up or down. A number on its own
+     tells a shopkeeper nothing - 1,610 rupees is a good day or a bad one
+     only next to the day before it. One more indexed read. */
+  var span = daysBetweenStr_(range.from, range.to) + 1;
+  var prevTo = shiftDateStr_(range.from, -1);
+  var prevRange = { from: shiftDateStr_(prevTo, -(span - 1)), to: prevTo };
+  var prevTally = tallyBills_(
+    repo.between(TT.BILLS, 'bill_date', prevRange.from, prevRange.to), prevRange);
 
   /* Top items across all three modules. */
   var itemMap = {};
@@ -4017,6 +4055,20 @@ function api_dashboardSummary_(payload, ctx) {
     revenue_trend: trendSeries,
     by_source: bySource,
     payment_mix: payMix,
+    hourly_sales: tally.hourly,
+    order_types: tally.orderTypes,
+    /* The window before this one, counted by the same code, so the UI can
+       show a direction beside each figure rather than a bare number. */
+    compare: {
+      range: prevRange,
+      net: prevTally.totals.net,
+      bills: prevTally.totals.bills,
+      taxable: prevTally.totals.taxable,
+      average: prevTally.totals.average,
+      gst_liability: prevTally.totals.gst_liability,
+      discount: prevTally.totals.discount,
+      voids: prevTally.totals.voids
+    },
     top_items: topItems.slice(0, 10),
     gst: { cgst: totals.cgst, sgst: totals.sgst, igst: totals.igst,
            cess: totals.cess, total: totals.gst_liability },

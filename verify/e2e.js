@@ -981,6 +981,33 @@ console.log('\n=== 11b. DATE-RANGE READS (Sheets Date coercion) ===');
   check('dashboard counts today\'s sale', d.ok && d.data.totals.bills > 0 && d.data.totals.net > 0,
         d.ok ? (d.data.totals.bills + ' bills / ' + d.data.totals.net) : d.code);
 
+  /* A figure on its own says nothing; the dashboard shows each one
+     against the window before it, counted by the same code. */
+  check('dashboard reports the previous window',
+        d.ok && d.data.compare && d.data.compare.range &&
+        d.data.compare.range.to < today &&
+        typeof d.data.compare.net === 'number',
+        d.ok ? JSON.stringify(d.data.compare && d.data.compare.range) : d.code);
+  check('a one-day window compares against one day',
+        d.ok && d.data.compare.range.from === d.data.compare.range.to,
+        d.ok ? JSON.stringify(d.data.compare.range) : d.code);
+  {
+    const w = post('dashboard_summary', { from: shiftDateStr_(today, -6), to: today }, TOKEN);
+    check('a seven-day window compares against the seven before it',
+          w.ok && w.data.compare.range.to === shiftDateStr_(today, -7) &&
+          w.data.compare.range.from === shiftDateStr_(today, -13),
+          w.ok ? JSON.stringify(w.data.compare.range) : w.code);
+  }
+  check('dashboard reports sales by hour',
+        d.ok && Array.isArray(d.data.hourly_sales) && d.data.hourly_sales.length === 24,
+        d.ok ? String(d.data.hourly_sales && d.data.hourly_sales.length) : d.code);
+  check('the hours add up to the day',
+        d.ok && Math.abs(d.data.hourly_sales.reduce((a, b) => a + b, 0) - d.data.totals.net) < 0.05,
+        d.ok ? [d.data.hourly_sales.reduce((a, b) => a + b, 0), d.data.totals.net] : d.code);
+  check('dashboard splits dine-in from takeaway and delivery',
+        d.ok && d.data.order_types && typeof d.data.order_types === 'object',
+        d.ok ? JSON.stringify(d.data.order_types) : d.code);
+
   const g = post('gst_summary', { from: today, to: today }, TOKEN);
   check('gst summary counts today', g.ok && g.data.totals.taxable > 0,
         g.ok ? String(g.data.totals.taxable) : g.code);

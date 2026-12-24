@@ -460,6 +460,25 @@ function diffMinutes_(a, b) {
   return Math.round((b.getTime() - a.getTime()) / 60000);
 }
 
+/* Day arithmetic on a plain YYYY-MM-DD string.
+ *
+ * Done in UTC on purpose: these are calendar dates, not moments, and
+ * going through a local Date would let a timezone shift slide a report
+ * onto the wrong day. */
+function shiftDateStr_(ymd, days) {
+  var p = String(ymd).split('-');
+  var d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2])));
+  return new Date(d.getTime() + days * 86400000).toISOString().slice(0, 10);
+}
+
+/** Whole days from one YYYY-MM-DD to another, end exclusive. */
+function daysBetweenStr_(from, to) {
+  var a = String(from).split('-'), b = String(to).split('-');
+  var d1 = Date.UTC(Number(a[0]), Number(a[1]) - 1, Number(a[2]));
+  var d2 = Date.UTC(Number(b[0]), Number(b[1]) - 1, Number(b[2]));
+  return Math.round((d2 - d1) / 86400000);
+}
+
 function daysBetween_(a, b) {
   var d1 = new Date(Utilities.formatDate(a, APP.TZ, 'yyyy/MM/dd'));
   var d2 = new Date(Utilities.formatDate(b, APP.TZ, 'yyyy/MM/dd'));

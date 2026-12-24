@@ -13,7 +13,7 @@ import { api } from './api.js';
 import { t as tr } from './i18n.js';
 import * as localdb from './localdb.js';
 import { registerView, go } from './app.js';
-import { can } from './store.js';
+import { can, hasModule } from './store.js';
 import {
   appendAll, el, clear, input, select, textarea, field, table, money, qty as fmtQty,
   badge, toastOk, toastErr, modal, emptyState, spinner, round2, download,
@@ -21,6 +21,7 @@ import {
 } from './core.js';
 import { icon } from './icons.js';
 import { drawChart } from './charts.js';
+import { sparkline, hourBars, propBars, deltaOf, deltaChip } from './spark.js';
 import { printNode } from './print.js';
 
 function list(data, key) {
@@ -68,155 +69,230 @@ function rangeControls(onChange, initial = 'TODAY') {
 
 async function renderDashboard(mount, params, ctx) {
   const cleanups = [];
-  const stats = el('div', { class: 'grid grid--stats mb-3' });
-  const charts = el('div', { class: 'grid grid--2' });
-  const extra = el('div', { class: 'mt-4' });
+  const body = el('div', { class: 'dash' });
 
-  const controls = rangeControls((payload) => load(payload), params.range || 'TODAY');
+  /* Which window is on screen, and what to call the one before it. The
+     comparison is only honest if it is named: "+18%" means nothing until
+     the reader knows what it is +18% against. */
+  const PERIODS = [
+    { key: 'TODAY', label: tr('Today'), against: tr('yesterday'),
+      payload: () => ({ from: todayStr(), to: todayStr() }) },
+    { key: 'YESTERDAY', label: tr('Yesterday'), against: tr('the day before'),
+      payload: () => ({ from: addDays(todayStr(), -1), to: addDays(todayStr(), -1) }) },
+    { key: '7D', label: tr('7 days'), against: tr('the previous week'),
+      payload: () => ({ range: '7D' }) },
+    { key: '30D', label: tr('30 days'), against: tr('the previous month'),
+      payload: () => ({ range: '30D' }) },
+    { key: 'FY', label: tr('This year'), against: tr('last year'),
+      payload: () => ({ range: 'FY' }) }
+  ];
+  let active = PERIODS.find((p) => p.key === (params.range || 'TODAY')) || PERIODS[0];
 
-  async function load(payload) {
-    const query = payload || { from: todayStr(), to: todayStr() };
-    if (!api.cache.peek('dashboard_summary', query)) {
-      clear(stats).appendChild(spinner());
+  const chips = el('div', { class: 'chips' }, PERIODS.map((p) => el('button', {
+    class: 'chip' + (p.key === active.key ? ' is-on' : ''),
+    text: p.label,
+    onClick: (ev) => {
+      active = p;
+      for (const c of chips.querySelectorAll('.chip')) c.classList.remove('is-on');
+      ev.currentTarget.classList.add('is-on');
+      load();
     }
+  })));
+
+  async function load() {
+    const query = active.payload();
+    if (!api.cache.peek('dashboard_summary', query)) clear(body).appendChild(spinner());
     try {
-      await api.swr('dashboard_summary', query, (data) => paint(data), { ttl: 60000 });
+      /* The floor plan rides along in the same batch, so "right now"
+         costs no extra round trip. */
+      const live = hasModule('dining') && can('tables_list')
+        ? api.tryRequest('tables_list', {})
+        : Promise.resolve(null);
+      await api.swr('dashboard_summary', query,
+                    (data) => { live.then((l) => paint(data, l)); }, { ttl: 60000 });
     } catch (err) {
-      clear(stats).appendChild(emptyState(tr('Could not load the dashboard.'), err.message));
+      clear(body).appendChild(emptyState(tr('Could not load the dashboard.'), err.message));
     }
   }
 
-  async function paint(data) {
-    clear(charts);
-    clear(extra);
+  function paint(data, live) {
     for (const fn of cleanups.splice(0)) fn();
-
     const t = data.totals || {};
-    const d = data.totals_display || {};
-
-    appendAll(clear(stats), [
-      stat('Net sale', d.net || money(t.net), `${t.bills || 0} bills`),
-      stat('Taxable', d.taxable || money(t.taxable), tr('Before GST')),
-      stat('GST liability', d.gst || money(t.gst_liability), tr('Payable to government')),
-      stat('Average bill', d.average || money(t.average),
-           t.discount ? `Discount ${money(t.discount)}` : ''),
-      stat(tr('Credit outstanding'), d.khata_due || money((data.alerts || {}).khata_due),
-           tr('Owed by customers')),
-      stat('Void bills', String(t.voids || 0),
-           (data.alerts || {}).low_stock ? `${data.alerts.low_stock} low stock` : '')
-    ]);
-
-    /* Revenue trend */
-    const trend = data.revenue_trend || [];
-    if (trend.length) {
-      const box = chartCard('Revenue trend', 'chart-box');
-      charts.appendChild(box.card);
-      cleanups.push(await drawChart(box.body, {
-        type: 'line',
-        labels: trend.map((p) => fmtDate(p.date || p.label).replace(/ \d{4}$/, '')),
-        datasets: [{ label: tr('Net sale'), data: trend.map((p) => Number(p.net || p.value) || 0) }]
-      }));
-    }
-
-    /* Payment mix */
-    const mix = data.payment_mix || {};
-    const mixLabels = Object.keys(mix).filter((k) => Number(mix[k]));
-    if (mixLabels.length) {
-      const box = chartCard('Payment mix', 'chart-box');
-      charts.appendChild(box.card);
-      cleanups.push(await drawChart(box.body, {
-        type: 'doughnut',
-        labels: mixLabels.map((k) => k.toUpperCase()),
-        datasets: [{ label: tr('Amount'), data: mixLabels.map((k) => Number(mix[k]) || 0) }]
-      }));
-    }
-
-    /* By source */
-    const bySource = data.by_source || {};
-    const srcLabels = Object.keys(bySource).filter((k) => Number(bySource[k]));
-    if (srcLabels.length > 1) {
-      const box = chartCard('Counter wise', 'chart-box chart-box--sm');
-      charts.appendChild(box.card);
-      cleanups.push(await drawChart(box.body, {
-        type: 'bar',
-        labels: srcLabels,
-        datasets: [{ label: tr('Net'), data: srcLabels.map((k) => Number(bySource[k]) || 0) }]
-      }));
-    }
-
-    /* Parking hourly */
-    const hourly = (data.parking || {}).hourly_entries;
-    if (hourly && hourly.length) {
-      const box = chartCard(tr('Parking - check-ins by hour'), 'chart-box chart-box--sm');
-      charts.appendChild(box.card);
-      cleanups.push(await drawChart(box.body, {
-        type: 'bar',
-        labels: hourly.map((h) => `${h.hour !== undefined ? h.hour : h.label}:00`),
-        datasets: [{ label: tr('Vehicles'), data: hourly.map((h) => Number(h.count) || 0) }],
-        formatter: (v) => String(Math.round(v))
-      }));
-    }
-
-    /* Top items */
-    const top = data.top_items || [];
-    if (top.length) {
-      extra.appendChild(el('div', { class: 'card' }, [
-        el('div', { class: 'card__head' }, [
-          el('span', { class: 'card__title', text: tr('Best sellers') })
-        ]),
-        table([
-          { label: tr('Item'), get: (i) => i.name },
-          { label: tr('Qty'), get: (i) => fmtQty(i.qty), align: 'right' },
-          { label: tr('Sale'), get: (i) => money(i.amount || i.net), align: 'right',
-            class: 'is-strong' }
-        ], top)
-      ]));
-    }
-
-    /* Alerts */
+    const cmp = data.compare || {};
     const alerts = data.alerts || {};
-    if (Number(alerts.low_stock)) {
-      extra.insertBefore(el('div', { class: 'banner banner--warn' }, [
-        el('span', { class: 'banner__text',
-                     text: tr('{n} products are low on stock.', { n: alerts.low_stock }) }),
-        el('button', { class: 'btn btn--sm', text: tr('View'),
-                       onClick: () => go('PRODUCTS', { tab: 'lowstock' }) })
-      ]), extra.firstChild);
-    }
+    const against = active.against;
 
-    const parkedNow = (data.parking || {}).parked_now;
-    if (Number(parkedNow)) {
-      ctx.setSubtitle(tr('{n} vehicles are inside right now', { n: parkedNow }));
+    clear(body);
+
+    /* ---- what needs attention, before anything else ---- */
+    const notes = [];
+    if (Number(alerts.low_stock)) {
+      notes.push(noteRow('box', 'warn',
+        tr('{n} products are low on stock', { n: alerts.low_stock }),
+        tr('View'), () => go('PRODUCTS', { tab: 'lowstock' })));
     }
+    if (Number(alerts.khata_due)) {
+      notes.push(noteRow('people', 'info',
+        tr('{amt} is owed on khata', { amt: money(alerts.khata_due) }),
+        tr('Collect'), () => go('CUSTOMERS')));
+    }
+    if (notes.length) body.appendChild(el('div', { class: 'notes' }, notes));
+
+    /* ---- the headline, and the figures that qualify it ---- */
+    const trend = (data.revenue_trend || []).map((p) => Number(p.net || p.value) || 0);
+    const hero = el('div', { class: 'hero' }, [
+      el('div', { class: 'hero__main' }, [
+        el('p', { class: 'hero__label', text: tr('Net sale') }),
+        el('p', { class: 'hero__value', text: money(t.net) }),
+        el('div', { class: 'hero__delta' },
+           [deltaChip(deltaOf(t.net, cmp.net), against)].filter(Boolean)),
+        trend.length > 1 ? el('div', { class: 'hero__spark' },
+                              [sparkline(trend, { label: tr('Net sale') })]) : null,
+        el('p', { class: 'hero__foot',
+                  text: tr('{n} bills · average {a}',
+                           { n: t.bills || 0, a: money(t.average) }) })
+      ]),
+      el('div', { class: 'hero__side' }, [
+        miniStat(tr('Bills'), String(t.bills || 0), deltaOf(t.bills, cmp.bills), against),
+        miniStat(tr('Average bill'), money(t.average), deltaOf(t.average, cmp.average), against),
+        miniStat(tr('GST payable'), money(t.gst_liability),
+                 deltaOf(t.gst_liability, cmp.gst_liability), against),
+        miniStat(tr('Discount given'), money(t.discount),
+                 deltaOf(t.discount, cmp.discount), against, true),
+        miniStat(tr('On khata'), money(alerts.khata_due), null, against),
+        miniStat(tr('Void bills'), String(t.voids || 0),
+                 deltaOf(t.voids, cmp.voids), against, true)
+      ])
+    ]);
+    body.appendChild(hero);
+
+    /* ---- what is happening on the floor this minute ---- */
+    const strip = liveStrip(data, live);
+    if (strip) body.appendChild(strip);
+
+    /* ---- how the day was shaped, and how it was paid for ---- */
+    const row1 = el('div', { class: 'dash__row' });
+    row1.appendChild(panel(tr('Sales by hour'),
+      hourBars(data.hourly_sales, { empty: tr('No bills in this period yet.') })));
+
+    const mix = data.payment_mix || {};
+    row1.appendChild(panel(tr('How it was paid'), propBars([
+      { label: tr('Cash'), value: mix.cash },
+      { label: tr('UPI'), value: mix.upi },
+      { label: tr('Card'), value: mix.card },
+      { label: tr('Khata'), value: mix.credit }
+    ], { empty: tr('No payments in this period yet.') })));
+    body.appendChild(row1);
+
+    /* ---- where it came from, and what sold ---- */
+    const row2 = el('div', { class: 'dash__row' });
+
+    const src = data.by_source || {};
+    const ot = data.order_types || {};
+    const otRows = Object.keys(ot).map((k) => ({
+      label: tr(k.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase())),
+      value: ot[k]
+    }));
+    /* Order type is the finer cut and the one a restaurant actually
+       runs on; the counter split is shown when there is no order type
+       to show, so the panel is never empty for a shop with one counter. */
+    row2.appendChild(panel(otRows.length ? tr('Dine-in, takeaway, delivery') : tr('Where it came from'),
+      propBars(otRows.length ? otRows : [
+        { label: tr('Counter'), value: src.RETAIL },
+        { label: tr('Restaurant'), value: src.DINING },
+        { label: tr('Parking'), value: src.PARKING }
+      ], { empty: tr('No sales in this period yet.') })));
+
+    const top = (data.top_items || []).slice(0, 6);
+    row2.appendChild(panel(tr('Best sellers'), top.length
+      ? propBars(top.map((i) => ({ label: i.name, value: Number(i.revenue || i.amount || i.net) || 0 })))
+      : el('p', { class: 'muted ta-c pad-y', text: tr('Nothing sold in this period yet.') }),
+      top.length ? el('button', { class: 'btn btn--ghost btn--sm', text: tr('All reports'),
+                                  onClick: () => go('REPORTS') }) : null));
+    body.appendChild(row2);
   }
 
-  function stat(label, value, sub) {
-    return el('div', { class: 'stat' }, [
-      el('p', { class: 'stat__label', text: label }),
-      el('p', { class: 'stat__value', text: value }),
-      sub ? el('p', { class: 'stat__sub', text: sub }) : null
+  /* ---- small pieces ---- */
+
+  function miniStat(label, value, d, against, goodDown = false) {
+    return el('div', { class: 'mini' }, [
+      el('p', { class: 'mini__label', text: label }),
+      el('p', { class: 'mini__value', text: value }),
+      el('div', { class: 'mini__delta' }, [deltaChip(d, '', goodDown)].filter(Boolean))
     ]);
   }
 
-  function chartCard(title, bodyClass) {
-    const body = el('div', { class: bodyClass });
-    return {
-      card: el('div', { class: 'card' }, [
-        el('div', { class: 'card__head' }, [
-          el('span', { class: 'card__title', text: title })
-        ]), body
+  function panel(title, content, action) {
+    return el('section', { class: 'panel' }, [
+      el('header', { class: 'panel__head' }, [
+        el('h3', { class: 'panel__title', text: title }),
+        action || null
       ]),
-      body
-    };
+      el('div', { class: 'panel__body' }, [content])
+    ]);
+  }
+
+  function noteRow(iconName, tone, text, actionLabel, onAction) {
+    return el('div', { class: `note note--${tone}` }, [
+      el('span', { class: 'note__icon' }, [icon(iconName, 16)]),
+      el('span', { class: 'note__text', text }),
+      el('button', { class: 'btn btn--sm btn--ghost', text: actionLabel, onClick: onAction })
+    ]);
+  }
+
+  /**
+   * The floor, right now.
+   *
+   * Everything above is history - even "today" is what has already been
+   * rung up. This line is the only part of the screen about the minute
+   * the owner is standing in, which is why it sits directly under the
+   * headline rather than at the bottom with the charts.
+   */
+  function liveStrip(data, live) {
+    const cells = [];
+    const tables = (live && live.tables) || [];
+    if (tables.length) {
+      const busy = tables.filter((x) => String(x.status) !== 'FREE' &&
+                                        String(x.status) !== 'CLEANING').length;
+      const cleaning = tables.filter((x) => String(x.status) === 'CLEANING').length;
+      const kots = tables.reduce((a, x) => a + (Number(x.pending_kots) || 0), 0);
+      const onFloor = tables.reduce((a, x) => a + (Number(x.amount_due || x.running_total) || 0), 0);
+
+      cells.push(liveCell(tr('Tables busy'), `${busy}/${tables.length}`, busy ? 'hot' : ''));
+      if (kots) cells.push(liveCell(tr('KOTs pending'), String(kots), 'hot'));
+      if (onFloor) cells.push(liveCell(tr('Running on tables'), money(onFloor), ''));
+      if (cleaning) cells.push(liveCell(tr('To clear'), String(cleaning), 'warn'));
+    }
+
+    const parkedNow = Number((data.parking || {}).parked_now) || 0;
+    const overstay = Number((data.parking || {}).overstay) || 0;
+    if (parkedNow) cells.push(liveCell(tr('Vehicles inside'), String(parkedNow), ''));
+    if (overstay) cells.push(liveCell(tr('Overstaying'), String(overstay), 'warn'));
+
+    if (!cells.length) return null;
+    return el('section', { class: 'live' }, [
+      el('span', { class: 'live__tag' }, [
+        el('span', { class: 'live__dot' }),
+        el('span', { text: tr('Right now') })
+      ]),
+      el('div', { class: 'live__cells' }, cells)
+    ]);
+  }
+
+  function liveCell(label, value, tone) {
+    return el('div', { class: 'live__cell' + (tone ? ` is-${tone}` : '') }, [
+      el('span', { class: 'live__value', text: value }),
+      el('span', { class: 'live__label', text: label })
+    ]);
   }
 
   ctx.setActions([
-    el('button', { class: 'btn btn--sm', onClick: () => load(controls.payload()) },
+    el('button', { class: 'btn btn--sm', title: tr('Refresh'), onClick: () => load() },
        [icon('refresh', 15)])
   ]);
 
-  appendAll(clear(mount), [el('div', { class: 'card mb-3' }, [controls.node]), stats, charts, extra]);
-  await load(controls.payload());
+  appendAll(clear(mount), [chips, body]);
+  await load();
 
   return () => { for (const fn of cleanups.splice(0)) fn(); };
 }

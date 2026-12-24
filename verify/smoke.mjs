@@ -631,7 +631,7 @@ check('wa_send blocked by module', store.can('wa_send') === false);
 }
 
 console.log('\n=== 6. views render ===');
-for (const [route, probe] of [['dashboard', '.stat'], ['retail', '.pos'],
+for (const [route, probe] of [['dashboard', '.hero'], ['retail', '.pos'],
                               ['products', '.table-wrap, .empty'],
                               ['dining', '.tables-grid'],
                               ['parking', '.card'],
