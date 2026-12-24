@@ -6,12 +6,11 @@
  *************************************************************************/
 
 export const CONFIG = {
-  /* Apps Script web app ka /exec URL */
-  API_BASE_URL:
-    'https://script.google.com/macros/s/AKfycbwUdol9BXioPQ-2MnyyQyUSGdr2fPfcoj2ZtI0Y5JZLp8lZ7QJeSuuACB9CUbfEIb8G/exec',
+  /* Cloudflare Worker. Backend dobara deploy ho to yahi line badlein. */
+  API_BASE_URL: 'https://billops360.thermoxsolutions.workers.dev/',
 
   APP_NAME: 'BillOps360',
-  APP_VERSION: '1.0.0',
+  APP_VERSION: '2.18.0',
 
   /* Indian defaults */
   CURRENCY: 'INR',
