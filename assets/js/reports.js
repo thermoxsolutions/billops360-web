@@ -841,6 +841,13 @@ async function renderShift(mount, params, ctx) {
 
   async function draw() {
     clear(body).appendChild(spinner());
+    /* The past-Z list does not depend on the shift that is open now, so
+       it is asked for alongside it rather than after it. Waiting for one
+       round trip to finish before starting the next made this the slowest
+       screen in the app. tryRequest never rejects, so starting it here
+       and awaiting it later leaves nothing unhandled. */
+    const zPending = api.tryRequest('z_report_list',
+      { from: addDays(todayStr(), -30), to: todayStr() });
     let current;
     try {
       current = await api.request('shift_current', {});
@@ -862,7 +869,7 @@ async function renderShift(mount, params, ctx) {
             onClick: openShiftDialog
           }) : null
         ]),
-        await zList()
+        await zList(zPending)
       ]);
       return;
     }
@@ -902,7 +909,7 @@ async function renderShift(mount, params, ctx) {
           onClick: () => closeShiftDialog(shift, x, draw)
         }) : null
       ]),
-      await zList()
+      await zList(zPending)
     ]);
   }
 
@@ -913,9 +920,9 @@ async function renderShift(mount, params, ctx) {
     ]);
   }
 
-  async function zList() {
-    const data = await api.tryRequest('z_report_list',
-                                      { from: addDays(todayStr(), -30), to: todayStr() });
+  async function zList(pending) {
+    const data = await (pending || api.tryRequest('z_report_list',
+                                      { from: addDays(todayStr(), -30), to: todayStr() }));
     return el('div', { class: 'card' }, [
       el('div', { class: 'card__head' }, [
         el('span', { class: 'card__title', text: tr('Past Z reports') })
