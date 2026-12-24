@@ -1932,6 +1932,19 @@ body.order-open { overflow: hidden; }
 
 /* --- period chips, in place of a full width dropdown ---------------- */
 .chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-bottom: var(--sp-4); }
+/* On a phone the five windows do not fit a line and wrapping them cost
+   three rows before a single figure appeared. They scroll sideways
+   instead, the way the category strip on the till already does. */
+@media (max-width: 620px) {
+  .chips {
+    flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain;
+    scrollbar-width: none; margin-left: calc(var(--sp-3) * -1);
+    margin-right: calc(var(--sp-3) * -1);
+    padding: 2px var(--sp-3); scroll-snap-type: x proximity;
+  }
+  .chips::-webkit-scrollbar { display: none; }
+  .chips .chip { flex: 0 0 auto; scroll-snap-align: start; }
+}
 .chip {
   border: 1px solid var(--border); background: var(--bg-raised);
   color: var(--text-soft); border-radius: 999px;
@@ -2161,8 +2174,17 @@ body.order-open { overflow: hidden; }
 
 /* The sidebar is part of the room as well. Without this the texture
    stopped dead at the edge of the content and the shop looked like two
-   different applications stitched together. */
-.nav { position: relative; }
+   different applications stitched together.
+ *
+ * Only on a wide screen. This rule sits after the phone breakpoint, and
+ * a bare `.nav { position: relative }` beat the `position: fixed` that
+ * turns the sidebar into a drawer - so on a phone it stayed in the
+ * layout and ate 232 of 386 pixels, leaving the whole application in a
+ * 119 pixel column. On a phone the drawer is already positioned, so the
+ * texture has its context there anyway. */
+@media (min-width: 861px) {
+  .nav { position: relative; }
+}
 .nav::before {
   content: ''; position: absolute; inset: 0; z-index: 0;
   pointer-events: none;
