@@ -1515,6 +1515,7 @@ export const HI = {
   'Paper set to {p}': 'पेपर {p} पर सेट है',
   'Printing {n} dots wide': '{n} डॉट चौड़ा छप रहा है',
   'This device': 'यही डिवाइस',
+  'Works with every printer this device already has, because it goes through the operating system’s own driver. The only route on an iPhone or iPad.': 'इस डिवाइस में पहले से मौजूद हर प्रिंटर पर काम करता है, क्योंकि यह ऑपरेटिंग सिस्टम के अपने ड्राइवर से जाता है। आईफ़ोन या आईपैड पर यही एक रास्ता है।',
   'If this line reaches the edge of the paper, the width is right.': 'अगर यह पंक्ति कागज़ के किनारे तक पहुँचती है, तो चौड़ाई सही है।',
   'My printer is not listed': 'मेरा प्रिंटर सूची में नहीं है',
   'Any printer, through this device': 'कोई भी प्रिंटर, इस डिवाइस के ज़रिये',

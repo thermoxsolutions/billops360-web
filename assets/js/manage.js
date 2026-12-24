@@ -753,13 +753,13 @@ async function renderSettings(mount, params, ctx) {
     function addDialog(existing) {
       const p = existing || {};
       const name = input({ value: p.name || '', placeholder: tr('Kitchen printer') });
-      const route = select([
-        { value: 'bluetooth', label: tr('Bluetooth') },
-        { value: 'usb', label: tr('USB') },
-        { value: 'network', label: tr('Network printer, through RawBT') },
-        { value: 'builtin', label: tr('The printer in this device') },
-        { value: 'browser', label: tr('The print dialog') }
-      ], { value: p.route || (builtInLikely() ? 'builtin' : 'browser') });
+      /* One list of names, in printers.js. Three copies had drifted, so
+         the same connection was called "The print dialog" here and
+         something else on the printer list beside it. */
+      const route = select(
+        ['bluetooth', 'usb', 'network', 'builtin', 'browser']
+          .map((value) => ({ value, label: routeLabel(value) })),
+        { value: p.route || (builtInLikely() ? 'builtin' : 'browser') });
       const width = select([
         { value: '58mm', label: tr('58 mm') },
         { value: '80mm', label: tr('80 mm') }

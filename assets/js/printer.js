@@ -19,6 +19,7 @@
 import { ls, el, modal, toastOk, toastErr, toastWarn } from './core.js';
 import { t as tr } from './i18n.js';
 import { jobFromCanvas, chunk } from './escpos.js';
+import { routeLabel } from './printers.js';
 
 const PREF_KEY = 'bo360.printer';
 
@@ -114,8 +115,8 @@ export function ensurePrinterSetup() {
        tr('For a POS handheld or counter machine. Needs the RawBT app.')],
       ['bluetooth', tr('A Bluetooth thermal printer'),
        tr('Pairs the first time you print.')],
-      ['browser', tr('The print dialog'),
-       tr('Works anywhere, but the receipt is scaled to fit the page.')]
+      ['browser', routeLabel('browser'),
+       tr('Works with every printer this device already has, because it goes through the operating system\u2019s own driver. The only route on an iPhone or iPad.')]
     ]) {
       const b = el('button', { class: `pick${value === mode ? ' is-on' : ''}` }, [
         el('span', { class: 'pick__big', text: label }),
