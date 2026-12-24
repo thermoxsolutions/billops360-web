@@ -393,36 +393,45 @@ async function renderReports(mount, params, ctx) {
     }
 
     /**
-     * Pick a chart for whatever the report returned, or none.
+     * Draw the rows the way the report says they should be drawn.
      *
-     * A date column makes it a series and the order of the rows is the
-     * story. Otherwise a name against an amount ranks, and the top few
-     * are what gets looked at. Anything else - a list of settings, an
-     * audit trail - gets no chart rather than a meaningless one.
+     * The shape comes from the catalogue, not from guessing at the
+     * columns: sales by hour carries its hours as text labels, so a
+     * guess could not tell them from item names and sorted them biggest
+     * first, which destroys the one thing that report is for. A report
+     * that declares nothing gets no chart rather than a wrong one.
      */
-    function reportChart(data) {
+    function reportChart(data, def) {
+      const kind = (def && def.chart) || data.chart;
+      if (!kind || kind === 'none') return null;
+
       const cols = data.columns || [];
       const rows = (data.rows || []).filter(Boolean);
       if (rows.length < 2) return null;
 
-      const value = cols.find((c) => c.type === 'money' && !/cost|rate|mrp/i.test(c.key))
+      /* The money column the report leads with, never a unit cost or an
+         MRP - those are prices, not amounts earned. */
+      const value = cols.find((c) => c.type === 'money' && !/cost|rate|mrp|price/i.test(c.key))
                  || cols.find((c) => c.type === 'money');
-      if (!value) return null;
+      const labelCol = cols.find((c) => c.type === 'date')
+                    || cols.find((c) => !c.type || c.type === 'text');
+      if (!value || !labelCol) return null;
 
-      const dateCol = cols.find((c) => c.type === 'date');
-      if (dateCol) {
+      const labelOf = (r) => labelCol.type === 'date'
+        ? String(fmtCell(r[labelCol.key], 'date')).replace(/ \d{4}$/, '')
+        : String(r[labelCol.key] === undefined ? '' : r[labelCol.key]);
+
+      if (kind === 'series') {
+        /* The report's own order is the story; it is not sorted here. */
         if (rows.length > 370) return null;
         return columnChart(rows.map((r) => ({
-          label: String(fmtCell(r[dateCol.key], 'date')).replace(/ \d{4}$/, ''),
-          value: Number(r[value.key]) || 0,
-          tip: `${fmtCell(r[dateCol.key], 'date')} - ${money(r[value.key])}`
+          label: labelOf(r), value: Number(r[value.key]) || 0,
+          tip: `${labelOf(r)} - ${money(r[value.key])}`
         })), { note: false });
       }
 
-      const nameCol = cols.find((c) => !c.type || c.type === 'text');
-      if (!nameCol) return null;
       const ranked = rows
-        .map((r) => ({ label: String(r[nameCol.key] || ''), value: Number(r[value.key]) || 0 }))
+        .map((r) => ({ label: labelOf(r), value: Number(r[value.key]) || 0 }))
         .filter((r) => r.value > 0)
         .sort((a, b) => b.value - a.value)
         .slice(0, 8);
@@ -466,7 +475,7 @@ async function renderReports(mount, params, ctx) {
        * before it is thirty numbers. Which chart to draw is worked out
        * from the columns the report already describes, so this holds for
        * every report in the catalogue and for any added later. */
-      const chartNode = reportChart(data);
+      const chartNode = reportChart(data, def);
       if (chartNode) {
         nodes.push(el('section', { class: 'panel mb-3' }, [
           el('div', { class: 'panel__body' }, [chartNode])

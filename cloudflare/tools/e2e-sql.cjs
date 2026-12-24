@@ -1070,6 +1070,23 @@ console.log('\n=== 11b. DATE-RANGE READS (Sheets Date coercion) ===');
         d.ok && d.data.order_types && typeof d.data.order_types === 'object',
         d.ok ? JSON.stringify(d.data.order_types) : d.code);
 
+  {
+    /* The screen cannot tell an ordered series from a ranking by looking
+       at the columns, so every report has to say which it is. A report
+       that forgets gets no chart at all, which is a silent gap. */
+    const cat = post('reports_catalog', {}, TOKEN);
+    const kinds = ['series', 'rank', 'none'];
+    const missing = (cat.data.reports || []).filter((r) => kinds.indexOf(r.chart) === -1);
+    check('every report declares how it should be drawn',
+          cat.ok && missing.length === 0,
+          missing.map((r) => r.key).join(', '));
+    const byHour = (cat.data.reports || []).find((r) => r.key === 'report_sales_by_hour');
+    check('sales by hour is a series, so the hours keep their order',
+          byHour && byHour.chart === 'series', byHour && byHour.chart);
+    const items = (cat.data.reports || []).find((r) => r.key === 'report_item_sales');
+    check('item sales is a ranking', items && items.chart === 'rank', items && items.chart);
+  }
+
   const g = post('gst_summary', { from: today, to: today }, TOKEN);
   check('gst summary counts today', g.ok && g.data.totals.taxable > 0,
         g.ok ? String(g.data.totals.taxable) : g.code);
