@@ -26,7 +26,10 @@ function line(ch = '-', width = 42) {
   return ch.repeat(width);
 }
 
-function receiptHtml(result, size) {
+/* Exported so the suite can read what actually lands on the roll. The
+   HSN block printed NA 0.00 0% 0.00 on every bill for want of matching
+   field names, and nothing could have caught it from outside. */
+export function receiptHtml(result, size) {
   const bill = result.bill || {};
   const items = result.items || [];
   const meta = result.print || {};
@@ -51,12 +54,25 @@ function receiptHtml(result, size) {
       </tr>`;
   }).join('');
 
-  const hsn = (meta.hsn_summary || []).map((h) => `<tr>
+  /* These names have to match what the server sends. They did not: the
+     template asked for taxable, rate and tax while every bill carried
+     taxable_value, gst_rate and cgst_amount / sgst_amount / igst_amount,
+     so the HSN block on a GST invoice printed NA 0.00 0% 0.00 on every
+     single bill. The shorter names are still read, in case a caller
+     passes a summary it built itself. */
+  const hsn = (meta.hsn_summary || []).map((h) => {
+    const taxable = Number(h.taxable_value !== undefined ? h.taxable_value : h.taxable) || 0;
+    const rate = Number(h.gst_rate !== undefined ? h.gst_rate : h.rate) || 0;
+    const tax = h.tax !== undefined ? Number(h.tax) || 0
+      : (Number(h.cgst_amount || h.cgst || 0) + Number(h.sgst_amount || h.sgst || 0)
+         + Number(h.igst_amount || h.igst || 0) + Number(h.cess_amount || 0));
+    return `<tr>
       <td>${escapeHtml(h.hsn_code || '-')}</td>
-      <td class="ta-r">${Number(h.taxable || 0).toFixed(2)}</td>
-      <td class="ta-r">${Number(h.rate || 0)}%</td>
-      <td class="ta-r">${Number(h.tax || ((h.cgst || 0) + (h.sgst || 0) + (h.igst || 0))).toFixed(2)}</td>
-    </tr>`).join('');
+      <td class="ta-r">${taxable.toFixed(2)}</td>
+      <td class="ta-r">${rate}%</td>
+      <td class="ta-r">${tax.toFixed(2)}</td>
+    </tr>`;
+  }).join('');
 
   const payments = [];
   if (Number(bill.cash_amount)) payments.push(`Cash ${Number(bill.cash_amount).toFixed(2)}`);
@@ -69,11 +85,19 @@ function receiptHtml(result, size) {
 <html lang="en"><head><meta charset="utf-8">
 <title>${escapeHtml(bill.invoice_no || bill.bill_no || 'Receipt')}</title>
 <style>
-  @page { margin: 3mm; size: auto; }
+  /* The roll's real width, not whatever paper the browser defaults to.
+     With size:auto a thermal printer was handed an A4 page with a narrow
+     column printed on part of it: the text came out small, off to one
+     side, and a 3 inch roll looked wrong however it was fed. Naming the
+     width makes the page the roll, and auto height lets a long bill run
+     as far as it needs instead of breaking onto a second sheet.
+     The margin belongs to the printer's own unprintable edge, so it is
+     zero here and the padding below does the spacing. */
+  @page { size: ${narrow ? '58mm' : '80mm'} auto; margin: 0; }
   * { box-sizing: border-box; }
   body {
-    margin: 0; padding: 0 2mm;
-    width: ${narrow ? '50mm' : '72mm'};
+    margin: 0; padding: 2mm ${narrow ? '2mm' : '3mm'};
+    width: ${narrow ? '58mm' : '80mm'};
     font-family: ui-monospace, 'Courier New', monospace;
     font-size: ${narrow ? '10px' : '11.5px'};
     line-height: 1.35; color: #000; background: #fff;
@@ -142,7 +166,7 @@ function receiptHtml(result, size) {
     <tbody>${hsn}</tbody></table>` : ''}
   <div class="rule"></div>
   ${meta.terms ? `<div class="foot">${escapeHtml(meta.terms)}</div>` : ''}
-  <div class="foot">Dhanyavaad! Phir aaiye.</div>
+  <div class="foot">${escapeHtml(meta.thank_you || tr('Thank you. Please come again.'))}</div>
   <div class="foot" style="opacity:.6">${escapeHtml(CONFIG.APP_NAME)}</div>
   <div style="height:8mm"></div>
 </body></html>`;
@@ -152,13 +176,18 @@ function receiptHtml(result, size) {
  * KOT ticket (kitchen)
  * ==================================================================== */
 
-function kotHtml(kot) {
+function kotHtml(kot, size) {
   const items = kot.items || [];
+  const narrow = size === '58mm';
+  const paper = narrow ? '58mm' : '80mm';
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>KOT ${escapeHtml(kot.kot_no || '')}</title>
 <style>
-  @page { margin: 3mm; size: auto; }
-  body { margin:0; padding:0 2mm; width:72mm; font-family: ui-monospace,'Courier New',monospace;
+  /* The roll, named. A kitchen ticket went out on whatever the browser
+     thought the paper was, same as the bill did. */
+  @page { size: ${paper} auto; margin: 0; }
+  body { margin:0; padding:2mm ${narrow ? '2mm' : '3mm'}; width:${paper};
+         font-family: ui-monospace,'Courier New',monospace;
          font-size:13px; line-height:1.4; color:#000; }
   .c { text-align:center; } .b { font-weight:700; }
   .rule { border-top:1px dashed #000; margin:4px 0; }
@@ -192,8 +221,8 @@ function parkingHtml(ticket) {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Parking ${escapeHtml(ticket.ticket_no || '')}</title>
 <style>
-  @page { margin:3mm; size:auto; }
-  body { margin:0; padding:0 2mm; width:72mm; font-family: ui-monospace,'Courier New',monospace;
+  @page { size: 80mm auto; margin: 0; }
+  body { margin:0; padding:2mm 3mm; width:80mm; font-family: ui-monospace,'Courier New',monospace;
          font-size:12px; line-height:1.4; color:#000; }
   .c { text-align:center; } .b { font-weight:700; }
   .rule { border-top:1px dashed #000; margin:4px 0; }
@@ -315,7 +344,7 @@ export function printKot(kot) {
     : printer ? '80mm' : (paperSize(null, null) === '58mm' ? '58mm' : '80mm');
   return sendCanvas(
     () => kotCanvas(kot, chosen),
-    () => printHtml(kotHtml(kot)),
+    () => printHtml(kotHtml(kot, chosen)),
     { drawer: false, printer }
   );
 }
@@ -353,4 +382,4 @@ export function setPrintSize(size) {
   setPref('print_width', size === '58mm' ? '58mm' : '80mm');
 }
 
-export default { openPrint, printKot, printParkingTicket, printNode, setPrintSize };
+export default { openPrint, printKot, printParkingTicket, printNode, setPrintSize, receiptHtml };

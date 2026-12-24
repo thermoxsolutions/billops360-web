@@ -771,7 +771,15 @@ async function renderSettings(mount, params, ctx) {
       const addrField = field(tr('Printer address'), address, {
         hint: tr('The printer\u2019s IP and port, as RawBT shows it. A browser cannot open a network socket itself, so RawBT does it.')
       });
-      const connectField = el('div', { class: 'mt-3' }, [connectBtn]);
+      /* The way out when a printer does not advertise anything the
+         chooser recognises - which the cheapest ones often do not. It
+         drops the filter and lists everything, so the shopkeeper can
+         pick theirs by name rather than conclude it is unsupported. */
+      const showAllBtn = el('button', {
+        class: 'btn btn--ghost btn--sm btn--block mt-2',
+        text: tr('My printer is not listed')
+      });
+      const connectField = el('div', { class: 'mt-3' }, [connectBtn, showAllBtn]);
       const note = el('p', { class: 'set-row__help' });
 
       const sync = () => {
@@ -790,28 +798,30 @@ async function renderSettings(mount, params, ctx) {
           : r === 'network'
               ? tr('Needs the RawBT app on this device.')
           : r === 'browser'
-              ? tr('Always works, but the receipt is scaled to fit a page.')
+              ? tr('Works with every printer this device already has - USB, Wi-Fi, LAN, AirPrint - because it goes through the operating system\u2019s own driver. The only route an iPhone or iPad has, and the one to use when a USB printer says the driver is already using it. The page is sized to the roll, so a 58 mm or 80 mm receipt comes out at its real width.')
           : '';
       };
       route.addEventListener('change', sync);
 
-      connectBtn.addEventListener('click', async () => {
-        busy(connectBtn, true, tr('Waiting for you to choose\u2026'));
+      const choose = async (btn, showAll) => {
+        busy(btn, true, tr('Waiting for you to choose\u2026'));
         try {
           if (route.value === 'usb') {
-            const link = await connectUsb();
+            const link = await connectUsb({ showAll });
             pendingLink = { kind: 'usb', link };
             if (!name.value.trim()) name.value = link.name;
             toastOk(tr('Connected to {name}.', { name: link.name }));
           } else {
-            const got = await connectBluetooth();
+            const got = await connectBluetooth({ showAll });
             pendingLink = { kind: 'bluetooth' };
             if (!name.value.trim()) name.value = got;
             toastOk(tr('Connected to {name}.', { name: got }));
           }
         } catch (err) { toastErr(err.message); }
-        finally { busy(connectBtn, false); }
-      });
+        finally { busy(btn, false); }
+      };
+      connectBtn.addEventListener('click', () => choose(connectBtn, false));
+      showAllBtn.addEventListener('click', () => choose(showAllBtn, true));
 
       const body = el('div', {}, [
         field(tr('What to call it'), name,

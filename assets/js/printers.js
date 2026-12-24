@@ -50,7 +50,7 @@ export function routeLabel(route) {
     usb: tr('USB'),
     network: tr('Network printer, through RawBT'),
     builtin: tr('The printer in this device'),
-    browser: tr('The print dialog')
+    browser: tr('Any printer, through this device')
   };
   return map[route] || route;
 }

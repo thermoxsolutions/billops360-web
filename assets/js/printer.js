@@ -24,14 +24,36 @@ const PREF_KEY = 'bo360.printer';
 
 /* The service and characteristic almost every ESC/POS Bluetooth printer
    exposes. A handful use the second pair, so both are tried. */
+/* Every write profile a cheap ESC/POS printer is likely to expose.
+ *
+ * There is no standard here. 18F0 is the closest thing to one; FF00 is
+ * what most of the unbranded Chinese boards use; the 4953... pair is
+ * Microchip's transparent serial service, which the Bluetooth-to-serial
+ * modules inside a lot of handhelds ship with; E7810A71 is BlueCore;
+ * FFE0 is the HM-10 module that turns up in the cheapest printers of
+ * all. A printer whose profile is not listed cannot be paired at all -
+ * it simply never appears in the chooser - so the list is long on
+ * purpose. */
 const PROFILES = [
   { service: 0x18f0, characteristic: 0x2af1 },
   { service: '000018f0-0000-1000-8000-00805f9b34fb',
     characteristic: '00002af1-0000-1000-8000-00805f9b34fb' },
   { service: '0000ff00-0000-1000-8000-00805f9b34fb',
     characteristic: '0000ff02-0000-1000-8000-00805f9b34fb' },
+  { service: '0000ff00-0000-1000-8000-00805f9b34fb',
+    characteristic: '0000ff01-0000-1000-8000-00805f9b34fb' },
   { service: '49535343-fe7d-4ae5-8fa9-9fafd205e455',
-    characteristic: '49535343-8841-43f4-a8d4-ecbe34729bb3' }
+    characteristic: '49535343-8841-43f4-a8d4-ecbe34729bb3' },
+  { service: '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+    characteristic: '49535343-aca3-481c-91ec-d85e28a60318' },
+  { service: 'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
+    characteristic: 'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f' },
+  { service: '0000ffe0-0000-1000-8000-00805f9b34fb',
+    characteristic: '0000ffe1-0000-1000-8000-00805f9b34fb' },
+  { service: '0000fff0-0000-1000-8000-00805f9b34fb',
+    characteristic: '0000fff2-0000-1000-8000-00805f9b34fb' },
+  { service: '0000ae30-0000-1000-8000-00805f9b34fb',
+    characteristic: '0000ae01-0000-1000-8000-00805f9b34fb' }
 ];
 
 let device = null;
@@ -171,17 +193,28 @@ export function connectedPrinterName() {
  * Ask the person to pick a printer. The browser shows its own chooser, so
  * this can only run from a click; calling it in the background throws.
  */
-export async function connectBluetooth() {
+export async function connectBluetooth(opts = {}) {
   if (!bluetoothSupported()) {
     throw new Error(tr('This browser cannot talk to Bluetooth printers. Chrome on Android or a desktop Chrome can.'));
   }
-  const picked = await navigator.bluetooth.requestDevice({
-    filters: PROFILES.filter((p) => typeof p.service === 'number')
-      .map((p) => ({ services: [p.service] })),
-    optionalServices: PROFILES.map((p) => p.service)
-  }).catch((err) => {
+  /* The chooser filtered on the one profile that happened to be written
+     as a number, so a printer advertising any of the others never
+     appeared and looked unsupported. It filters on all of them now, and
+     `showAll` drops the filter entirely for a printer that advertises
+     nothing recognisable - which plenty of the cheapest ones do. The
+     person picks it by name; the services are still requested, so
+     whichever one it turns out to speak can be used afterwards. */
+  const services = [...new Set(PROFILES.map((p) => p.service))];
+  const request = opts.showAll
+    ? { acceptAllDevices: true, optionalServices: services }
+    : { filters: services.map((service) => ({ services: [service] })),
+        optionalServices: services };
+
+  const picked = await navigator.bluetooth.requestDevice(request).catch((err) => {
     if (err && err.name === 'NotFoundError') {
-      throw new Error(tr('No printer was chosen.'));
+      throw new Error(opts.showAll
+        ? tr('No printer was chosen.')
+        : tr('No printer was chosen. If yours was not listed, try "Show every Bluetooth device".'));
     }
     throw err;
   });
@@ -269,31 +302,68 @@ export function usbSupported() {
   return typeof navigator !== 'undefined' && !!navigator.usb;
 }
 
-export async function connectUsb() {
+export async function connectUsb(opts = {}) {
   if (!usbSupported()) {
     throw new Error(tr('This browser cannot talk to USB printers. Chrome can; Safari cannot.'));
   }
-  const dev = await navigator.usb.requestDevice({ filters: [{ classCode: 7 }] })
+  /* Class 7 is the printer class, and plenty of thermal printers do not
+     use it: the cheap ones present a vendor-specific interface (0xFF)
+     instead, so filtering on 7 alone left them out of the chooser
+     entirely and they looked unsupported. `showAll` drops the filter for
+     anything stranger still. */
+  /* WebUSB has no acceptAllDevices; an empty filter list is how it is
+     asked to show everything. */
+  const request = opts.showAll
+    ? { filters: [] }
+    : { filters: [{ classCode: 7 }, { classCode: 0xFF }] };
+  const dev = await navigator.usb.requestDevice(request)
     .catch((err) => {
-      if (err && err.name === 'NotFoundError') throw new Error(tr('No printer was chosen.'));
+      if (err && err.name === 'NotFoundError') {
+        throw new Error(opts.showAll
+          ? tr('No printer was chosen.')
+          : tr('No printer was chosen. If yours was not listed, try "Show every USB device".'));
+      }
       throw err;
     });
-  await dev.open();
+
+  /* The one failure a shopkeeper will actually hit.
+   *
+   * On Windows a printer with its driver installed is owned by usbprint.sys,
+   * and on Linux by usblp; the browser is then refused the device and says
+   * only "Access denied", which explains nothing and offers nothing. The
+   * driver is not the problem to solve - it is what makes the printer work
+   * everywhere else - so say what is happening and point at the route that
+   * uses that very driver. */
+  try {
+    await dev.open();
+  } catch (err) {
+    const denied = err && (err.name === 'SecurityError' || /access denied|denied/i.test(err.message || ''));
+    if (denied) {
+      throw new Error(tr('Windows is already using this printer through its own driver, so the browser is not allowed to open it directly. Choose "Any printer, through this device" as the connection instead - that goes through the same driver and works with every printer this computer has.'));
+    }
+    throw err;
+  }
+
   if (dev.configuration === null) await dev.selectConfiguration(1);
-  /* Printer class is 7; find the interface that actually accepts bulk
-     output, because a device can expose several and only one prints. */
+  /* Find the interface that actually accepts bulk output, because a
+     device can expose several and only one prints. The printer class is
+     preferred; a vendor-specific interface is taken when there is no
+     class 7 at all, which is how the unbranded boards present. */
   let iface = null;
   let endpoint = null;
-  for (const i of dev.configuration.interfaces) {
-    for (const alt of i.alternates) {
-      if (alt.interfaceClass !== 7) continue;
-      const out = alt.endpoints.find((e) => e.direction === 'out' && e.type === 'bulk');
-      if (out) { iface = i.interfaceNumber; endpoint = out.endpointNumber; break; }
+  for (const wanted of [7, 0xFF, null]) {
+    for (const i of dev.configuration.interfaces) {
+      for (const alt of i.alternates) {
+        if (wanted !== null && alt.interfaceClass !== wanted) continue;
+        const out = alt.endpoints.find((e) => e.direction === 'out' && e.type === 'bulk');
+        if (out) { iface = i.interfaceNumber; endpoint = out.endpointNumber; break; }
+      }
+      if (iface !== null) break;
     }
     if (iface !== null) break;
   }
   if (iface === null) {
-    throw new Error(tr('That USB device does not look like a printer.'));
+    throw new Error(tr('That USB device has nothing to print to. Pick the printer itself, not a hub or an adapter.'));
   }
   await dev.claimInterface(iface);
   return { device: dev, iface, endpoint,

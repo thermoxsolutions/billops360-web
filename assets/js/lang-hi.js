@@ -1512,6 +1512,14 @@ export const HI = {
   'Nothing to show yet.': 'अभी दिखाने को कुछ नहीं।',
   'Highest: {l} - {amt}': 'सबसे ज़्यादा: {l} - {amt}',
   'Parked now': 'अभी खड़ी गाड़ियाँ',
+  'My printer is not listed': 'मेरा प्रिंटर सूची में नहीं है',
+  'Any printer, through this device': 'कोई भी प्रिंटर, इस डिवाइस के ज़रिये',
+  'Thank you. Please come again.': 'धन्यवाद। फिर पधारें।',
+  'No printer was chosen. If yours was not listed, try "Show every Bluetooth device".': 'कोई प्रिंटर नहीं चुना गया। अगर आपका सूची में नहीं था, तो "मेरा प्रिंटर सूची में नहीं है" आज़माएँ।',
+  'No printer was chosen. If yours was not listed, try "Show every USB device".': 'कोई प्रिंटर नहीं चुना गया। अगर आपका सूची में नहीं था, तो "मेरा प्रिंटर सूची में नहीं है" आज़माएँ।',
+  'Windows is already using this printer through its own driver, so the browser is not allowed to open it directly. Choose "Any printer, through this device" as the connection instead - that goes through the same driver and works with every printer this computer has.': 'विंडोज़ अपने ड्राइवर से इस प्रिंटर को पहले ही इस्तेमाल कर रहा है, इसलिए ब्राउज़र को सीधे खोलने की अनुमति नहीं है। कनेक्शन में "कोई भी प्रिंटर, इस डिवाइस के ज़रिये" चुनिए — वह उसी ड्राइवर से जाता है और इस कंप्यूटर के हर प्रिंटर पर काम करता है।',
+  'That USB device has nothing to print to. Pick the printer itself, not a hub or an adapter.': 'उस USB डिवाइस पर छापने को कुछ नहीं है। हब या अडैप्टर नहीं, प्रिंटर खुद चुनिए।',
+  'Works with every printer this device already has - USB, Wi-Fi, LAN, AirPrint - because it goes through the operating system’s own driver. The only route an iPhone or iPad has, and the one to use when a USB printer says the driver is already using it. The page is sized to the roll, so a 58 mm or 80 mm receipt comes out at its real width.': 'इस डिवाइस में पहले से मौजूद हर प्रिंटर पर काम करता है — USB, वाई-फ़ाई, LAN, AirPrint — क्योंकि यह ऑपरेटिंग सिस्टम के अपने ड्राइवर से जाता है। आईफ़ोन या आईपैड पर यही एक रास्ता है, और जब USB प्रिंटर कहे कि ड्राइवर पहले से इस्तेमाल कर रहा है तब भी यही। पेज रोल के नाप का होता है, इसलिए 58 मिमी या 80 मिमी की रसीद अपनी असली चौड़ाई में निकलती है।',
 };
 
 export default HI;

@@ -1200,6 +1200,48 @@ console.log('\n=== 6v. one back arrow, in the same place, everywhere ===');
   void app;
 }
 
+console.log('\n=== 6p. what actually lands on the roll ===');
+{
+  const print = mods['print'];
+  /* The server's own field names, exactly as a bill carries them. */
+  const result = {
+    bill: { invoice_no: 'INV/26-27/0025', net_amount: 127, taxable_amount: 112,
+            cgst_amount: 7.62, sgst_amount: 7.62, round_off: -0.24 },
+    items: [{ name: 'Amul Butter 100g', qty: 1, unit: 'pcs', rate: 62,
+              line_total: 69.44, hsn_code: '0405' }],
+    print: {
+      business: { name: 'Demo Dhaba', gstin: '09AAAAA0000A1Z5' },
+      hsn_summary: [
+        { hsn_code: '0405', gst_rate: 12, taxable_value: 62,
+          cgst_amount: 3.72, sgst_amount: 3.72, igst_amount: 0, cess_amount: 0 },
+        { hsn_code: '2201', gst_rate: 18, taxable_value: 20,
+          cgst_amount: 1.8, sgst_amount: 1.8, igst_amount: 0, cess_amount: 0 }
+      ]
+    }
+  };
+
+  const wide = print.receiptHtml(result, '80mm');
+  check('an 80 mm roll is printed as an 80 mm page, not whatever paper the browser has',
+        /@page\s*{\s*size:\s*80mm auto/.test(wide),
+        (wide.match(/@page[^}]*}/) || [''])[0]);
+  const narrow = print.receiptHtml(result, '58mm');
+  check('a 58 mm roll is printed as a 58 mm page',
+        /@page\s*{\s*size:\s*58mm auto/.test(narrow));
+
+  /* The bug: the template asked for taxable / rate / tax while the bill
+     carries taxable_value / gst_rate / cgst_amount, so every HSN row
+     printed as NA 0.00 0% 0.00 on a GST invoice. */
+  check('the HSN summary carries the real codes', /0405/.test(wide) && /2201/.test(wide));
+  check('the HSN summary carries the real taxable values',
+        wide.includes('62.00') && wide.includes('20.00'));
+  check('the HSN summary carries the real rates', />12%</.test(wide) && />18%</.test(wide));
+  check('the HSN summary adds the tax up', wide.includes('7.44') && wide.includes('3.60'),
+        'cgst+sgst per row');
+  const hsnBlock = wide.slice(wide.indexOf('HSN Summary'));
+  check('no row is left as a zero', !/>0\.00<\/td>\s*<td[^>]*>0%/.test(hsnBlock));
+  check('nothing on the receipt is Hinglish', !/Dhanyavaad|Phir aaiye/.test(wide));
+}
+
 console.log('\n=== 6x. the phone drawer lets go of the screen ===');
 {
   /* A stacking context on #root once put the drawer's backdrop over the
