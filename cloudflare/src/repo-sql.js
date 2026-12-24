@@ -124,6 +124,17 @@ function RepoSql_(db, schema, hooks) {
      Creating and describing tables
      ------------------------------------------------------------------ */
 
+  /* Columns a handler looks a row up by. Without these every findRow is
+     a full scan, which on a shop with a year of bills behind it is the
+     difference between a screen opening and a screen hanging. */
+  var INDEXED = {
+    tenant_id: 1, user_id: 1, session_id: 1, token_hash: 1, email: 1, mobile: 1,
+    table_id: 1, order_id: 1, bill_id: 1, kot_id: 1, item_id: 1, product_id: 1,
+    customer_id: 1, idempotency_key: 1, invoice_no: 1, status: 1, ticket_id: 1,
+    otp_id: 1, device_id: 1, shop_id: 1, bill_date: 1, created_at: 1,
+    entry_time: 1, ticket_no: 1, vehicle_no: 1, sku: 1, barcode: 1
+  };
+
   api.ensureTab = function (tab) {
     if (_ready[tab]) return tab;
     var cols = columns(tab);
@@ -141,6 +152,19 @@ function RepoSql_(db, schema, hooks) {
         db.exec('ALTER TABLE "' + tab + '" ADD COLUMN "' + cols[j] + '"', []);
       }
     }
+    /* The first column of a tab is indexed because that is what rows
+       are looked up by. It is NOT made unique: a Sheet never enforced
+       uniqueness, and some tabs genuinely repeat it - a table that has
+       taken three rounds of food has three kitchen tickets carrying the
+       same order_id. Adding a constraint here would reject data the
+       product has always accepted, which is a behaviour change dressed
+       up as an optimisation. */
+    for (var k = 0; k < cols.length; k++) {
+      if (k > 0 && !INDEXED[cols[k]]) continue;
+      db.exec('CREATE INDEX IF NOT EXISTS "ix_' + tab + '_' + cols[k] + '" ' +
+              'ON "' + tab + '" ("' + cols[k] + '")', []);
+    }
+
     _ready[tab] = true;
     return tab;
   };
@@ -264,6 +288,82 @@ function RepoSql_(db, schema, hooks) {
 
   api.exists = function (tab, field, value) {
     return api.findRow(tab, field, value) > 0;
+  };
+
+  /**
+   * Rows whose column has nothing in it.
+   *
+   * "The tickets nobody has billed yet" is a handful of rows on a busy
+   * evening and every ticket the kitchen has ever printed otherwise, so
+   * asking for the blank ones directly is the difference between the
+   * floor plan opening and the floor plan thinking about it.
+   */
+  api.blank = function (tab, field) {
+    api.ensureTab(tab);
+    api.colIndex_(tab, field);
+    var rows = run(tab, 'read',
+      'SELECT ' + selectList(tab) + ' FROM "' + tab + '" ' +
+      'WHERE "' + field + '" IS NULL OR CAST("' + field + '" AS TEXT) = \'\' ORDER BY rowid');
+    var out = [];
+    for (var i = 0; i < rows.length; i++) out.push(toObj(tab, rows[i]));
+    return out;
+  };
+
+  /**
+   * Rows whose column falls inside a range, usually a span of dates.
+   *
+   * Nearly every report and list in this product is "the bills for this
+   * range", and until now that meant reading every bill the shop had
+   * ever cut and throwing almost all of them away in JavaScript. A shop
+   * a year in was reading 36,500 rows to show one day's takings, and
+   * the second year would have read 73,000. Here the range goes to the
+   * database, which has an index on the date.
+   */
+  api.between = function (tab, field, from, to) {
+    api.ensureTab(tab);
+    api.colIndex_(tab, field);
+    var lo = str(from), hi = str(to);
+    if (lo === '' && hi === '') return api.readAll(tab);
+    var where = [], args = [];
+    if (lo !== '') { where.push('CAST("' + field + '" AS TEXT) >= ?'); args.push(lo); }
+    if (hi !== '') { where.push('CAST("' + field + '" AS TEXT) <= ?'); args.push(hi); }
+    var rows = run(tab, 'read',
+      'SELECT ' + selectList(tab) + ' FROM "' + tab + '" WHERE ' + where.join(' AND ') +
+      ' ORDER BY rowid', args);
+    var out = [];
+    for (var i = 0; i < rows.length; i++) out.push(toObj(tab, rows[i]));
+    return out;
+  };
+
+  /**
+   * Rows whose column matches any of a set of values - the lines of the
+   * bills just read, rather than every line the shop has ever printed.
+   */
+  api.whereIn = function (tab, field, values) {
+    api.ensureTab(tab);
+    api.colIndex_(tab, field);
+    var list = [];
+    var seen = {};
+    for (var i = 0; i < (values || []).length; i++) {
+      var v = str(values[i]);
+      if (v === '' || seen[v]) continue;
+      seen[v] = 1;
+      list.push(v);
+    }
+    if (!list.length) return [];
+    var out = [];
+    /* SQLite takes a few hundred parameters comfortably and far fewer
+       than a shop has bills, so the set goes in lots. */
+    var LOT = 400;
+    for (var s2 = 0; s2 < list.length; s2 += LOT) {
+      var lot = list.slice(s2, s2 + LOT);
+      var marks = lot.map(function () { return '?'; }).join(', ');
+      var rows = run(tab, 'read',
+        'SELECT ' + selectList(tab) + ' FROM "' + tab + '" ' +
+        'WHERE CAST("' + field + '" AS TEXT) IN (' + marks + ') ORDER BY rowid', lot);
+      for (var j = 0; j < rows.length; j++) out.push(toObj(tab, rows[j]));
+    }
+    return out;
   };
 
   /* ------------------------------------------------------------------

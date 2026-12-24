@@ -14,6 +14,9 @@
 import { DurableObject } from 'cloudflare:workers';
 import { installShims } from './appsscript-shims.js';
 import * as backend from './backend-bundle.js';
+import {
+  ADMIN_TENANT, JSON_HEADERS, ADMIN_PREFIX, dir, routeOf, adminRoute, reply
+} from './routing.js';
 
 /* --------------------------------------------------------------------
    The shop
@@ -214,42 +217,6 @@ export class Directory extends DurableObject {
    The Worker
    -------------------------------------------------------------------- */
 
-const JSON_HEADERS = {
-  'Content-Type': 'application/json',
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'Content-Type',
-  'Access-Control-Allow-Methods': 'POST, GET, OPTIONS'
-};
-
-function dir(env) {
-  return env.DIRECTORY.get(env.DIRECTORY.idFromName('global'));
-}
-
-/**
- * Which shop this request is for.
- *
- * The session token is the usual answer, and it is looked up by its
- * hash so the token itself is never stored anywhere. A login has no
- * session yet, so the email or the shop id answers instead.
- */
-async function routeOf(body, env) {
-  const d = dir(env);
-  const token = body.session_token || (body.payload && body.payload.session_token);
-  if (token) {
-    const hash = backend.hashSecret_(String(token), 'route', 1);
-    const byToken = await d.find('session', hash);
-    if (byToken) return byToken;
-  }
-  const p = body.payload || {};
-  for (const [kind, value] of [['shop', p.shop_id], ['shop', p.tenant_code],
-                               ['email', p.email], ['email', p.owner_email]]) {
-    if (!value) continue;
-    const hit = await d.find(kind, value);
-    if (hit) return hit;
-  }
-  return null;
-}
-
 export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') {
@@ -271,7 +238,16 @@ export default {
       }), { headers: JSON_HEADERS });
     }
 
+    const action = String(body.action || '');
     const tenantId = await routeOf(body, env);
+
+    /* Super-admin work does not belong to one shop. Where it goes -
+       one shop, every shop, or the admin object - depends on what is
+       being asked, and that is decided after the session is resolved. */
+    if (action.indexOf(ADMIN_PREFIX) === 0) {
+      return adminRoute(action, body, env, tenantId);
+    }
+
     if (!tenantId) {
       return new Response(JSON.stringify({
         ok: false, code: 'UNAUTHORIZED',
@@ -295,6 +271,6 @@ export default {
       if (old) await dir(env).forget('session', backend.hashSecret_(String(old), 'route', 1));
     }
 
-    return new Response(JSON.stringify(envelope), { headers: JSON_HEADERS });
+    return reply(envelope);
   }
 };

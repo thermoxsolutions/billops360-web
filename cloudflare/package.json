@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "build": "node tools/gen-schema.cjs && node tools/build-backend.cjs",
-    "test": "node tools/t-hash.mjs && node tools/t-bundle.mjs && node tools/make-e2e-sql.cjs && node tools/e2e-sql.cjs",
+    "test": "node tools/t-hash.mjs && node tools/t-routing.mjs && node tools/t-bundle.mjs && node tools/make-e2e-sql.cjs && node tools/e2e-sql.cjs",
+    "bench": "node tools/bench.mjs",
     "deploy": "npm run build && wrangler deploy"
   },
   "devDependencies": {

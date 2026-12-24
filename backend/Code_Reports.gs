@@ -37,7 +37,10 @@ function col_(key, label, type) {
 /** COMPLETED bills in range, with their items, read once. */
 function billsInRange_(ctx, range, source) {
   var repo = ctx.repo;
-  var bills = repo.readAll(TT.BILLS);
+  /* The range goes to the database. Every report in this file came
+     through here, so each one used to read the shop's entire billing
+     history to answer a question about one week of it. */
+  var bills = repo.between(TT.BILLS, 'bill_date', range.from, range.to);
   var keep = [];
   var ids = {};
   for (var i = 0; i < bills.length; i++) {
@@ -53,7 +56,12 @@ function billsInRange_(ctx, range, source) {
 }
 
 function itemsOfBills_(ctx, ids) {
-  var all = ctx.repo.readAll(TT.BILL_ITEMS);
+  /* Only the lines of the bills that were actually asked for. */
+  var wanted = [];
+  for (var key in ids) {
+    if (Object.prototype.hasOwnProperty.call(ids, key)) wanted.push(key);
+  }
+  var all = ctx.repo.whereIn(TT.BILL_ITEMS, 'bill_id', wanted);
   var out = [];
   for (var i = 0; i < all.length; i++) {
     if (ids[str_(all[i].bill_id)]) out.push(all[i]);
@@ -315,8 +323,9 @@ function api_reportStaffSales_(payload, ctx) {
     byUser[key].discount = round2_(byUser[key].discount +
       num_(b.item_discount_total) + num_(b.bill_discount_amount));
   }
-  /* Voids are not COMPLETED, so count them separately. */
-  var all = ctx.repo.readAll(TT.BILLS);
+  /* Voids are not COMPLETED, so count them separately - over the same
+     range, not over everything. */
+  var all = ctx.repo.between(TT.BILLS, 'bill_date', range.from, range.to);
   for (var v = 0; v < all.length; v++) {
     var d = str_(all[v].bill_date);
     if (d < range.from || d > range.to) continue;
@@ -400,12 +409,16 @@ function api_reportDeadStock_(payload, ctx) {
   var days = num_(payload.days, 60);
   var cutoff = todayStr_(addDays_(ctx.now, -days));
   var products = ctx.repo.readAll(TT.PRODUCTS);
-  var bills = ctx.repo.readAll(TT.BILLS);
+  /* What has sold since the cutoff; older bills say nothing about
+     whether stock is moving now. */
+  var bills = ctx.repo.between(TT.BILLS, 'bill_date', cutoff, '');
   var recent = {};
+  var recentIds = [];
   for (var b = 0; b < bills.length; b++) {
-    if (str_(bills[b].bill_date) >= cutoff) recent[str_(bills[b].bill_id)] = true;
+    recent[str_(bills[b].bill_id)] = true;
+    recentIds.push(str_(bills[b].bill_id));
   }
-  var items = ctx.repo.readAll(TT.BILL_ITEMS);
+  var items = ctx.repo.whereIn(TT.BILL_ITEMS, 'bill_id', recentIds);
   var soldRecently = {};
   var lastSold = {};
   for (var i = 0; i < items.length; i++) {
@@ -595,7 +608,7 @@ function api_reportCustomerAnalysis_(payload, ctx) {
 /** Waiter performance and how fast the kitchen actually turns orders around. */
 function api_reportDining_(payload, ctx) {
   var range = resolveRange_(payload, ctx);
-  var kots = ctx.repo.readAll(TT.KOT);
+  var kots = ctx.repo.between(TT.KOT, 'created_at', range.from, range.to + 'T23:59:59');
   var byWaiter = {};
   var prepTotal = 0;
   var prepCount = 0;

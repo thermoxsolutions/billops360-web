@@ -1,0 +1,165 @@
+/**
+ * Where a request goes, and what comes back when it went to many shops.
+ *
+ * The Worker itself cannot run here, but the deciding is plain code and
+ * it is the part most likely to be wrong: send a request to the wrong
+ * shop and somebody sees another shop's takings; add up a fan-out
+ * carelessly and the super admin reads a total that quietly left a
+ * shop out.
+ */
+import { installShims } from '../src/appsscript-shims.js';
+installShims(globalThis, { props: {} });   /* hashSecret_ needs Utilities */
+import { routeOf, fanOut, adminRoute, ADMIN_TENANT } from '../src/routing.js';
+
+let pass = 0, fail = 0;
+const check = (name, ok, extra) => {
+  if (ok) { pass++; console.log('  PASS  ' + name); }
+  else { fail++; console.log('  FAIL  ' + name + (extra !== undefined ? ' -> ' + JSON.stringify(extra) : '')); }
+};
+
+/* A directory and a set of shops, in memory. */
+function makeEnv(shops, lookup, opts) {
+  const seen = [];
+  const directory = {
+    async find(kind, key) { return lookup[kind + ':' + String(key).toLowerCase()] || null; },
+    async put(kind, key, id) { lookup[kind + ':' + String(key).toLowerCase()] = id; return true; },
+    async forget(kind, key) { delete lookup[kind + ':' + String(key).toLowerCase()]; return true; },
+    async tenants() { return Object.keys(shops); }
+  };
+  return {
+    env: {
+      SUPER_ADMIN_EMAIL: (opts && opts.superEmail) || '',
+      DIRECTORY: { idFromName: () => 'd', get: () => directory },
+      TENANT: {
+        idFromName: (n) => n,
+        get: (n) => ({
+          async call(body) {
+            seen.push([n, body.action]);
+            if (shops[n] === 'down') throw new Error('object unreachable');
+            return shops[n];
+          }
+        })
+      }
+    },
+    seen, lookup
+  };
+}
+
+/* ---- routing ---- */
+{
+  const { env } = makeEnv({}, {
+    'session:abc': 'TNT-1',
+    'shop:tnt-2': 'TNT-2',
+    'email:owner@two.test': 'TNT-2'
+  }, { superEmail: 'root@billops360.test' });
+
+  /* The token is hashed before it is looked up, so a raw token should
+     not match a raw key. */
+  check('an unknown token routes nowhere',
+        (await routeOf({ session_token: 'abc', payload: {} }, env)) === null);
+  check('a shop id routes to that shop',
+        (await routeOf({ payload: { shop_id: 'TNT-2' } }, env)) === 'TNT-2');
+  check('and it is not case sensitive, because people type it',
+        (await routeOf({ payload: { shop_id: 'tnt-2' } }, env)) === 'TNT-2');
+  check('an owner email routes to their shop',
+        (await routeOf({ payload: { email: 'Owner@Two.test' } }, env)) === 'TNT-2');
+  check('the super admin routes to the admin object',
+        (await routeOf({ payload: { email: 'root@billops360.test' } }, env)) === ADMIN_TENANT);
+  check('an unknown email routes nowhere',
+        (await routeOf({ payload: { email: 'nobody@three.test' } }, env)) === null);
+}
+
+/* ---- fanning out ---- */
+{
+  const shops = {
+    'TNT-1': { ok: true, data: { bills: 10, net: 1000, shops: [{ name: 'One' }] } },
+    'TNT-2': { ok: true, data: { bills: 5, net: 500, shops: [{ name: 'Two' }] } }
+  };
+  const { env } = makeEnv(shops, {});
+  const r = await fanOut(env, { action: 'admin_overview', payload: {} }, ['TNT-1', 'TNT-2']);
+
+  check('numbers from every shop are added up', r.data.bills === 15 && r.data.net === 1500,
+        [r.data.bills, r.data.net]);
+  check('lists are joined', r.data.shops.length === 2);
+  check('and every row says which shop it came from',
+        r.data.shops.every((s) => !!s.tenant_id)
+        && r.data.shops.map((s) => s.tenant_id).sort().join() === 'TNT-1,TNT-2');
+  check('the count of shops answered is reported', r.data.shops_counted === 2);
+  check('and nothing is flagged unreachable when all answered',
+        r.data.shops_unreachable === undefined);
+}
+
+/* A shop that cannot answer must be named, not silently dropped: a
+   total that left a shop out is worse than no total at all. */
+{
+  const shops = {
+    'TNT-1': { ok: true, data: { bills: 10 } },
+    'TNT-2': 'down',
+    'TNT-3': { ok: false, code: 'SERVER_ERROR', message: 'mid-upgrade', data: null }
+  };
+  const { env } = makeEnv(shops, {});
+  const r = await fanOut(env, { action: 'admin_overview', payload: {} },
+                         ['TNT-1', 'TNT-2', 'TNT-3']);
+  check('one shop being down does not take the screen down', r.ok === true);
+  check('the shops that did answer are still counted', r.data.bills === 10 && r.data.shops_counted === 1,
+        [r.data.bills, r.data.shops_counted]);
+  check('and the ones that did not are named',
+        r.data.shops_unreachable.length === 2
+        && r.data.shops_unreachable.map((s) => s.tenant_id).sort().join() === 'TNT-2,TNT-3',
+        r.data.shops_unreachable);
+}
+
+/* ---- super-admin authorisation ---- */
+{
+  const shops = {
+    [ADMIN_TENANT]: { ok: true, data: { plans: [] } },
+    'TNT-1': { ok: true, data: { bills: 1 } }
+  };
+  const { env, seen } = makeEnv(shops, {});
+
+  const refused = await adminRoute('admin_tenants_list',
+    { action: 'admin_tenants_list', payload: {} }, env, 'TNT-1');
+  const body = await refused.json();
+  check('a shop session cannot run super-admin work',
+        body.ok === false && body.code === 'FORBIDDEN', body);
+  check('and it never reached any shop', seen.length === 0, seen);
+
+  const allowed = await adminRoute('admin_tenants_list',
+    { action: 'admin_tenants_list', payload: {} }, env, ADMIN_TENANT);
+  const body2 = await allowed.json();
+  check('a super-admin session can', body2.ok === true, body2);
+  check('and it asked every shop but the admin object',
+        seen.filter(([n]) => n !== ADMIN_TENANT).length === 1
+        && !seen.some(([n]) => n === ADMIN_TENANT), seen);
+}
+
+/* A super-admin action naming one shop goes to that shop only. */
+{
+  const shops = {
+    [ADMIN_TENANT]: { ok: true, data: {} },
+    'TNT-7': { ok: true, data: { tenant: { tenant_id: 'TNT-7', status: 'ACTIVE' } } }
+  };
+  const { env, seen } = makeEnv(shops, {});
+  await adminRoute('admin_tenant_get',
+    { action: 'admin_tenant_get', payload: { tenant_id: 'TNT-7' } }, env, ADMIN_TENANT);
+  check('work aimed at one shop reaches only that shop',
+        seen.length === 1 && seen[0][0] === 'TNT-7', seen);
+}
+
+/* Closing a shop takes it out of the directory, so nobody can still
+   sign in to something that has been shut. */
+{
+  const shops = {
+    [ADMIN_TENANT]: { ok: true, data: {} },
+    'TNT-9': { ok: true, data: { tenant: { tenant_id: 'TNT-9', status: 'CLOSED' } } }
+  };
+  const { env, lookup } = makeEnv(shops, { 'shop:tnt-9': 'TNT-9' });
+  await adminRoute('admin_tenant_status',
+    { action: 'admin_tenant_status', payload: { tenant_id: 'TNT-9', status: 'CLOSED' } },
+    env, ADMIN_TENANT);
+  check('a closed shop stops being findable at sign-in',
+        lookup['shop:tnt-9'] === undefined, lookup);
+}
+
+console.log('\n  ROUTING: PASSED ' + pass + '  FAILED ' + fail);
+process.exit(fail ? 1 : 0);

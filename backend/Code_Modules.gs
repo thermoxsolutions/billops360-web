@@ -1237,7 +1237,10 @@ function api_billsList_(payload, ctx) {
   var status = str_(payload.status).toUpperCase();
   var q = str_(payload.search).toLowerCase();
 
-  var all = repo.readAll(TT.BILLS);
+  /* The range goes to the database. This used to read every bill the
+     shop had ever cut in order to show one day's, which grew heavier
+     every day the shop stayed open. */
+  var all = repo.between(TT.BILLS, 'bill_date', from, to);
   var out = [];
   var totals = { net: 0, cash: 0, upi: 0, card: 0, credit: 0, tax: 0, count: 0, voids: 0 };
 
@@ -1529,7 +1532,11 @@ function api_tablesList_(payload, ctx) {
      rather than one per table. */
   var liveKots = {};      /* table_id -> tickets not yet billed or cancelled */
   var liveAmount = {};    /* table_id -> rupees on the table so far */
-  var kotRows = ctx.repo.readAll(TT.KOT);
+  /* Only the tickets nobody has billed yet. A billed ticket carries a
+     bill_id, so the ones that matter are exactly the blank ones - a
+     handful on a busy evening, against every ticket the kitchen has
+     ever printed. */
+  var kotRows = ctx.repo.blank(TT.KOT, 'bill_id');
   for (var k = 0; k < kotRows.length; k++) {
     var kot = kotRows[k];
     var tid = str_(kot.table_id);
@@ -3893,8 +3900,12 @@ function resolveRange_(payload, ctx) {
 function api_dashboardSummary_(payload, ctx) {
   var range = resolveRange_(payload, ctx);
   var repo = ctx.repo;
-  var bills = repo.readAll(TT.BILLS);
-  var billItems = repo.readAll(TT.BILL_ITEMS);
+  var bills = repo.between(TT.BILLS, 'bill_date', range.from, range.to);
+  /* Only the lines belonging to the bills just read, rather than every
+     line the shop has ever printed. */
+  var __billIds = [];
+  for (var __b = 0; __b < bills.length; __b++) __billIds.push(bills[__b].bill_id);
+  var billItems = repo.whereIn(TT.BILL_ITEMS, 'bill_id', __billIds);
 
   var trend = {}, bySource = { RETAIL: 0, DINING: 0, PARKING: 0 };
   var payMix = { cash: 0, upi: 0, card: 0, credit: 0 };

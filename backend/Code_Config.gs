@@ -1237,6 +1237,58 @@ function Repo_(spreadsheetId, schema) {
     return api.findRow(tab, field, value) > 0;
   };
 
+  /** Rows whose column has nothing in it. */
+  api.blank = function (tab, field) {
+    var all = api.readAll(tab);
+    var out = [];
+    for (var i = 0; i < all.length; i++) {
+      if (str_(all[i][field]) === '') out.push(all[i]);
+    }
+    return out;
+  };
+
+  /**
+   * Rows whose column falls inside a range, usually a span of dates.
+   *
+   * On a Sheet there is nothing to push the range down to, so this
+   * reads and filters exactly as the callers used to do inline. It
+   * earns its place by giving them one way to ask, so the SQLite
+   * repository can answer the same question with an indexed query
+   * instead of reading a shop's whole history.
+   */
+  api.between = function (tab, field, from, to) {
+    var lo = str_(from), hi = str_(to);
+    var all = api.readAll(tab);
+    if (lo === '' && hi === '') return all;
+    var out = [];
+    for (var i = 0; i < all.length; i++) {
+      var v = str_(all[i][field]);
+      if (lo !== '' && v < lo) continue;
+      if (hi !== '' && v > hi) continue;
+      out.push(all[i]);
+    }
+    return out;
+  };
+
+  /** Rows whose column matches any of a set of values. */
+  api.whereIn = function (tab, field, values) {
+    var want = {};
+    var any = false;
+    for (var i = 0; i < (values || []).length; i++) {
+      var v = str_(values[i]);
+      if (v === '') continue;
+      want[v] = 1;
+      any = true;
+    }
+    if (!any) return [];
+    var all = api.readAll(tab);
+    var out = [];
+    for (var j = 0; j < all.length; j++) {
+      if (want[str_(all[j][field])]) out.push(all[j]);
+    }
+    return out;
+  };
+
   api.append = function (tab, obj) {
     var sh = api.sheet(tab);
     var hm = api.headerMap(tab);

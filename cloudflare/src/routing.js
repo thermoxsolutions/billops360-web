@@ -1,0 +1,191 @@
+/**
+ * Where a request goes, and what comes back when it went to many shops.
+ *
+ * This file holds the deciding and none of the plumbing, so it can be
+ * tested in plain Node. Getting it wrong is how somebody sees another
+ * shop's takings, or how a super admin reads a total that quietly left
+ * a shop out, so it is worth being able to test.
+ */
+import { hashSecret_ } from './backend-bundle.js';
+
+/**
+ * The super admin's own object.
+ *
+ * Every shop is its own Durable Object, so there is no single place a
+ * question like "how are all the shops doing" can be asked. This object
+ * is that place: it holds the super admin's own sign-in and the shared
+ * catalogue (plans, modules, token types), and the questions that span
+ * shops are asked of every shop and added up here.
+ */
+export const ADMIN_TENANT = '__admin__';
+
+/* Super-admin actions that have to visit every shop and be merged. */
+const FAN_OUT = {
+  admin_overview: 'merge',
+  admin_tenants_list: 'tenants',
+  admin_ledger_list: 'ledger',
+  admin_orders_list: 'orders',
+  admin_tickets_list: 'tickets',
+  admin_tokens_list: 'tokens'
+};
+
+/* Shared catalogue: written once, pushed to every shop so each one can
+   still read it without leaving its own object. */
+const BROADCAST = {
+  admin_module_save: 1, admin_pricing_save: 1, admin_plan_save: 1
+};
+
+/* Super-admin actions aimed at one named shop. */
+export const ADMIN_PREFIX = 'admin_';
+
+export const JSON_HEADERS = {
+  'Content-Type': 'application/json',
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Allow-Methods': 'POST, GET, OPTIONS'
+};
+
+export function dir(env) {
+  return env.DIRECTORY.get(env.DIRECTORY.idFromName('global'));
+}
+
+/**
+ * Which shop this request is for.
+ *
+ * The session token is the usual answer, and it is looked up by its
+ * hash so the token itself is never stored anywhere. A login has no
+ * session yet, so the email or the shop id answers instead.
+ */
+export async function routeOf(body, env) {
+  const d = dir(env);
+  const token = body.session_token || (body.payload && body.payload.session_token);
+  if (token) {
+    const hash = hashSecret_(String(token), 'route', 1);
+    const byToken = await d.find('session', hash);
+    if (byToken) return byToken;
+  }
+  const p = body.payload || {};
+
+  /* The super admin has no shop, so their sign-in has nowhere to be
+     looked up. The address is configured, not stored, which is also
+     what keeps it out of any tenant's data. */
+  const superEmail = String(env.SUPER_ADMIN_EMAIL || '').trim().toLowerCase();
+  if (superEmail && String(p.email || '').trim().toLowerCase() === superEmail) {
+    return ADMIN_TENANT;
+  }
+
+  for (const [kind, value] of [['shop', p.shop_id], ['shop', p.tenant_code],
+                               ['email', p.email], ['email', p.owner_email]]) {
+    if (!value) continue;
+    const hit = await d.find(kind, value);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/**
+ * One question, asked of every shop.
+ *
+ * A shop that is mid-upgrade or simply unreachable must not take the
+ * whole screen down with it, so a failure is reported next to the
+ * others rather than thrown.
+ */
+export async function fanOut(env, body, tenantIds) {
+  const answers = await Promise.all(tenantIds.map(async (id) => {
+    try {
+      const stub = env.TENANT.get(env.TENANT.idFromName(id));
+      const env2 = await stub.call(body);
+      return { tenant_id: id, ok: !!env2.ok, data: env2.data, message: env2.message };
+    } catch (err) {
+      return { tenant_id: id, ok: false, data: null, message: String(err && err.message) };
+    }
+  }));
+
+  /* Merge whatever each shop sent back. Lists concatenate, numbers add
+     up, and a shop that could not answer is named rather than hidden -
+     a total that quietly left a shop out is worse than no total. */
+  const merged = {};
+  const failed = [];
+  for (const a of answers) {
+    if (!a.ok) { failed.push({ tenant_id: a.tenant_id, message: a.message }); continue; }
+    for (const key of Object.keys(a.data || {})) {
+      const value = a.data[key];
+      if (Array.isArray(value)) {
+        merged[key] = (merged[key] || []).concat(
+          value.map((row) => Object.assign({ tenant_id: a.tenant_id }, row)));
+      } else if (typeof value === 'number') {
+        merged[key] = (merged[key] || 0) + value;
+      } else if (merged[key] === undefined) {
+        merged[key] = value;
+      }
+    }
+  }
+  merged.shops_counted = answers.length - failed.length;
+  if (failed.length) merged.shops_unreachable = failed;
+  return { ok: true, code: 'OK', message: '', data: merged, meta: { fan_out: answers.length } };
+}
+
+/**
+ * Where a super-admin request actually goes.
+ *
+ * Authorisation happens in the admin object, which holds the super
+ * admin's credentials and session. After that the request goes to the
+ * one shop it names, or to all of them, or to all of them as a write.
+ */
+export async function adminRoute(action, body, env, from) {
+  const adminStub = env.TENANT.get(env.TENANT.idFromName(ADMIN_TENANT));
+
+  /* A super-admin session is registered against the admin object and
+     nothing else is, so the directory saying so is the authorisation.
+     Anything else gets refused here rather than being sent on to every
+     shop in the account. */
+  if (from !== ADMIN_TENANT) {
+    return reply({ ok: false, code: 'FORBIDDEN',
+                   message: 'Super Admin access required.', data: null });
+  }
+
+  if (FAN_OUT[action]) {
+    const ids = (await dir(env).tenants()).filter((id) => id !== ADMIN_TENANT);
+    return reply(await fanOut(env, body, ids));
+  }
+
+  if (BROADCAST[action]) {
+    /* The catalogue is written in the admin object and then pushed to
+       every shop, so each one can go on reading it without having to
+       leave its own object to do so. */
+    const here = await adminStub.call(body);
+    if (!here.ok) return reply(here);
+    const ids = (await dir(env).tenants()).filter((id) => id !== ADMIN_TENANT);
+    await fanOut(env, body, ids);
+    return reply(here);
+  }
+
+  const named = body.payload && body.payload.tenant_id;
+  if (named && String(named) !== ADMIN_TENANT) {
+    const stub = env.TENANT.get(env.TENANT.idFromName(String(named)));
+    const answer = await stub.call(body);
+    /* A shop that has been closed should stop being offered at sign-in. */
+    if (answer.ok && action === 'admin_tenant_status') {
+      const status = String((answer.data && answer.data.tenant && answer.data.tenant.status) || '');
+      if (status === 'CLOSED') await dir(env).forget('shop', String(named));
+    }
+    return reply(answer);
+  }
+
+  const answer = await adminStub.call(body);
+
+  /* Creating a shop: give it its own object and put it in the directory
+     under the code the owner types and under their email. */
+  if (answer.ok && action === 'admin_tenant_create' && answer.data && answer.data.tenant) {
+    const t = answer.data.tenant;
+    const d = dir(env);
+    await d.put('tenant', t.tenant_id, t.tenant_id);
+    await d.put('shop', t.tenant_id, t.tenant_id);
+    if (t.owner_email) await d.put('email', t.owner_email, t.tenant_id);
+  }
+  return reply(answer);
+}
+
+export function reply(envelope) {
+  return new Response(JSON.stringify(envelope), { headers: JSON_HEADERS });
+}

@@ -39,6 +39,36 @@ chosen over D1:
 `src/backend-bundle.js` is generated from `billing-ops-saas/backend/*.gs`
 by `npm run build`. Edit the handlers there, never the bundle.
 
+## Speed, measured
+
+`npm run bench` seeds a shop with a year of trade — 36,500 bills,
+182,500 bill lines, 12,410 kitchen tickets — and times what staff
+actually do. An empty database answers everything instantly, which is
+why benchmarking one tells you nothing.
+
+| | before | after |
+|---|---|---|
+| open the floor plan | 135 ms | **1.8 ms** |
+| open the bills list | 782 ms | **3.9 ms** |
+| run the day report | 830 ms | **4.3 ms** |
+| open the kitchen screen | 3.0 ms | 3.6 ms |
+| cut a bill | 9.2 ms | 10.5 ms |
+| **five screens, back to back** | **921 ms** | **10 ms** |
+
+The fix was not cleverness, it was asking the right question. Every
+list and report in this product is "the bills for this range", and on a
+Sheet the only way to answer that was to read every bill the shop had
+ever cut and throw almost all of them away in JavaScript. There are 20
+such reads. They now go through `repo.between()` and `repo.whereIn()`,
+which on SQLite become indexed queries and on Sheets fall back to
+exactly what the callers used to do inline — so one source of truth
+still runs on both.
+
+At three years of trade (109,500 bills) the same five screens take
+20 ms. Before, one year already took 921 ms and three would have taken
+roughly three times that: the work used to grow with the shop's whole
+history, and now it grows with the range being asked for.
+
 ## Tests
 
     npm test
@@ -50,6 +80,11 @@ by `npm run build`. Edit the handlers there, never the bundle.
 - **15** end-to-end through the real bundle: sign in, add a product, cut
   a bill, check the GST split, replay for idempotency, confirm invoice
   numbers run on without a gap.
+- **20** routing: which shop a request goes to, what a super admin's
+  fan-out adds up to, and that a shop session cannot run super-admin
+  work. Send a request to the wrong shop and somebody sees another
+  shop's takings, so this is worth testing even though the Worker
+  itself cannot run here.
 - **394** the existing suite, unchanged, run against SQLite. The test
   bodies are read from `verify/e2e.js` verbatim; only the repository is
   swapped. Three assertions that read a Sheet directly ask SQLite the
@@ -65,9 +100,25 @@ Cloudflare account and no network route to one, so nothing has been
 deployed or timed on real Workers. The expected figure is 50–150 ms
 against ~2,700 ms today, but it is an expectation until measured.
 
-Also still to do: the super-admin screens that read across all shops.
-Each shop is its own object now, so those need a fan-out through the
-Directory rather than one query. Everything a shop itself does is done.
+## The super admin
+
+Each shop is its own object, so there is no single place to ask "how
+are all the shops doing". `src/routing.js` is that place:
+
+- questions that span shops (`admin_overview`, `admin_tenants_list`,
+  the ledger, orders and tickets) are asked of every shop and merged —
+  lists join, numbers add up, and **a shop that could not answer is
+  named rather than dropped**, because a total that quietly left a shop
+  out is worse than no total;
+- work aimed at one shop goes only to that shop;
+- the shared catalogue (plans, modules, token types) is written once in
+  the admin object and pushed to every shop, so each one can still read
+  it without leaving its own object;
+- closing a shop removes it from the directory, so nobody can sign in
+  to something that has been shut.
+
+The super admin's own credentials stay where they always were: in the
+Worker's secrets, never in any shop's data.
 
 ## Deploying
 
