@@ -123,6 +123,9 @@
    itself scrolled while the sidebar scrolled separately, so clicking an
    item near the bottom shifted everything under the cursor. */
 html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+/* The page colour lives here, not on body, so the skin texture drawn on
+   body::before has something to sit in front of. */
+html { background: var(--bg); }
 
 body {
   margin: 0;
@@ -130,7 +133,7 @@ body {
   font-size: 15px;
   line-height: 1.5;
   color: var(--text);
-  background: var(--bg);
+  background: transparent;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   overscroll-behavior-y: none;
@@ -385,6 +388,12 @@ select.input {
   flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
   padding: var(--sp-5); width: 100%;
   scrollbar-gutter: stable;
+  /* The light of the room, falling from the top of the work area: the
+     glow off a tandoor, the cool strip over a shelf. It scrolls away
+     with the content rather than sitting there like a banner. */
+  background-image: var(--skin-wash, none);
+  background-repeat: no-repeat;
+  background-size: 100% 340px;
 }
 .view > * { max-width: 1500px; }
 /* A full-bleed screen - the till, the table map - manages its own height
@@ -1190,6 +1199,9 @@ kbd {
   .pos { grid-template-columns: 1fr 330px; }
 }
 
+/* Only a drawer has a scrim; on a wide screen the sidebar is just there. */
+.nav-scrim { display: none; }
+
 @media (max-width: 860px) {
   .nav {
     position: fixed; left: 0; top: 0; bottom: 0;
@@ -1197,10 +1209,12 @@ kbd {
     box-shadow: var(--shadow-lg);
   }
   body.nav-open .nav { transform: none; }
-  body.nav-open::after {
-    content: ''; position: fixed; inset: 0; z-index: 35;
+  .nav-scrim {
+    display: block; position: fixed; inset: 0; z-index: 35;
     background: rgba(10, 20, 16, .45);
+    opacity: 0; pointer-events: none; transition: opacity .2s ease;
   }
+  body.nav-open .nav-scrim { opacity: 1; pointer-events: auto; }
   .nav-toggle { display: inline-flex; }
   .view { padding: var(--sp-4) var(--sp-3); }
   .topbar { padding: 0 var(--sp-3); }
@@ -2145,16 +2159,37 @@ body.order-open { overflow: hidden; }
  * not a picture competing with the day's takings.
  * ==================================================================== */
 
+/* The sidebar is part of the room as well. Without this the texture
+   stopped dead at the edge of the content and the shop looked like two
+   different applications stitched together. */
+.nav { position: relative; }
+.nav::before {
+  content: ''; position: absolute; inset: 0; z-index: 0;
+  pointer-events: none;
+  background-image: var(--skin-art, none);
+  background-size: var(--skin-art-size, 128px 128px);
+  opacity: calc(var(--skin-art-opacity, 0) * 0.8);
+}
+.nav > * { position: relative; z-index: 1; }
+
+/* Behind everything in the page, in front of the page colour.
+ *
+ * The texture is fixed, so it would otherwise paint over any card that
+ * is not itself positioned. The first attempt gave #root a z-index to
+ * lift the app above it - which made #root a stacking context and
+ * trapped the sidebar inside it, so on a phone the nav backdrop
+ * (painted on body, above #root) covered the whole screen and swallowed
+ * every tap. A negative z-index keeps the texture behind the app
+ * without a stacking context anywhere, and the page colour moves to
+ * <html> so there is still something for it to sit on. */
 body::before {
   content: '';
-  position: fixed; inset: 0; z-index: 0;
+  position: fixed; inset: 0; z-index: -1;
   pointer-events: none;
   background-image: var(--skin-art, none);
   background-size: var(--skin-art-size, 128px 128px);
   opacity: var(--skin-art-opacity, 0);
 }
-/* Everything the shop actually touches sits above the texture. */
-#root, .toast-host { position: relative; z-index: 1; }
 
 @media (prefers-reduced-transparency: reduce) {
   body::before { display: none; }
@@ -2165,46 +2200,63 @@ body::before {
    default last, every skin silently fell back to the dot grid. */
 /* --- Default: a quiet grid, for a shop that is none of the above ---- */
 :root {
-  --skin-art-opacity: .04;
+  --skin-wash: radial-gradient(120% 300px at 50% -40%, rgba(27, 143, 95, .10), transparent 70%);
+  --skin-art-opacity: .05;
   --skin-art-size: 104px 104px;
   --skin-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='104' height='104' viewBox='0 0 104 104'%3E%3Cg fill='%231b8f5f'%3E%3Ccircle cx='8' cy='8' r='1.7'/%3E%3Ccircle cx='60' cy='8' r='1.7'/%3E%3Ccircle cx='34' cy='34' r='1.7'/%3E%3Ccircle cx='86' cy='34' r='1.7'/%3E%3Ccircle cx='8' cy='60' r='1.7'/%3E%3Ccircle cx='60' cy='60' r='1.7'/%3E%3Ccircle cx='34' cy='86' r='1.7'/%3E%3Ccircle cx='86' cy='86' r='1.7'/%3E%3C/g%3E%3C/svg%3E");
 }
 [data-theme='dark'], :root:not([data-theme='light']) {
-  --skin-art-opacity: .06;
+  --skin-art-opacity: .07;
+  --skin-wash: radial-gradient(120% 300px at 50% -40%, rgba(56, 212, 139, .10), transparent 70%);
 }
 
 /* --- Restaurant: thalis seen from above, and steam rising ----------- */
 [data-skin='restaurant'] {
-  --skin-art-opacity: .05;
-  --skin-art-size: 132px 132px;
+  /* Softer corners: a dining room is not a filing cabinet. */
+  --radius-sm: 10px; --radius: 15px; --radius-lg: 22px;
+  --skin-wash: radial-gradient(90% 320px at 12% -30%, rgba(199, 80, 29, .20), transparent 68%),
+               radial-gradient(70% 240px at 92% -20%, rgba(217, 119, 6, .13), transparent 70%);
+  --skin-art-opacity: .085;
+  --skin-art-size: 160px 160px;
   --skin-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='132' height='132' viewBox='0 0 132 132'%3E%3Cg fill='none' stroke='%23c7501d' stroke-width='1.4' stroke-linecap='round'%3E%3Ccircle cx='33' cy='40' r='19'/%3E%3Ccircle cx='33' cy='40' r='10'/%3E%3Ccircle cx='99' cy='106' r='19'/%3E%3Ccircle cx='99' cy='106' r='10'/%3E%3Cpath d='M92 24c0-6 7-6 7-12s-7-6-7-12'/%3E%3Cpath d='M106 24c0-6 7-6 7-12s-7-6-7-12'/%3E%3Cpath d='M26 90c0-6 7-6 7-12s-7-6-7-12'/%3E%3Cpath d='M40 90c0-6 7-6 7-12s-7-6-7-12'/%3E%3C/g%3E%3C/svg%3E");
 }
 [data-theme='dark'][data-skin='restaurant'],
 :root:not([data-theme='light'])[data-skin='restaurant'] {
-  --skin-art-opacity: .075;
+  --skin-wash: radial-gradient(90% 320px at 12% -30%, rgba(240, 160, 106, .17), transparent 68%),
+               radial-gradient(70% 240px at 92% -20%, rgba(217, 119, 6, .12), transparent 70%);
+  --skin-art-opacity: .11;
   --skin-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='132' height='132' viewBox='0 0 132 132'%3E%3Cg fill='none' stroke='%23f0a06a' stroke-width='1.4' stroke-linecap='round'%3E%3Ccircle cx='33' cy='40' r='19'/%3E%3Ccircle cx='33' cy='40' r='10'/%3E%3Ccircle cx='99' cy='106' r='19'/%3E%3Ccircle cx='99' cy='106' r='10'/%3E%3Cpath d='M92 24c0-6 7-6 7-12s-7-6-7-12'/%3E%3Cpath d='M106 24c0-6 7-6 7-12s-7-6-7-12'/%3E%3Cpath d='M26 90c0-6 7-6 7-12s-7-6-7-12'/%3E%3Cpath d='M40 90c0-6 7-6 7-12s-7-6-7-12'/%3E%3C/g%3E%3C/svg%3E");
 }
 
 /* --- Retail: stock on shelves, seen straight on -------------------- */
 [data-skin='retail'] {
-  --skin-art-opacity: .05;
-  --skin-art-size: 140px 112px;
+  /* Crisper corners, closer to the shelf edges and label strips the
+     eye is already reading all day. */
+  --radius-sm: 4px; --radius: 7px; --radius-lg: 10px;
+  --skin-wash: linear-gradient(180deg, rgba(37, 99, 235, .15), transparent 300px);
+  --skin-art-opacity: .075;
+  --skin-art-size: 180px 144px;
   --skin-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='112' viewBox='0 0 140 112'%3E%3Cg fill='none' stroke='%232563eb' stroke-width='1.3'%3E%3Cpath d='M0 52h140M0 108h140'/%3E%3Crect x='12' y='24' width='22' height='28' rx='2'/%3E%3Crect x='40' y='34' width='15' height='18' rx='2'/%3E%3Crect x='62' y='18' width='27' height='34' rx='2'/%3E%3Crect x='96' y='30' width='18' height='22' rx='2'/%3E%3Crect x='20' y='82' width='17' height='26' rx='2'/%3E%3Crect x='44' y='74' width='29' height='34' rx='2'/%3E%3Crect x='80' y='88' width='20' height='20' rx='2'/%3E%3Crect x='108' y='78' width='14' height='30' rx='2'/%3E%3C/g%3E%3C/svg%3E");
 }
 [data-theme='dark'][data-skin='retail'],
 :root:not([data-theme='light'])[data-skin='retail'] {
-  --skin-art-opacity: .08;
+  --skin-wash: linear-gradient(180deg, rgba(127, 168, 245, .13), transparent 300px);
+  --skin-art-opacity: .105;
   --skin-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='112' viewBox='0 0 140 112'%3E%3Cg fill='none' stroke='%237fa8f5' stroke-width='1.3'%3E%3Cpath d='M0 52h140M0 108h140'/%3E%3Crect x='12' y='24' width='22' height='28' rx='2'/%3E%3Crect x='40' y='34' width='15' height='18' rx='2'/%3E%3Crect x='62' y='18' width='27' height='34' rx='2'/%3E%3Crect x='96' y='30' width='18' height='22' rx='2'/%3E%3Crect x='20' y='82' width='17' height='26' rx='2'/%3E%3Crect x='44' y='74' width='29' height='34' rx='2'/%3E%3Crect x='80' y='88' width='20' height='20' rx='2'/%3E%3Crect x='108' y='78' width='14' height='30' rx='2'/%3E%3C/g%3E%3C/svg%3E");
 }
 
 /* --- Services and parking: bays, and the arrows between them -------- */
 [data-skin='services'] {
-  --skin-art-opacity: .055;
-  --skin-art-size: 128px 128px;
+  /* Nearly square. A kiosk is read at arm's length, in a hurry. */
+  --radius-sm: 3px; --radius: 5px; --radius-lg: 7px;
+  --skin-wash: linear-gradient(180deg, rgba(109, 74, 255, .14), transparent 280px);
+  --skin-art-opacity: .08;
+  --skin-art-size: 164px 164px;
   --skin-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128' viewBox='0 0 128 128'%3E%3Cg fill='none' stroke='%236d4aff' stroke-width='1.3' stroke-linecap='round'%3E%3Cpath d='M8 10v38M40 10v38M72 10v38M104 10v38'/%3E%3Cpath d='M8 48h120'/%3E%3Cpath d='M24 74l10 10-10 10M56 74l10 10-10 10M88 74l10 10-10 10'/%3E%3Cpath d='M8 118h120'/%3E%3C/g%3E%3C/svg%3E");
 }
 [data-theme='dark'][data-skin='services'],
 :root:not([data-theme='light'])[data-skin='services'] {
-  --skin-art-opacity: .085;
+  --skin-wash: linear-gradient(180deg, rgba(168, 148, 255, .13), transparent 280px);
+  --skin-art-opacity: .115;
   --skin-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128' viewBox='0 0 128 128'%3E%3Cg fill='none' stroke='%23a894ff' stroke-width='1.3' stroke-linecap='round'%3E%3Cpath d='M8 10v38M40 10v38M72 10v38M104 10v38'/%3E%3Cpath d='M8 48h120'/%3E%3Cpath d='M24 74l10 10-10 10M56 74l10 10-10 10M88 74l10 10-10 10'/%3E%3Cpath d='M8 118h120'/%3E%3C/g%3E%3C/svg%3E");
 }

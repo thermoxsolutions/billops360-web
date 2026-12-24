@@ -125,8 +125,24 @@ function buildShell() {
 
   const view = el('main', { class: 'view', id: 'view' });
 
+  /* The dark area beside an open drawer, as a real element.
+   *
+   * It used to be body::after, which cannot be tapped: on a phone the
+   * only way out of the menu was to find the small toggle again, and
+   * tapping the greyed-out screen - which is what everyone tries -
+   * did nothing at all. */
+  const scrim = el('div', {
+    class: 'nav-scrim', 'aria-hidden': 'true',
+    onClick: () => document.body.classList.remove('nav-open')
+  });
+  /* Escape is the other way out, and it costs nothing to honour it. */
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') document.body.classList.remove('nav-open');
+  });
+
   shell = {
-    node: el('div', { class: 'app' }, [nav, el('div', { class: 'main' }, [topbar, view])]),
+    node: el('div', { class: 'app' },
+             [nav, scrim, el('div', { class: 'main' }, [topbar, view])]),
     navList, bizName, bizSub, userName, userRole, avatar,
     title, sub, actions, view, queuePill, themeBtn, back
   };

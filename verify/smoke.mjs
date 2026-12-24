@@ -1200,6 +1200,35 @@ console.log('\n=== 6v. one back arrow, in the same place, everywhere ===');
   void app;
 }
 
+console.log('\n=== 6w. the phone drawer lets go of the screen ===');
+{
+  /* A stacking context on #root once put the drawer's backdrop over the
+     whole application, so on a phone the menu covered everything and
+     swallowed every tap. These assert the way out, all three of them. */
+  const scrim = doc.querySelector('.nav-scrim');
+  check('the drawer backdrop is a real element, not a pseudo-element', !!scrim);
+  check('the backdrop sits inside the app, with the sidebar',
+        !!scrim && !!scrim.closest('.app'));
+
+  doc.body.classList.add('nav-open');
+  scrim.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await settle(40);
+  check('tapping the greyed-out screen closes the drawer',
+        !doc.body.classList.contains('nav-open'));
+
+  doc.body.classList.add('nav-open');
+  doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await settle(40);
+  check('Escape closes the drawer', !doc.body.classList.contains('nav-open'));
+
+  doc.body.classList.add('nav-open');
+  const item = doc.querySelector('.nav__item');
+  item.click();
+  await settle(120);
+  check('choosing a screen closes the drawer behind it',
+        !doc.body.classList.contains('nav-open'));
+}
+
 console.log('\n=== 6r. the app still boots when the browser database will not ===');
 {
   /* A real hang, found on a fresh account: indexedDB.open answered with
