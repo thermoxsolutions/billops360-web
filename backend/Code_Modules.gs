@@ -231,10 +231,15 @@ function resolveCustomer_(ctx, input) {
       total_business: num_(row.total_business)
     };
   }
+  /* An unknown state must stay unknown. pad_('', 2) would make it '00',
+     which reads as a real state code and then differs from the shop's
+     own state - that turned every walk-in bill into an inter-state sale
+     and charged IGST where CGST+SGST was due. */
+  var rawState = str_(input.state_code);
   return {
     customer_id: '', name: str_(input.name) || 'Walk-in',
     mobile: normalizeMobile_(input.mobile), gstin: str_(input.gstin).toUpperCase(),
-    state_code: pad_(str_(input.state_code), 2)
+    state_code: rawState ? pad_(rawState, 2) : ''
   };
 }
 
@@ -274,9 +279,15 @@ function createBillCore_(ctx, args) {
       'This business records a customer on every bill. Add a name or a mobile number.');
   }
 
-  var homeState = pad_(str_(setting_(settings, 'biz.state_code', ctx.tenant.state_code)), 2);
-  var placeOfSupply = customer.state_code || homeState;
-  var interstate = (placeOfSupply !== homeState) && !!customer.state_code;
+  /* IGST is due only when both states are known and they differ. If either
+     is unknown - a walk-in, or a shop that has not filled its state in -
+     the sale is intra-state, which is what a counter sale almost always
+     is, and CGST+SGST apply. */
+  var rawHome = str_(setting_(settings, 'biz.state_code', ctx.tenant.state_code));
+  var homeState = rawHome ? pad_(rawHome, 2) : '';
+  var custState = str_(customer.state_code);
+  var placeOfSupply = custState || homeState;
+  var interstate = !!custState && !!homeState && custState !== homeState;
 
   /* Charges are decided by how the order was sold, in one place, so a
      takeaway can never pick up a dine-in service charge by accident. */

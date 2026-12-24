@@ -44,7 +44,7 @@ global.ScriptApp={getProjectTriggers:()=>[],newTrigger:()=>({timeBased:()=>({atH
 global.ContentService={createTextOutput:t=>({setMimeType:()=>t}),MimeType:{JSON:'json'}};
 global.MimeType={PLAIN_TEXT:'text/plain'};
 
-const dir='/home/claude/billing-ops-saas/backend';
+const dir=require('path').join(__dirname,'..','backend');
 for(const f of ['Code_Config.gs','Code_Master.gs','Code_Modules.gs','Code_Reports.gs','Code_Settings.gs','Code_OrderTypes.gs','Code_Devices.gs'])
   (0,eval)(fs.readFileSync(path.join(dir,f),'utf8'));
 
@@ -461,6 +461,47 @@ const prod = post('products_list',{search:'Tata'},TOKEN).data.products[0];
 check('stock reduced 100 -> 96', prod.current_stock === 96, prod.current_stock);
 const cust = post('customers_list',{mobile:'9876500011'},TOKEN).data.customers[0];
 check('khata balance recorded', Number(cust.balance_due) === 4, cust.balance_due);
+
+freshRateWindow();
+console.log('\n=== 5b. PLACE OF SUPPLY: CGST+SGST vs IGST ===');
+/* The shop's own state is '02'. A walk-in has no state at all, and an
+   unknown state must never be read as a different state - that would
+   charge IGST on an ordinary counter sale.
+   These bills use a product of their own so the stock counts asserted
+   elsewhere are not disturbed. */
+r = post('product_save', { name:'GST Probe 1kg', sku:'SKUGST', unit:'pcs',
+  hsn_code:'2501', gst_rate:5, mrp:28, purchase_price:21, selling_price:26,
+  tax_inclusive:true, opening_stock:100, category:'Grocery' }, TOKEN);
+check('gst probe product saved', r.ok, r.message);
+const GPID = r.data.product.product_id;
+r = post('bill_create', { items:[{product_id:GPID, qty:1}],
+  payments:{cash:26}, idempotency_key:'idem-pos-walkin' }, CTOKEN);
+check('walk-in bill created', r.ok, r.message);
+const WALKIN = r.ok ? r.data.bill : {};
+check('walk-in is not inter-state', WALKIN.is_interstate === false, WALKIN.is_interstate);
+check('walk-in pays CGST+SGST, not IGST',
+      WALKIN.igst_amount === 0 && (WALKIN.cgst_amount + WALKIN.sgst_amount) > 0,
+      [WALKIN.cgst_amount, WALKIN.sgst_amount, WALKIN.igst_amount]);
+check('walk-in CGST equals SGST', WALKIN.cgst_amount === WALKIN.sgst_amount,
+      [WALKIN.cgst_amount, WALKIN.sgst_amount]);
+
+r = post('bill_create', { items:[{product_id:GPID, qty:1}],
+  customer:{ name:'Same State', mobile:'9876500022', state_code:'02' },
+  payments:{cash:26}, idempotency_key:'idem-pos-same' }, CTOKEN);
+const SAME = r.ok ? r.data.bill : {};
+check('same-state customer pays CGST+SGST',
+      r.ok && SAME.igst_amount === 0 && (SAME.cgst_amount + SAME.sgst_amount) > 0,
+      [SAME.cgst_amount, SAME.sgst_amount, SAME.igst_amount]);
+
+r = post('bill_create', { items:[{product_id:GPID, qty:1}],
+  customer:{ name:'Other State', mobile:'9876500033', state_code:'03' },
+  payments:{cash:26}, idempotency_key:'idem-pos-other' }, CTOKEN);
+const OTHER = r.ok ? r.data.bill : {};
+check('out-of-state customer pays IGST',
+      r.ok && OTHER.igst_amount > 0 && OTHER.cgst_amount === 0 && OTHER.sgst_amount === 0,
+      [OTHER.cgst_amount, OTHER.sgst_amount, OTHER.igst_amount]);
+check('out-of-state bill is marked inter-state', OTHER.is_interstate === true, OTHER.is_interstate);
+check('place of supply follows the customer', OTHER.place_of_supply === '03', OTHER.place_of_supply);
 
 freshRateWindow();
 console.log('\n=== 6. VOID NEEDS MANAGER PIN ===');

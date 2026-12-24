@@ -64,7 +64,12 @@ globalThis.__SQL_BOOKS = BOOKS;
 
 let out = src.replace(marker, inject)
   .replace("require('./sheets-mock.js')",
-           "require(" + JSON.stringify(path.join(REPO, 'verify', 'sheets-mock.js')) + ")");
+           "require(" + JSON.stringify(path.join(REPO, 'verify', 'sheets-mock.js')) + ")")
+  /* The suite resolves the backend relative to its own folder. This copy
+     lives somewhere else, so the path is pinned to the same directory the
+     suite would have reached. */
+  .replace("require('path').join(__dirname,'..','backend')",
+           JSON.stringify(path.join(REPO, 'backend')));
 
 /* Two assertions reach for a Sheet directly rather than through the
    repository. They are kept, asking the same question of SQLite: does
