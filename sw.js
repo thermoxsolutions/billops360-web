@@ -7,7 +7,7 @@
  * jaati hain (api.js dekhiye), service worker mein nahi.
  *************************************************************************/
 
-const VERSION = 'billops360-v2.20.0';
+const VERSION = 'billops360-v2.21.0';
 const SHELL = [
   './',
   './index.html',
@@ -39,10 +39,26 @@ const SHELL = [
   './assets/img/favicon.svg'
 ];
 
+/* Each file is asked for with the browser's own cache bypassed.
+ *
+ * GitHub Pages serves these with a ten minute max-age, so a plain
+ * addAll() could be answered out of the browser cache and store the
+ * PREVIOUS build under the NEW version's name. The shop would then keep
+ * running old code, and bumping the version again would not help,
+ * because the stale copy had already been baked in. Reloading here is
+ * what makes a deploy actually reach the counter. */
+function shellRequests() {
+  return SHELL.map((url) => new Request(url, { cache: 'reload' }));
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(VERSION)
-      .then((cache) => cache.addAll(SHELL))
+      .then((cache) => cache.addAll(shellRequests()))
+      /* An older browser that does not honour the cache option would
+         reject the whole addAll; fall back rather than leave the shop
+         with no offline shell at all. */
+      .catch(() => caches.open(VERSION).then((cache) => cache.addAll(SHELL)))
       .then(() => self.skipWaiting())
       .catch(() => self.skipWaiting())
   );
