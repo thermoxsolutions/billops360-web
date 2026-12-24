@@ -19,7 +19,7 @@ import {
   fmtDateTime, debounce, confirmBox, promptBox, hasLocalDb, busy
 } from './core.js';
 import {
-  printerPrefs, savePrinterPrefs, bluetoothSupported, builtInLikely,
+  printerPrefs, bluetoothSupported, builtInLikely,
   connectBluetooth, connectedPrinterName, testPrint,
   usbSupported, connectUsb, rememberUsb, rememberBluetooth
 } from './printer.js';
@@ -725,7 +725,13 @@ async function renderSettings(mount, params, ctx) {
                            const btn = ev.currentTarget;
                            busy(btn, true, tr('Printing\u2026'));
                            try {
-                             savePrinterPrefs({ width: p.width });
+                             /* Testing a printer must not change anything.
+                                This used to write the tested printer's paper
+                                into the device-wide default, so testing a
+                                58 mm printer once quietly left every later
+                                fallback print at 58 mm - including bills
+                                going to an 80 mm roll. testPrint takes the
+                                printer and reads its own width. */
                              await testPrint(p);
                            } catch (err) { toastErr(err.message); }
                            finally { busy(btn, false); }
