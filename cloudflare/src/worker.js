@@ -163,6 +163,76 @@ export class Tenant extends DurableObject {
     }
   }
 
+  /**
+   * A demo shop, so the thing can be seen working before a real shop is
+   * put on it.
+   *
+   * It writes the shop and its owner straight through the repository,
+   * the way the Apps Script setup used to, and then adds the stock and
+   * the tables through the ordinary handlers - so what comes out is
+   * what a real shop's data looks like, not a special case.
+   */
+  async seedDemo(tenantId, email, password) {
+    this.prepare();
+    installShims(globalThis, { props: this.props() });
+    backend.__bindDb(this.db());
+
+    const M = backend.Repo_('m', backend.MASTER_SCHEMA);
+    if (M.findRow(backend.MT.TENANTS, 'tenant_id', tenantId)) {
+      return { ok: false, message: 'That shop already exists.' };
+    }
+
+    const now = backend.nowIso_();
+    const salt = backend.newSalt_();
+    const userId = backend.newId_('USR');
+    M.append(backend.MT.TENANTS, {
+      tenant_id: tenantId, business_name: 'Demo Dhaba', business_type: 'FNB',
+      owner_user_id: userId, owner_name: 'Demo Owner', owner_email: email,
+      state_code: '09', state_name: 'Uttar Pradesh', status: 'ACTIVE',
+      plan_code: 'TRIAL', modules_json: JSON.stringify(['FNB', 'RETAIL']),
+      tenant_sheet_id: 'self', trial_start_at: now,
+      trial_end_at: backend.nowIso_(new Date(Date.now() + 30 * 864e5)),
+      created_at: now, updated_at: now, signup_source: 'DEMO'
+    });
+    M.append(backend.MT.USERS, {
+      user_id: userId, tenant_id: tenantId, full_name: 'Demo Owner',
+      email: email, mobile: '+919800000000', role: 'OWNER',
+      pass_hash: backend.hashSecret_(password, salt), pass_salt: salt,
+      status: 'ACTIVE', email_verified: true, created_at: now, updated_at: now
+    });
+
+    /* Everything from here goes through the handlers, so the demo is
+       made the same way a shopkeeper would make it. */
+    const run = (action, payload, token) => {
+      try {
+        return backend.handleRequest_({ action, payload, session_token: token || '' });
+      } catch (err) { return backend.errToEnvelope_(err); }
+    };
+    const login = run('login', { email, password });
+    if (!login.ok) return { ok: false, message: 'Seeded shop could not sign in: ' + login.message };
+    const token = login.data.session_token;
+
+    const made = { products: 0, tables: 0, dishes: 0 };
+    const stock = [['Amul Butter 100g', 62, 12], ['Bisleri Water 1L', 20, 18],
+                   ['Lays Classic 52g', 20, 12], ['Parle-G 100g', 10, 18]];
+    for (const [name, price, gst] of stock) {
+      if (run('product_save', { name, selling_price: price, gst_rate: gst,
+                                opening_stock: 100, unit: 'pcs' }, token).ok) made.products++;
+    }
+    const dishes = [['Butter Chicken', 360], ['Dal Makhani', 240], ['Tandoori Roti', 20],
+                    ['Butter Naan', 50], ['Paneer Tikka', 280], ['Jeera Rice', 160]];
+    for (const [name, price] of dishes) {
+      if (run('menu_item_save', { name, price, gst_rate: 5,
+                                  category_name: 'Main Course' }, token).ok) made.dishes++;
+    }
+    for (let i = 1; i <= 12; i++) {
+      if (run('table_save', { section_name: i <= 6 ? 'AC' : 'Garden',
+                              table_name: (i <= 6 ? 'A' : 'G') + i,
+                              capacity: 4 }, token).ok) made.tables++;
+    }
+    return { ok: true, tenant_id: tenantId, user_id: userId, made };
+  }
+
   /** Used by provisioning and by the migration. */
   async load(rows) {
     this.prepare();
@@ -269,6 +339,40 @@ export default {
     if (request.method === 'GET' && url.searchParams.get('action') === 'health') {
       return new Response(JSON.stringify({ ok: true, code: 'OK', data: { up: true } }),
                           { headers: JSON_HEADERS });
+    }
+
+    /* A one-time way to put a demo shop on a brand-new deployment.
+     *
+     * Two locks, both of which have to be open: a variable somebody has
+     * to set on purpose, and the account having no shops yet. Once a
+     * shop exists this refuses for good, so the variable can be taken
+     * away and the door is shut either way. */
+    if (url.pathname === '/__setup-demo') {
+      if (String(env.ALLOW_DEMO_SETUP || '') !== '1') {
+        return reply({ ok: false, code: 'FORBIDDEN',
+                       message: 'Demo setup is not enabled.', data: null });
+      }
+      const existing = await dir(env).tenants();
+      if (existing.filter((id) => id !== ADMIN_TENANT).length) {
+        return reply({ ok: false, code: 'FORBIDDEN',
+                       message: 'This account already has a shop. Setup is closed.',
+                       data: null });
+      }
+      const tenantId = 'TNT-DEMO01';
+      const email = 'demo@billops360.test';
+      /* A password made here and handed back once, for a demo shop
+         only. Nobody's real password is involved. */
+      const password = 'Demo-' + crypto.randomUUID().slice(0, 12);
+      const stub = env.TENANT.get(env.TENANT.idFromName(tenantId), HOME);
+      const made = await stub.seedDemo(tenantId, email, password);
+      if (!made.ok) return reply({ ok: false, code: 'SERVER_ERROR',
+                                   message: made.message, data: null });
+      const d = dir(env);
+      await d.put('tenant', tenantId, tenantId);
+      await d.put('shop', tenantId, tenantId);
+      await d.put('email', email, tenantId);
+      return reply({ ok: true, code: 'OK', message: 'Demo shop created.',
+                     data: { tenant_id: tenantId, email, password, seeded: made.made } });
     }
 
     let body;
