@@ -19,13 +19,13 @@ import {
   fmtDateTime, debounce, confirmBox, promptBox, hasLocalDb, busy
 } from './core.js';
 import {
-  printerPrefs, bluetoothSupported, builtInLikely,
+  printerPrefs, bluetoothSupported,
   connectBluetooth, connectedPrinterName, testPrint,
   usbSupported, connectUsb, rememberUsb, rememberBluetooth
 } from './printer.js';
 import {
   listPrinters, addPrinter, updatePrinter, removePrinter,
-  routing, setRoute, JOB_KINDS, jobKindLabel, routeLabel
+  routing, setRoute, JOB_KINDS, jobKindLabel, routeLabel, deviceCan, bestRoute
 } from './printers.js';
 import { icon } from './icons.js';
 import { STATE_OPTIONS, STATION_OPTIONS } from './consts.js';
@@ -652,11 +652,25 @@ async function renderSettings(mount, params, ctx) {
     const listBox = el('div', { class: 'stack' });
     const routeBox = el('div', { class: 'stack mt-4' });
 
+    /* What this device can do, said plainly and before anything is
+       chosen. A shopkeeper on an iPhone needs to know that the route
+       which works is the last one in the list, not discover it by trying
+       the first two. */
+    const can = deviceCan();
+    const canDo = can.bluetooth && can.usb
+        ? tr('This device can print over Bluetooth, over USB, and through any printer it already has.')
+      : can.bluetooth
+        ? tr('This device can print over Bluetooth, and through any printer it already has.')
+      : can.apple
+        ? tr('iPhone and iPad cannot reach a Bluetooth or USB printer from a browser \u2014 Apple does not allow it. Printing goes through any printer this device already has, which includes AirPrint over Wi-Fi.')
+        : tr('This device prints through any printer it already has. For a Bluetooth printer, open the app in Chrome.');
+
     box.append(
       el('div', { class: 'set-head' }, [
         el('h3', { text: tr('Printers') }),
         el('p', { class: 'faint',
-                  text: tr('These are for this device only. Each till and phone has its own.') })
+                  text: tr('These are for this device only. Each till and phone has its own.') }),
+        el('p', { class: 'faint', text: canDo })
       ]),
       el('div', { class: 'btn-row' }, [
         el('button', { class: 'btn btn--primary', text: tr('Add a printer'),
@@ -755,11 +769,25 @@ async function renderSettings(mount, params, ctx) {
       const name = input({ value: p.name || '', placeholder: tr('Kitchen printer') });
       /* One list of names, in printers.js. Three copies had drifted, so
          the same connection was called "The print dialog" here and
-         something else on the printer list beside it. */
+         something else on the printer list beside it.
+         What this device can do decides the order and says so in the
+         option itself: a route that cannot work here is marked before
+         it is chosen, not after. */
+      const can = deviceCan();
+      const supported = (r) =>
+        r === 'bluetooth' ? can.bluetooth
+        : r === 'usb' ? can.usb
+        : r === 'network' || r === 'builtin' ? can.rawbt
+        : true;
+      const order = ['bluetooth', 'usb', 'network', 'builtin', 'browser']
+        .sort((a, b) => (supported(b) ? 1 : 0) - (supported(a) ? 1 : 0));
       const route = select(
-        ['bluetooth', 'usb', 'network', 'builtin', 'browser']
-          .map((value) => ({ value, label: routeLabel(value) })),
-        { value: p.route || (builtInLikely() ? 'builtin' : 'browser') });
+        order.map((value) => ({
+          value,
+          label: supported(value) ? routeLabel(value)
+            : tr('{r} \u2014 not on this device', { r: routeLabel(value) })
+        })),
+        { value: p.route || bestRoute() });
       const width = select([
         { value: '58mm', label: tr('58 mm') },
         { value: '80mm', label: tr('80 mm') }

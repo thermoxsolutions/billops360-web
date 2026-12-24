@@ -19,6 +19,7 @@
 import { emitApi, onApi } from './api.js';
 import * as localdb from './localdb.js';
 import { DATASETS } from './localdb.js';
+import { setSettings } from './store.js';
 
 /** A dataset whose query depends on today has it as a function. */
 function resolvePayload(payload) {
@@ -107,7 +108,7 @@ export async function pull({ quiet = true } = {}) {
     for (let i = 0; i < group.length; i++) {
       const result = results[i];
       if (result && result.ok) {
-        await localdb.put(group[i], result.data);
+        await store(group[i], result.data);
         stored++;
       } else {
         failed.push(group[i]);
@@ -172,13 +173,29 @@ export async function syncNow({ manual = false } = {}) {
 }
 
 /** Refresh one dataset on its own, after a save that changed it. */
+/**
+ * Put a pulled dataset on the device, and where it is settings, into the
+ * running application as well.
+ *
+ * Settings were written to the device and nowhere else. The screens read
+ * them from memory, which nothing refreshed, and the device copy is
+ * preferred over the server on the next start - so turning something on
+ * appeared to save and then did nothing at all, on this device, until
+ * the application was reloaded. This is the one place a dataset lands,
+ * so it is the one place that can be relied on.
+ */
+async function store(name, data) {
+  await localdb.put(name, data);
+  if (name === 'settings' && data) setSettings(data.settings || data);
+}
+
 export async function refresh(name) {
   if (!api || !navigator.onLine) return false;
   const def = DATASETS[name];
   if (!def || !canDo(def.action)) return false;
   try {
     const data = await api.request(def.action, resolvePayload(def.payload), { quiet: true });
-    await localdb.put(name, data);
+    await store(name, data);
     return true;
   } catch (err) {
     return false;

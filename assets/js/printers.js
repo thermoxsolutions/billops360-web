@@ -44,6 +44,51 @@ export function jobKindLabel(kind) {
   return map[kind] || kind;
 }
 
+/**
+ * What this particular device can actually reach a printer with.
+ *
+ * The answer differs more than anything else here. Chrome on Android
+ * drives a thermal printer over Bluetooth or USB; Safari has never
+ * shipped either, and WebKit lists Web Bluetooth as not under
+ * consideration, so an iPhone cannot reach a thermal printer from a
+ * browser at all. Offering a route that cannot work is worse than not
+ * offering it: the shopkeeper picks it, nothing happens, and they
+ * conclude the phone cannot print - when it can, through the route every
+ * device has.
+ */
+export function deviceCan() {
+  const nav = typeof navigator === 'undefined' ? {} : navigator;
+  const ua = String(nav.userAgent || '');
+  const apple = /iPhone|iPad|iPod/.test(ua)
+    || (/Macintosh/.test(ua) && Number(nav.maxTouchPoints) > 1);
+  return {
+    bluetooth: !!nav.bluetooth,
+    usb: !!nav.usb,
+    /* RawBT is an Android app; there is no equivalent elsewhere. */
+    rawbt: /Android/.test(ua),
+    apple,
+    /* The operating system's own printing. Always there, which is why
+       every device can print at all. */
+    browser: true
+  };
+}
+
+/**
+ * The route to offer first on this device.
+ *
+ * Straight to the printer where the browser allows it, because that is
+ * instant and needs nothing installed; otherwise the operating system's
+ * own printing, which is AirPrint on an iPhone and the built-in print
+ * service on Android, and which reaches every printer the device is
+ * already set up for.
+ */
+export function bestRoute() {
+  const can = deviceCan();
+  if (can.bluetooth) return 'bluetooth';
+  if (can.usb) return 'usb';
+  return 'browser';
+}
+
 export function routeLabel(route) {
   const map = {
     bluetooth: tr('Bluetooth'),

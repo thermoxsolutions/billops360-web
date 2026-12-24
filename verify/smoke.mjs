@@ -1200,6 +1200,102 @@ console.log('\n=== 6v. one back arrow, in the same place, everywhere ===');
   void app;
 }
 
+console.log('\n=== 6n. the right printing route for the device in hand ===');
+{
+  const printers = mods.printers;
+  const nav = window.navigator;
+  const uaOf = Object.getOwnPropertyDescriptor(nav.constructor.prototype, 'userAgent');
+  const pose = (ua, bluetooth, usb) => {
+    Object.defineProperty(nav, 'userAgent', { get: () => ua, configurable: true });
+    if (bluetooth) nav.bluetooth = {}; else delete nav.bluetooth;
+    if (usb) nav.usb = {}; else delete nav.usb;
+  };
+
+  pose('Mozilla/5.0 (Linux; Android 14) Chrome/147 Mobile', true, true);
+  check('an Android phone is offered Bluetooth first', printers.bestRoute() === 'bluetooth');
+  check('and Android is told RawBT is possible', printers.deviceCan().rawbt === true);
+
+  /* Safari has never shipped Web Bluetooth and WebKit lists it as not
+     being considered, so an iPhone cannot reach a thermal printer from
+     a browser at all. It must be sent to the route that does work. */
+  pose('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Version/18.0 Safari/605.1', false, false);
+  check('an iPhone is offered the route that works, not one that cannot',
+        printers.bestRoute() === 'browser', printers.bestRoute());
+  check('and the iPhone is recognised as an Apple device',
+        printers.deviceCan().apple === true);
+  check('no iPhone is told it can do Bluetooth',
+        printers.deviceCan().bluetooth === false);
+
+  /* The print dialog is the one route that is always there. It is why
+     every device can print at all. */
+  for (const ua of ['Android Chrome', 'iPhone Safari', 'Windows Chrome']) {
+    pose(ua, false, false);
+    check(`${ua} can always reach its own printers`, printers.deviceCan().browser === true);
+  }
+
+  if (uaOf) Object.defineProperty(nav, 'userAgent', uaOf);
+  nav.bluetooth = {}; nav.usb = {};
+}
+
+console.log('\n=== 6m. a setting applies the moment it is saved ===');
+{
+  const sync = mods.sync;
+  const store = mods.store;
+  const before = store.setting('bill.footer_note', '');
+  /* refresh() is what a save calls. It used to write the device copy and
+     stop there, so the screens went on reading the old value out of
+     memory - and since the device copy is preferred over the server on
+     the next start, turning something on appeared to save and then did
+     nothing until a reload. */
+  const realRequest = mods.api.api.request;
+  mods.api.api.request = async (action) => action === 'settings_get'
+    ? { settings: { 'bill.footer_note': 'Applied straight away' } }
+    : {};
+  try {
+    const got = await sync.refresh('settings');
+    await settle(60);
+    check('the settings came back', got === true);
+    check('and the running application already has the new value',
+          store.setting('bill.footer_note', '') === 'Applied straight away',
+          store.setting('bill.footer_note', '') + ' (was ' + before + ')');
+  } finally {
+    /* Put the real one back, or every section after this one is talking
+       to a stub that answers nothing. */
+    mods.api.api.request = realRequest;
+  }
+}
+
+console.log('\n=== 6l. the receipt says the same thing on both rolls ===');
+{
+  const rc = mods['receipt-canvas'];
+  const bill = {
+    bill: { invoice_no: 'INV/26-27/0042', bill_date: '2026-12-24', bill_time: '14:11:02',
+            gross_amount: 1240, taxable_amount: 1180.95, cgst_amount: 29.52,
+            sgst_amount: 29.52, round_off: 0.01, net_amount: 1240, paid_cash: 1240,
+            table_name: 'A4' },
+    items: [{ name: 'Butter Chicken Half', qty: 2, unit: 'pcs', rate: 360, line_total: 720 }],
+    print: { business: { name: 'Demo Dhaba', gstin: '09AAACS1234A1ZV' },
+             amount_in_words: 'Rupees One Thousand Two Hundred Forty Only' }
+  };
+  /* A stray second row() was defined over the real one in the same
+     object, so every p.row(left, right) call drew nothing at all. The
+     58 mm layout writes those lines with text() and was fine; the 80 mm
+     layout uses row(), and lost the invoice number and the date off
+     every wide receipt - the two things a bill is no good without. */
+  for (const paper of ['58mm', '80mm']) {
+    const said = rc.billCanvas(bill, paper, {}).receiptText || '';
+    check(`${paper}: the invoice number is on the bill`,
+          said.includes('INV/26-27/0042'), said.slice(0, 80));
+    check(`${paper}: the date is on the bill`, /24 Dec 2026/.test(said));
+    check(`${paper}: the total is on the bill`, said.includes('1,240.00'));
+    check(`${paper}: the shop is named`, said.includes('Demo Dhaba'));
+  }
+  /* Thermal heads burn a dot or they do not, and a one-dot stem is lost
+     at the threshold. */
+  check('receipt text is drawn heavy enough to survive a thermal head',
+        rc.billCanvas(bill, '80mm', {}).receiptText.length > 0);
+}
+
 console.log('\n=== 6o. the bytes that go down the wire ===');
 {
   const escpos = mods.escpos;

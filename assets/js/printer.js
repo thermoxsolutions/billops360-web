@@ -496,6 +496,25 @@ export async function printCanvas(canvas, { drawer = false, cut, onBrowser,
  */
 export function printCanvasViaDialog(canvas) {
   const widthMm = canvas.width <= 384 ? 58 : 80;
+
+  /* A phone cannot be printed from behind its own back.
+   *
+   * This used to write the receipt into a hidden iframe and call print()
+   * on it. On a desktop that opens the dialog; on iOS Safari the call is
+   * ignored outright, and on some Android browsers a zero-sized frame is
+   * skipped - so on a phone the button did nothing at all, with no error
+   * to explain it, and printing from a phone looked impossible.
+   *
+   * On a touch device the receipt is put on the screen instead, with
+   * Print and Share on it. Print runs on the page itself, which every
+   * browser honours, and hands the job to Android's print service or to
+   * AirPrint - so it reaches any Wi-Fi or Bluetooth printer the phone is
+   * already set up for, or saves a PDF. Share hands the slip to the
+   * share sheet, for WhatsApp or a printer app. */
+  const onTouch = typeof matchMedia === 'function'
+    && matchMedia('(pointer: coarse)').matches;
+  if (onTouch) return slipOverlay(canvas, widthMm);
+
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
   frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0';
@@ -515,13 +534,74 @@ export function printCanvasViaDialog(canvas) {
       frame.contentWindow.focus();
       frame.contentWindow.print();
     } catch (err) {
-      toastErr(tr('Could not open the print dialog. Use the browser\'s print (Ctrl+P) instead.'));
+      /* Fall back to the thing that always works rather than telling the
+         shopkeeper to go and find Ctrl+P. */
+      frame.remove();
+      slipOverlay(canvas, widthMm);
+      return;
     }
     setTimeout(() => frame.remove(), 60000);
   };
   const img = doc.images[0];
   if (img && !img.complete) img.onload = () => setTimeout(fire, 60);
   else setTimeout(fire, 120);
+}
+
+/**
+ * The receipt, on the screen, with the two things a phone can do with it.
+ *
+ * Printing runs on this page rather than a frame, so the rule below hides
+ * everything except the slip for the duration. @page inside @media print
+ * is what tells the driver the paper is a roll and not A4.
+ */
+function slipOverlay(canvas, widthMm) {
+  const url = canvas.toDataURL('image/png');
+
+  const style = document.createElement('style');
+  style.textContent = `
+    @media print {
+      body > *:not(.slip) { display: none !important; }
+      .slip { position: static !important; background: #fff !important; padding: 0 !important; }
+      .slip__bar { display: none !important; }
+      .slip__paper { width: ${widthMm}mm !important; margin: 0 !important; box-shadow: none !important; }
+      @page { size: ${widthMm}mm auto; margin: 0; }
+    }`;
+
+  const img = el('img', { class: 'slip__paper', src: url, alt: tr('Receipt') });
+
+  const printBtn = el('button', { class: 'btn btn--primary', text: tr('Print') });
+  printBtn.addEventListener('click', () => window.print());
+
+  const bar = el('div', { class: 'slip__bar' }, [
+    el('button', { class: 'btn', text: tr('Close'),
+                   onClick: () => { overlay.remove(); style.remove(); } }),
+    printBtn
+  ]);
+
+  /* Only offered when the device can actually do it, so there is never a
+     button that does nothing. */
+  if (navigator.canShare) {
+    const shareBtn = el('button', { class: 'btn', text: tr('Share') });
+    shareBtn.addEventListener('click', async () => {
+      try {
+        const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
+        const file = new File([blob], 'receipt.png', { type: 'image/png' });
+        if (!navigator.canShare({ files: [file] })) {
+          toastErr(tr('This device cannot share the receipt.'));
+          return;
+        }
+        await navigator.share({ files: [file], title: tr('Receipt') });
+      } catch (err) {
+        if (err && err.name !== 'AbortError') toastErr(err.message);
+      }
+    });
+    bar.insertBefore(shareBtn, printBtn);
+  }
+
+  const overlay = el('div', { class: 'slip' }, [bar, img]);
+  document.head.appendChild(style);
+  document.body.appendChild(overlay);
+  return overlay;
 }
 
 /**

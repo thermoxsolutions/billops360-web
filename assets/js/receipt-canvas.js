@@ -36,6 +36,17 @@ function lineAmount(item) {
 
 const FONT = '"Noto Sans", "Noto Sans Devanagari", system-ui, sans-serif';
 
+/* Thermal heads are not screens.
+ *
+ * A head burns a dot or it does not - there is no grey - so the canvas is
+ * reduced to black and white at a threshold, and every anti-aliased edge
+ * falls on one side of it. At normal weight the thin parts of a letter
+ * are about one dot wide at this size, and the threshold eats them: what
+ * comes off the roll is broken, faint, and hard to read across a counter
+ * even though it looked perfect on screen. Medium weight puts two dots
+ * in every stem, which survives. */
+const WEIGHT = '500';
+
 /* Thermal paper is the scarce thing here. A receipt that runs to a foot of
    roll for three items is both expensive and hard to read: the eye has to
    travel too far between an item and its amount. Tight leading and real
@@ -78,7 +89,7 @@ function sheet(width) {
     canvas,
     get y() { return y; },
 
-    font(size, weight = 'normal') {
+    font(size, weight = WEIGHT) {
       currentFont = `${weight} ${size}px ${FONT}`;
       ctx.font = currentFont;
       ctx.textBaseline = 'top';
@@ -90,7 +101,7 @@ function sheet(width) {
        columns to the figures a shop really prints: a tea stall billing in
        tens does not need the column width a jeweller does, and that spare
        width is what lets the optional columns fit. */
-    measure(text, size, weight = 'normal') {
+    measure(text, size, weight = WEIGHT) {
       const was = ctx.font;
       api.font(size, weight);
       const w = ctx.measureText(String(text === undefined ? '' : text)).width;
@@ -104,7 +115,7 @@ function sheet(width) {
        customer's receipt because nothing could read one back. */
     transcript: [],
 
-    text(value, { size = 22, weight = 'normal', align = 'left', indent = 0 } = {}) {
+    text(value, { size = 22, weight = WEIGHT, align = 'left', indent = 0 } = {}) {
       const str = String(value === undefined || value === null ? '' : value);
       api.font(size, weight);
       const maxWidth = width - pad * 2 - indent;
@@ -124,7 +135,7 @@ function sheet(width) {
     },
 
     /** Label on the left, value hard right, on one line. */
-    row(left, right, { size = 22, weight = 'normal' } = {}) {
+    row(left, right, { size = 22, weight = WEIGHT } = {}) {
       api.font(size, weight);
       const lineHeight = Math.round(size * LEADING);
       grow(lineHeight + 2);
@@ -138,6 +149,7 @@ function sheet(width) {
       if (leftStr !== String(left) && leftStr) leftStr += '…';
       ctx.fillText(leftStr, pad, y);
       ctx.fillText(rightStr, width - pad - rightW, y);
+      api.transcript.push(rightStr ? leftStr + '  ' + rightStr : leftStr);
       y += lineHeight;
     },
 
@@ -155,7 +167,7 @@ function sheet(width) {
      * its column continues on the next line and the amount stays on the
      * first, where the eye looks for it.
      */
-    cols(cells, { size = 20, weight = 'normal', wrapAt = -1 } = {}) {
+    cols(cells, { size = 20, weight = WEIGHT, wrapAt = -1 } = {}) {
       api.font(size, weight);
       const lineHeight = Math.round(size * LEADING);
 
@@ -241,8 +253,6 @@ function sheet(width) {
     gap(px = 8) { grow(px); y += px; },
 
     /** Trim the canvas to what was actually drawn, on a white page. */
-    row(text) { api.transcript.push(String(text)); },
-
     finish(tailPx = 16) {
       grow(tailPx);
       y += tailPx;
