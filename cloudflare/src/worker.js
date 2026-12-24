@@ -373,14 +373,19 @@ export default {
         return reply({ ok: false, code: 'FORBIDDEN',
                        message: 'Demo setup is not enabled.', data: null });
       }
-      const existing = await dir(env).tenants();
-      if (existing.filter((id) => id !== ADMIN_TENANT).length) {
+      const tenantId = 'TNT-DEMO01';
+      const email = 'demo@billops360.test';
+      /* The door shuts for good once a real shop exists, so the variable
+         can be left switched on without risk. The demo shop itself is not
+         a real shop: if it is the only one here, this still runs, and
+         seedDemo repairs it rather than creating a second one. */
+      const existing = (await dir(env).tenants())
+        .filter((id) => id !== ADMIN_TENANT && id !== tenantId);
+      if (existing.length) {
         return reply({ ok: false, code: 'FORBIDDEN',
                        message: 'This account already has a shop. Setup is closed.',
                        data: null });
       }
-      const tenantId = 'TNT-DEMO01';
-      const email = 'demo@billops360.test';
       /* A password made here and handed back once, for a demo shop
          only. Nobody's real password is involved. */
       const password = 'Demo-' + crypto.randomUUID().slice(0, 12);
@@ -392,6 +397,12 @@ export default {
       await d.put('tenant', tenantId, tenantId);
       await d.put('shop', tenantId, tenantId);
       await d.put('email', email, tenantId);
+      if (made.repaired) {
+        /* Nothing was created, so no password was set and none is handed
+           back - the one already in use still stands. */
+        return reply({ ok: true, code: 'OK', message: made.message,
+                       data: { tenant_id: tenantId, email, repaired: true } });
+      }
       return reply({ ok: true, code: 'OK', message: 'Demo shop created.',
                      data: { tenant_id: tenantId, email, password, seeded: made.made } });
     }
