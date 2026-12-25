@@ -572,7 +572,7 @@ function kotHtml(kot, size) {
   ${kot.waiter_name ? `<div class="kv"><span>Waiter</span><span>${escapeHtml(kot.waiter_name)}</span></div>` : ''}
   <div class="rule"></div>
   ${items.map((i) => `<div class="item"><span class="q">${fmtQty(i.qty)}</span><span>${escapeHtml(i.name)}</span></div>
-    ${i.notes ? `<div class="note">** ${escapeHtml(i.notes)}</div>` : ''}`).join('')}
+    ${(i.note || i.notes) ? `<div class="note">** ${escapeHtml(i.note || i.notes)}</div>` : ''}`).join('')}
   <div class="rule"></div>
   ${kot.notes ? `<div class="note" style="padding-left:0">${escapeHtml(kot.notes)}</div>` : ''}
   <div style="height:8mm"></div>

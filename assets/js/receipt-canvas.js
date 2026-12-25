@@ -636,7 +636,12 @@ export function kotCanvas(kot, size = '80mm') {
     for (const addon of item.addons || []) {
       p.text('   + ' + (addon.name || addon), { size: S.s });
     }
-    if (item.notes) p.text('   ** ' + item.notes, { size: S.s, weight: 'bold' });
+    /* The server calls an item's instruction `note`. Two of the three
+       KOT templates asked for `notes`, so "no onion" reached the
+       kitchen on a thermal printer and nowhere else. Both names are
+       read now, in case a caller builds its own ticket. */
+    const itemNote = item.note || item.notes;
+    if (itemNote) p.text('   ** ' + itemNote, { size: S.s, weight: 'bold' });
   }
 
   if (kot.notes) { p.rule(); p.text(tr('Note') + ': ' + kot.notes, { size: S.b, weight: 'bold' }); }

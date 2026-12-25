@@ -1,0 +1,271 @@
+/**
+ * Everything that reaches paper, on every width.
+ *
+ * Printing is where this app has been bitten hardest and where a fault
+ * is hardest to notice: nothing throws, the slip simply comes out
+ * wrong, and whoever is holding it is a customer rather than a tester.
+ * The HSN block printed NA 0.00 0% 0.00 on every GST bill for weeks. An
+ * 80mm bill lost its invoice number because one method was defined over
+ * another. The A4 setting was offered for months with no A4 template
+ * behind it at all.
+ *
+ * So: every slip the app can print, at 58mm, 80mm and A4 where each
+ * applies, in all four designs, checked for the things that matter -
+ * the paper it declares, the figures on it, and that nothing came out
+ * as undefined or NaN.
+ */
+import { JSDOM } from 'jsdom';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.join(here, '..');
+const jsDir = pathToFileURL(path.join(root, 'assets', 'js')).href;
+
+const dom = new JSDOM(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), {
+  url: 'https://thermoxsolutions.github.io/billops360-web/',
+  pretendToBeVisual: true,
+  runScripts: 'outside-only'
+});
+const { window } = dom;
+global.window = window;
+global.document = window.document;
+Object.defineProperty(global, 'navigator', {
+  value: window.navigator, configurable: true, writable: true
+});
+global.location = window.location;
+global.localStorage = window.localStorage;
+global.HTMLElement = window.HTMLElement;
+global.Node = window.Node;
+global.Event = window.Event;
+global.getComputedStyle = window.getComputedStyle.bind(window);
+global.requestAnimationFrame = (fn) => setTimeout(fn, 0);
+global.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+window.matchMedia = global.matchMedia;
+
+let pass = 0;
+let fail = 0;
+const check = (name, ok, extra) => {
+  if (ok) { pass++; console.log('  PASS  ' + name); }
+  else {
+    fail++;
+    console.log('  FAIL  ' + name + (extra !== undefined ? ' -> ' + JSON.stringify(extra) : ''));
+  }
+};
+
+const print = await import(`${jsDir}/print.js`);
+const text = await import(`${jsDir}/escpos-text.js`);
+
+/* Nothing on a slip may read as a hole where a number should be. */
+const HOLES = /undefined|NaN|\[object |null,|>null</;
+function clean(name, html) {
+  check(`${name} has no holes in it`, !HOLES.test(html),
+        (html.match(/.{0,40}(undefined|NaN|\[object )/) || [''])[0]);
+}
+
+/* ======================================================================
+ * The bill
+ * ==================================================================== */
+console.log('\n=== the bill ===');
+
+const BILL = {
+  bill: {
+    invoice_no: 'INV/26-27/0042', net_amount: 1234.5, gross_amount: 1150,
+    taxable_amount: 1046.19, round_off: 0.31, cash_amount: 1500,
+    change_amount: 265.5, customer_name: 'Asha Traders',
+    customer_mobile: '9811100002', customer_gstin: '09AAAAA0000A1Z5',
+    created_at: '2026-12-25T10:30:00.000Z', table_name: 'T4'
+  },
+  items: [
+    { name: 'Amul Butter 100g', qty: 2, unit: 'pcs', rate: 62, line_total: 138.88,
+      hsn_code: '0405', gst_rate: 12, taxable_value: 124, cgst_amount: 7.44,
+      sgst_amount: 7.44 },
+    { name: 'Tata Tea Gold 500g — premium leaf blend', qty: 1, unit: 'pkt',
+      rate: 285, line_total: 336.3, hsn_code: '0902', gst_rate: 18,
+      taxable_value: 285, cgst_amount: 25.65, sgst_amount: 25.65 }
+  ],
+  print: {
+    business: { name: 'Demo Dhaba', legal_name: 'Demo Dhaba Pvt Ltd',
+                address: '12 Mall Road', city: 'Shimla', pincode: '171001',
+                mobile: '9800000000', gstin: '09AAAAA0000A1Z5',
+                state_name: 'Uttar Pradesh' },
+    tax_breakup: { taxable: 1046.19, cgst: 33.09, sgst: 33.09, is_interstate: false },
+    hsn_summary: [
+      { hsn_code: '0405', gst_rate: 12, taxable_value: 124, cgst_amount: 7.44,
+        sgst_amount: 7.44, igst_amount: 0, cess_amount: 0 },
+      { hsn_code: '0902', gst_rate: 18, taxable_value: 285, cgst_amount: 25.65,
+        sgst_amount: 25.65, igst_amount: 0, cess_amount: 0 }
+    ],
+    amount_in_words: 'One thousand two hundred thirty four and fifty paise only',
+    terms: 'Goods once sold are not taken back.'
+  }
+};
+
+for (const size of ['58mm', '80mm']) {
+  for (const design of print.RECEIPT_THEMES) {
+    const html = print.receiptHtml(BILL, size, design);
+    const label = `${size} ${design.toLowerCase()}`;
+    check(`${label}: printed on ${size} paper`,
+          new RegExp(`@page\\s*\\{\\s*size:\\s*${size} auto`).test(html),
+          (html.match(/@page[^}]*}/) || [''])[0]);
+    check(`${label}: carries the total`, html.includes('1234.50'));
+    check(`${label}: carries the invoice number`, html.includes('INV/26-27/0042'));
+    check(`${label}: names the long item in full`, html.includes('premium leaf blend'));
+    clean(label, html);
+  }
+}
+
+{
+  const a4 = print.invoiceA4Html(BILL);
+  check('A4: printed on A4', /@page\s*\{\s*size:\s*A4/.test(a4));
+  check('A4: carries the total', a4.includes('1234.50'));
+  check('A4: both parties are named',
+        a4.includes('Demo Dhaba') && a4.includes('Asha Traders'));
+  check('A4: the buyer\u2019s GSTIN is on it', a4.includes('09AAAAA0000A1Z5'));
+  check('A4: the tax is in columns', /CGST/.test(a4) && /SGST/.test(a4));
+  check('A4: the amount is written out', /One thousand two hundred/.test(a4));
+  check('A4: the terms are carried', /not taken back/.test(a4));
+  clean('A4', a4);
+
+  /* A sale to another state is a different invoice, not the same one
+     with a different number in it. */
+  const inter = JSON.parse(JSON.stringify(BILL));
+  inter.print.tax_breakup = { taxable: 1046.19, igst: 66.18, is_interstate: true };
+  const igst = print.invoiceA4Html(inter);
+  check('A4: an interstate sale shows IGST and not CGST',
+        /IGST/.test(igst) && !/>CGST</.test(igst));
+}
+
+/* ======================================================================
+ * As characters, which is the quick way
+ * ==================================================================== */
+console.log('\n=== the same bill, as characters ===');
+for (const size of ['58mm', '80mm']) {
+  const bytes = text.billText(BILL, size, { cut: true });
+  check(`${size}: the bill encodes`, bytes instanceof Uint8Array && bytes.length > 0,
+        bytes === null ? 'fell back to a picture' : (bytes && bytes.length));
+  if (bytes) {
+    const flat = Array.from(bytes);
+    check(`${size}: it is cut at the end`,
+          flat.slice(-4).join(',') === '29,86,66,0', flat.slice(-4));
+    const body = Buffer.from(bytes).toString('latin1');
+    /* Printed with Indian grouping, which is the point of money(). */
+    check(`${size}: the total is on it`, body.includes('1,234.50'), body.slice(-200));
+  }
+}
+{
+  /* Devanagari has no place in a Latin code page, and the printer must
+     be handed a picture instead of nonsense. */
+  const hindi = JSON.parse(JSON.stringify(BILL));
+  hindi.items[0].name = '\u0906\u091f\u093e 1 \u0915\u093f\u0932\u094b';
+  check('a Hindi item name falls back to a picture rather than printing rubbish',
+        text.billText(hindi, '80mm', {}) === null);
+}
+
+/* ======================================================================
+ * The kitchen, the gate, the bus, the khata
+ * ==================================================================== */
+console.log('\n=== the other slips ===');
+
+const KOT = {
+  kot_no: 'KOT-0007', station: 'KITCHEN', table_name: 'T4', kot_round: 2,
+  created_at: '2026-12-25T10:31:00.000Z', waiter_name: 'Ravi',
+  /* `note`, singular, is what the server sends on a KOT item. */
+  items: [{ qty: 2, name: 'Paneer Tikka', note: 'less spicy' },
+          { qty: 1, name: 'Butter Naan' }],
+  note: 'Table is in a hurry'
+};
+for (const size of ['58mm', '80mm']) {
+  const bytes = text.kotText(KOT, size, { cut: true });
+  check(`${size}: the kitchen ticket encodes`, bytes instanceof Uint8Array && bytes.length > 0);
+  const body = bytes ? Buffer.from(bytes).toString('latin1') : '';
+  check(`${size}: the cook can read the quantity and the dish`,
+        body.includes('Paneer Tikka') && body.includes('2 x'), body.slice(0, 120));
+  check(`${size}: a special instruction is on it`, body.includes('less spicy'));
+}
+
+const TICKET = {
+  business_name: 'Shimla Roadways', address: 'ISBT Tutikandi',
+  ticket_no: 'BT-20261225-0001', trip_no: 'TR-1', bus_reg_no: 'HP01A1234',
+  depart_at: '07:30', from_stop: 'Shimla ISBT', to_stop: 'Solan',
+  seat_nos: '1A,1B', passenger_name: 'Asha', conductor_name: 'Ravi',
+  issued_display: '25-12-2026 07:28 AM',
+  lines: [{ fare_type: 'ADULT', qty: 2, rate: 70, amount: 140 }],
+  fare_total: 140, discount: 0, total_fare: 140, payment_mode: 'CASH'
+};
+for (const size of ['58mm', '80mm']) {
+  const bytes = text.busTicketText(TICKET, size, { cut: true });
+  check(`${size}: the bus ticket encodes`, bytes instanceof Uint8Array && bytes.length > 0);
+  const body = bytes ? Buffer.from(bytes).toString('latin1') : '';
+  check(`${size}: the journey is on it`,
+        body.includes('Shimla ISBT') && body.includes('Solan'));
+  check(`${size}: the seat is on it`, body.includes('1A,1B'));
+  check(`${size}: the fare is on it`, body.includes('140'));
+}
+
+const RECEIPT = {
+  receipt_no: 'RCPT-20261225-0004', customer_name: 'Udhaar Lal',
+  customer_mobile: '9811100001', amount: 2500, mode: 'BANK',
+  balance_before: 7000, balance_after: 4500, received_by: 'Ravi',
+  at: '2026-12-25T11:00:00.000Z',
+  business: { name: 'Demo Dhaba', address: '12 Mall Road', mobile: '9800000000' }
+};
+for (const size of ['58mm', '80mm', 'A4']) {
+  const html = print.paymentReceiptHtml(RECEIPT, size);
+  check(`${size}: the khata receipt carries its number`, html.includes('RCPT-20261225-0004'));
+  check(`${size}: it says what was taken`, html.includes('2500.00'));
+  check(`${size}: and what is still owed`, html.includes('4500.00'));
+  check(`${size}: it says who took it`, html.includes('Ravi'));
+  const paper = size === 'A4' ? /@page\s*\{\s*size:\s*A4/ : new RegExp(`size:\\s*${size} auto`);
+  check(`${size}: on the right paper`, paper.test(html), (html.match(/@page[^}]*}/) || [''])[0]);
+  clean(`khata ${size}`, html);
+}
+{
+  const bytes = text.paymentReceiptText(RECEIPT, '58mm', { cut: true });
+  check('the khata receipt encodes as characters too',
+        bytes instanceof Uint8Array && bytes.length > 0);
+  const body = bytes ? Buffer.from(bytes).toString('latin1') : '';
+  check('and carries the figure that matters', body.includes('2,500') || body.includes('2500'),
+        body.slice(0, 200));
+}
+
+/* ======================================================================
+ * Nothing is wider than its paper
+ * ==================================================================== */
+console.log('\n=== nothing runs off the roll ===');
+{
+  /* A character printer wraps at a fixed column count. A line longer
+     than that comes out broken across two, which is how a total ends
+     up on a line of its own with nothing beside it. */
+  const widths = { '58mm': 32, '80mm': 48 };
+  for (const [size, cols] of Object.entries(widths)) {
+    for (const [what, bytes] of [['bill', text.billText(BILL, size, {})],
+                                 ['kitchen ticket', text.kotText(KOT, size, {})],
+                                 ['bus ticket', text.busTicketText(TICKET, size, {})],
+                                 ['khata receipt', text.paymentReceiptText(RECEIPT, size, {})]]) {
+      if (!bytes) { check(`${size} ${what}: encoded`, false, 'fell back'); continue; }
+      /* The commands and their parameters, taken off by name - a
+         blanket \x1b. leaves the parameter byte behind and every line
+         then measures one character too long. */
+      const lines = Buffer.from(bytes).toString('latin1')
+        .replace(/\x1b@/g, '')
+        .replace(/\x1b[Ea!tM-]./g, '')
+        .replace(/\x1b7.../g, '')
+        .replace(/\x1bd./g, '')
+        .replace(/\x1d[!B]./g, '')
+        .replace(/\x1dV.{0,2}/g, '')
+        .split('\n')
+        .map((l) => l.replace(/[\x00-\x1f]/g, ''));
+      const over = lines.filter((l) => l.length > cols);
+      check(`${size} ${what}: every line fits ${cols} columns`, over.length === 0,
+            over.slice(0, 2));
+    }
+  }
+}
+
+console.log('');
+console.log('==========================================');
+console.log(`  PRINT: PASSED ${pass}  FAILED ${fail}`);
+console.log('==========================================');
+process.exit(fail ? 1 : 0);

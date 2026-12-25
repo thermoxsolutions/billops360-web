@@ -1489,12 +1489,18 @@ async function renderDeliveries(mount, params, ctx) {
     );
 
     clear(list);
-    if (!data.orders.length) {
+    /* Every other screen reads its rows through a helper that tolerates
+       an answer without them. This one went straight for .length, so a
+       reply of any other shape - an older server, a partial failure, a
+       cached answer - took the screen out with a type error instead of
+       showing an empty day. */
+    const orders = Array.isArray(data.orders) ? data.orders : [];
+    if (!orders.length) {
       list.appendChild(emptyState(tr('No deliveries today.'),
         tr('Orders with an address on them show up here.')));
       return;
     }
-    for (const o of data.orders) list.appendChild(row(o, data.me));
+    for (const o of orders) list.appendChild(row(o, data.me));
   }
 
   function stat(label, n) {

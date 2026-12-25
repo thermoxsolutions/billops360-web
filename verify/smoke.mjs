@@ -246,6 +246,9 @@ const RESPONSES = {
                     must_reset: false, is_super_admin: false },
   customers_list: { customers: [] },
   parking_live_list: { tickets: [] },
+  delivery_list: { orders: [], counts: {}, me: 'U1' },
+  kds_feed: { kots: [] },
+  wa_logs: { logs: [] },
   bus_trips_list: { trips: [] },
   bus_routes_list: { routes: [] },
   bus_fleet_list: { buses: [] },
@@ -643,6 +646,12 @@ for (const [route, probe] of [['dashboard', '.hero'], ['retail', '.pos'],
                               ['dining', '.tables-grid'],
                               ['parking', '.card'],
                               ['bus', '.tabs'],
+                              ['kds', '.card, .empty, .kds'],
+                              ['deliveries', '.card, .empty, .table-wrap'],
+                              ['customers', '.table-wrap, .empty'],
+                              ['bills', '.table-wrap, .empty'],
+                              ['shift', '.card, .empty'],
+                              ['whatsapp', '.card, .empty, .tabs'],
                               ['reports', '.tabs'],
                               ['settings', '.set-layout'],
                               ['staff', '.table-wrap, .empty']]) {
@@ -750,8 +759,12 @@ console.log('\n=== 6c. no literal nulls rendered ===');
   check('appendAll skips falsy children', probe.textContent === 'a' &&
         probe.querySelectorAll('b').length === 1, probe.textContent);
 
+  /* Every screen the app registers, not a chosen few: a screen left
+     out of this list is a screen nobody looks at until a shopkeeper
+     does. */
   for (const route of ['dashboard', 'retail', 'products', 'customers', 'dining',
-                       'parking', 'bus', 'reports', 'settings', 'staff', 'bills', 'shift']) {
+                       'kds', 'deliveries', 'parking', 'bus', 'reports', 'settings',
+                       'staff', 'bills', 'shift', 'whatsapp']) {
     window.location.hash = '#/' + route;
     window.dispatchEvent(new window.Event('hashchange'));
     await new Promise((r) => setTimeout(r, 200));

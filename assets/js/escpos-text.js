@@ -453,8 +453,13 @@ export function busTicketText(t, size, opts = {}) {
 
   line('='.repeat(cols));
   raw(CMD.center);
-  if (t.conductor_name) line('Conductor: ' + t.conductor_name);
-  line('Keep this ticket until you get off.');
+  /* Wrapped, because a 58mm roll is 32 characters wide and this line is
+     longer than that - it came out broken across two with the tail
+     hanging on its own. */
+  if (t.conductor_name) {
+    for (const l of wrap('Conductor: ' + t.conductor_name, cols)) line(l);
+  }
+  for (const l of wrap('Keep this ticket until you get off.', cols)) line(l);
 
   if (failed) return null;
   raw([ESC, 0x64, opts.feedLines === undefined ? 4 : opts.feedLines]);
