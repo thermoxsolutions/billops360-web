@@ -28,7 +28,7 @@ import {
   normalizeMobile, prettyMobile, todayStr
 } from './core.js';
 import { icon } from './icons.js';
-import { printBusTicket } from './print.js';
+import { printBusTicket, printNode } from './print.js';
 
 function list(data, key) {
   if (!data) return [];
@@ -718,10 +718,9 @@ async function manifestDialog(tripId) {
   }
   const rows = list(data, 'passengers');
 
-  modal({
-    title: tr('Who is on board'),
-    width: '680px',
-    body: el('div', {}, [
+  /* This is the sheet a conductor is asked for at a check post, so it
+     has to be able to leave the screen. */
+  const sheetBody = el('div', {}, [
       el('div', { class: 'grid grid--stats mb-3' }, [
         el('div', { class: 'mini' }, [
           el('p', { class: 'mini__label', text: tr('Passengers') }),
@@ -747,8 +746,17 @@ async function manifestDialog(tripId) {
           ? (r) => cancelTicketDialog(r, () => manifestDialog(tripId))
           : null
       })
-    ]),
-    actions: [{ label: tr('Close'), class: 'btn--ghost' }]
+  ]);
+
+  modal({
+    title: tr('Who is on board'),
+    width: '680px',
+    body: sheetBody,
+    actions: [
+      { label: tr('Close'), class: 'btn--ghost' },
+      { label: tr('Print'), class: 'btn--primary',
+        onClick: () => printNode(sheetBody, tr('Who is on board')) }
+    ]
   });
 }
 
@@ -820,9 +828,7 @@ async function closeTripDialog(trip, onDone) {
 
 function waybillDialog(w) {
   const rows = Object.keys(w.by_payment_mode || {});
-  modal({
-    title: tr('Trip {no} closed', { no: w.trip_no }),
-    body: el('div', {}, [
+  const body = el('div', {}, [
       el('div', { class: 'grid grid--stats mb-3' }, [
         el('div', { class: 'mini' }, [
           el('p', { class: 'mini__label', text: tr('Tickets') }),
@@ -848,8 +854,16 @@ function waybillDialog(w) {
             el('span', { text: k }), el('strong', { text: money(w.by_payment_mode[k]) })
           ])))
       ]) : null
-    ]),
-    actions: [{ label: tr('Done'), class: 'btn--primary' }]
+  ]);
+
+  modal({
+    title: tr('Trip {no} closed', { no: w.trip_no }),
+    body: body,
+    actions: [
+      { label: tr('Print the waybill'), class: 'btn--ghost',
+        onClick: () => printNode(body, tr('Trip {no}', { no: w.trip_no })) },
+      { label: tr('Done'), class: 'btn--primary' }
+    ]
   });
 }
 

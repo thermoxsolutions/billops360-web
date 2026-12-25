@@ -16,6 +16,7 @@ import {
   normalizeMobile, prettyMobile, fmtDateTime, todayStr, download
 } from './core.js';
 import { icon } from './icons.js';
+import { printPaymentReceipt, printNode } from './print.js';
 import { STATE_OPTIONS, UNIT_OPTIONS } from './consts.js';
 
 const GST_RATES = [0, 0.25, 3, 5, 12, 18, 28];
@@ -459,8 +460,13 @@ function supplierDialog(existing, onSave) {
       { label: tr('Cancel'), class: 'btn--ghost' },
       { label: tr('Save'), class: 'btn--primary', onClick: async (close) => {
           if (!name.value.trim()) { showErr(error, tr('Enter a name.')); return; }
-          const mob = mobile.value.trim() ? normalizeMobile(mobile.value) : '';
-          if (mobile.value.trim() && !mob) { showErr(error, tr('That mobile does not look right.')); return; }
+          if (!mobile.value.trim()) {
+            showErr(error, tr('A mobile number is needed. It is how this customer is told apart from another of the same name.'));
+            mobile.focus();
+            return;
+          }
+          const mob = normalizeMobile(mobile.value);
+          if (!mob) { showErr(error, tr('That mobile does not look right.')); mobile.focus(); return; }
           try {
             await api.request('supplier_save', {
               supplier_id: s.supplier_id || '',
@@ -591,6 +597,13 @@ async function customerSheet(customer, onChange) {
           class: 'btn btn--primary btn--sm', text: tr('Take payment'),
           onClick: () => paymentDialog(customer, due, () => { dialog.close(true); onChange(); })
         }) : null,
+        /* A customer who asks to see their hisaab wants to take it away
+           with them, which until now meant a photograph of a screen. */
+        el('button', {
+          class: 'btn btn--sm',
+          onClick: () => printNode(dialog.content,
+            tr('Statement \u00b7 {name}', { name: customer.name }))
+        }, [icon('print', 15), tr('Print the statement')]),
         can('customer_save') ? el('button', {
           class: 'btn btn--sm', text: tr('Edit'),
           onClick: () => { dialog.close(null); customerDialog(customer, onChange); }
@@ -623,7 +636,7 @@ function paymentDialog(customer, due, onDone) {
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
 
   modal({
-    title: `Payment \u00B7 ${customer.name}`, width: '420px',
+    title: tr('Payment \u00b7 {name}', { name: customer.name }), width: '420px',
     body: el('div', {}, [
       error,
       el('p', { class: 'modal__text', text: tr('Credit outstanding: {amount}', { amount: money(due) }) }),
@@ -635,11 +648,16 @@ function paymentDialog(customer, due, onDone) {
           const amt = Number(amount.value);
           if (!Number.isFinite(amt) || amt <= 0) { showErr(error, tr('Enter an amount.')); return; }
           try {
-            await api.request('khata_payment', {
+            const res = await api.request('khata_payment', {
               customer_id: customer.customer_id, amount: round2(amt), mode: mode.value
             });
             toastOk(tr('Payment saved.'));
-            close(true); onDone();
+            close(true);
+            /* The server has always built this receipt and the screen
+               used to drop it. Somebody handing over five thousand
+               rupees against a running account expects a slip. */
+            if (res && res.receipt) printPaymentReceipt(res.receipt);
+            onDone();
           } catch (err) { showErr(error, err.message); }
         } }
     ]
@@ -649,7 +667,12 @@ function paymentDialog(customer, due, onDone) {
 function customerDialog(existing, onSave) {
   const c = existing || {};
   const name = input({ value: c.name || '' });
-  const mobile = input({ type: 'tel', value: c.mobile || '' });
+  /* The server requires this and always has - it is how a customer is
+     told apart from another of the same name, and how a reminder ever
+     reaches them. The form used to treat it as optional, so adding a
+     customer without one failed with a message about a 10-digit number
+     and no clue which field it meant. */
+  const mobile = input({ type: 'tel', value: c.mobile || '', required: 'required' });
   const email = input({ type: 'email', value: c.email || '' });
   const gstin = input({ value: c.gstin || '', style: 'text-transform:uppercase' });
   const stateCode = select([{ value: '', label: tr('State') }].concat(STATE_OPTIONS),
@@ -668,7 +691,7 @@ function customerDialog(existing, onSave) {
   });
 
   modal({
-    title: existing ? 'Customer edit' : tr('New customer'), width: '560px',
+    title: existing ? tr('Edit customer') : tr('New customer'), width: '560px',
     body: el('div', {}, [
       error,
       field(tr('Name'), name),
@@ -687,8 +710,13 @@ function customerDialog(existing, onSave) {
       { label: tr('Cancel'), class: 'btn--ghost' },
       { label: tr('Save'), class: 'btn--primary', onClick: async (close) => {
           if (!name.value.trim()) { showErr(error, tr('Enter a name.')); return; }
-          const mob = mobile.value.trim() ? normalizeMobile(mobile.value) : '';
-          if (mobile.value.trim() && !mob) { showErr(error, tr('That mobile does not look right.')); return; }
+          if (!mobile.value.trim()) {
+            showErr(error, tr('A mobile number is needed. It is how this customer is told apart from another of the same name.'));
+            mobile.focus();
+            return;
+          }
+          const mob = normalizeMobile(mobile.value);
+          if (!mob) { showErr(error, tr('That mobile does not look right.')); mobile.focus(); return; }
           try {
             await api.request('customer_save', {
               customer_id: c.customer_id || '',
@@ -712,6 +740,9 @@ function customerDialog(existing, onSave) {
  * ==================================================================== */
 
 export function install() {
+  /* The title is a key, not a sentence: app.js puts it through the
+     translator when it draws the header. Wrapping it here would hand
+     tr() a function and print one. */
   registerView('PRODUCTS', {
     title: 'Products & Stock', guard: 'products_list', render: renderProducts
   });

@@ -1007,12 +1007,12 @@ async function renderShift(mount, params, ctx) {
         ])
       ]),
       el('div', { class: 'grid grid--stats mb-3' }, [
-        statTile('Opening cash', d.opening || money(x && x.opening_cash)),
-        statTile('Cash sale', d.cash || money(t.cash)),
+        statTile(tr('Opening cash'), d.opening || money(x && x.opening_cash)),
+        statTile(tr('Cash sale'), d.cash || money(t.cash)),
         statTile(tr('UPI'), d.upi || money(t.upi)),
         statTile(tr('Card'), d.card || money(t.card)),
         statTile(tr('Credit'), d.credit || money(t.credit)),
-        statTile('Kharcha', d.expenses || money(t.expense_total)),
+        statTile(tr('Expenses'), d.expenses || money(t.expense_total)),
         statTile(tr('Should be in the drawer'), d.expected || money(x && x.expected_cash)),
         statTile(tr('Net sale'), d.net || money(t.net))
       ]),
@@ -1020,8 +1020,8 @@ async function renderShift(mount, params, ctx) {
         can('shift_expense') ? el('button', {
           class: 'btn', text: tr('Expense / cash entry'), onClick: () => expenseDialog(shift, draw)
         }) : null,
-        el('button', { class: 'btn', onClick: () => printNode(body, 'X Report') },
-           [icon('print', 15), 'X report print']),
+        el('button', { class: 'btn', onClick: () => printNode(body, tr('X report')) },
+           [icon('print', 15), tr('Print the X report')]),
         can('shift_close') ? el('button', {
           class: 'btn btn--danger', text: tr('Close shift (Z report)'),
           onClick: () => closeShiftDialog(shift, x, draw)
@@ -1122,6 +1122,50 @@ async function renderShift(mount, params, ctx) {
     });
   }
 
+  /**
+   * The Z report, shown and printable.
+   *
+   * A shift that closes without producing anything to hold is a shift
+   * nobody can file. This is the sheet that goes in the folder.
+   */
+  function zReportDialog(z, shift) {
+    const d = (z && z.display) || {};
+    const t = (z && z.totals) || {};
+    const row = (label, value, strong) => el('div', {
+      class: 'row', style: 'justify-content:space-between'
+    }, [el('span', { text: label }), el(strong ? 'strong' : 'span', { text: value })]);
+
+    const sheet = el('div', {}, [
+      el('h3', { text: tr('Z report \u00b7 {counter}',
+                          { counter: shift.counter_id || tr('Counter') }) }),
+      el('p', { class: 'faint', text: tr('Closed: {time}', { time: fmtDateTime(new Date()) }) }),
+      el('div', { class: 'mt-3' }, [
+        row(tr('Opening cash'), d.opening || money(z && z.shift && z.shift.opening_cash)),
+        row(tr('Cash sale'), d.cash || money(t.cash)),
+        row(tr('UPI'), d.upi || money(t.upi)),
+        row(tr('Card'), d.card || money(t.card)),
+        row(tr('Credit'), d.credit || money(t.credit)),
+        row(tr('Expenses'), d.expenses || money(t.expense_total)),
+        row(tr('Bills'), String(t.bills_count === undefined ? '' : t.bills_count)),
+        row(tr('Should be in the drawer'),
+            d.expected || money(z && z.shift && z.shift.expected_cash)),
+        row(tr('Counted'), money(z && z.shift && z.shift.physical_cash)),
+        row(tr('Difference'), money(z && z.variance), true),
+        row(tr('Net sale'), d.net || money(t.net), true)
+      ])
+    ]);
+
+    modal({
+      title: tr('Z report'), width: '480px',
+      body: sheet,
+      actions: [
+        { label: tr('Done'), class: 'btn--ghost' },
+        { label: tr('Print'), class: 'btn--primary',
+          onClick: () => printNode(sheet, tr('Z report')) }
+      ]
+    });
+  }
+
   function closeShiftDialog(shift, x, onDone) {
     const expected = Number((x && x.expected_cash) || 0);
     const physical = input({ type: 'number', step: '0.01',
@@ -1157,14 +1201,20 @@ async function renderShift(mount, params, ctx) {
               toastErr(tr('If there is a difference, a reason is required.')); return;
             }
             try {
-              await api.request('shift_close', {
+              const z = await api.request('shift_close', {
                 shift_id: shift.shift_id,
                 physical_cash: Number(physical.value) || 0,
                 variance_reason: reason.value.trim(),
                 notes: notes.value.trim()
               });
               toastOk(tr('Shift closed, Z report created.'));
-              close(true); onDone();
+              close(true);
+              /* The Z report is the day's cash statement and the thing
+                 that gets filed. The server has always sent the whole
+                 of it back and the screen used to drop it on the
+                 floor, leaving nothing to print or even look at. */
+              zReportDialog(z, shift);
+              onDone();
             } catch (err) { toastErr(err.message); }
           } }
       ]

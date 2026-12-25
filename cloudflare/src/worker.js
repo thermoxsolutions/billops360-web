@@ -15,7 +15,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { installShims } from './appsscript-shims.js';
 import * as backend from './backend-bundle.js';
 import {
-  ADMIN_TENANT, JSON_HEADERS, ADMIN_PREFIX, dir, routeOf, adminRoute, reply,
+  ADMIN_TENANT, JSON_HEADERS, ADMIN_PREFIX, dir, routeOf, placeRequest, adminRoute, reply,
   splitToken, joinToken
 } from './routing.js';
 
@@ -77,6 +77,21 @@ export class Tenant extends DurableObject {
     repoM.ensureAllTabs();
     const repoT = backend.Repo_('tenant', backend.TENANT_SCHEMA);
     repoT.ensureAllTabs();
+
+    /* The price list and the module catalogue.
+     *
+     * Apps Script seeded these during its one-time setup; nothing here
+     * ever did, so Master_Plans and Master_Modules were empty in every
+     * object. The sign-up screen asks for the catalogue before anyone
+     * has an account, and got back an empty list - which is why the
+     * module picker came up blank.
+     *
+     * Both seeders skip a row that already exists and add one that does
+     * not, so running them at every boot is safe and means a module
+     * added to the code appears without a migration behind it. */
+    backend.seedPlans_(repoM);
+    backend.seedModules_(repoM);
+
     this.ready = true;
   }
 
@@ -417,7 +432,32 @@ export default {
     }
 
     const action = String(body.action || '');
-    const tenantId = await routeOf(body, env);
+    let tenantId = await routeOf(body, env);
+
+    /* Where this goes when it belongs to no shop: the reference data to
+       the admin object, a sign-up to a shop minted for it. The decision
+       is in routing.js, where it can be held to a test. */
+    const place = placeRequest(action, tenantId);
+    if (place && place.tenant) tenantId = place.tenant;
+
+    if (place && place.mint) {
+      /* The shop's data has to live in the shop's own object, so one is
+         made here and the sign-up runs inside it from the first step.
+         Its address goes into the directory as soon as that step
+         succeeds, so the OTP that follows - a separate request, with no
+         session yet - finds the same object by the email it carries. */
+      const fresh = 'TNT-' + crypto.randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase();
+      const answer = await env.TENANT.get(env.TENANT.idFromName(fresh), HOME).call(body);
+      if (answer && answer.ok) {
+        const d = dir(env);
+        const email = String((body.payload && body.payload.email) || '').trim().toLowerCase();
+        if (email) await d.put('email', email, fresh);
+        /* The steps that follow carry the code's id and nothing else. */
+        const otpId = answer.data && answer.data.otp_id;
+        if (otpId) await d.put('otp', String(otpId), fresh);
+      }
+      return reply(answer);
+    }
 
     /* Super-admin work does not belong to one shop. Where it goes -
        one shop, every shop, or the admin object - depends on what is

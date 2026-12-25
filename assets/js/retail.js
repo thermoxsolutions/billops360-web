@@ -1082,11 +1082,20 @@ async function openBill(billId, onChange) {
     ])
   ]);
 
-  const actions = [{ label: tr('Disable'), class: 'btn--ghost' }];
+  /* This said Disable, which is not a thing a bill does. It is the
+     button that shuts the dialog. */
+  const actions = [{ label: tr('Close'), class: 'btn--ghost' }];
 
   if (data.print) {
-    actions.unshift({ label: tr('Print'), class: 'btn--ghost',
-                      onClick: (close) => { openPrint(data); close(null); } });
+    /* Three papers, offered rather than assumed. A shop reprints an old
+       bill for two reasons - the customer lost the slip, or an
+       accountant wants it on a sheet - and those want different paper. */
+    actions.unshift({ label: tr('A4 sheet'), class: 'btn--ghost',
+                      onClick: (close) => { openPrint(data, { size: 'A4' }); close(null); } });
+    actions.unshift({ label: tr('80 mm'), class: 'btn--ghost',
+                      onClick: (close) => { openPrint(data, { size: '80mm' }); close(null); } });
+    actions.unshift({ label: tr('58 mm'), class: 'btn--ghost',
+                      onClick: (close) => { openPrint(data, { size: '58mm' }); close(null); } });
   }
 
   if (bill.bill_status === 'COMPLETED' && can('bill_void')) {

@@ -9,7 +9,8 @@
  */
 import { installShims } from '../src/appsscript-shims.js';
 installShims(globalThis, { props: {} });   /* hashSecret_ needs Utilities */
-import { routeOf, fanOut, adminRoute, ADMIN_TENANT, splitToken, joinToken } from '../src/routing.js';
+import { routeOf, fanOut, adminRoute, ADMIN_TENANT, splitToken, joinToken,
+         placeRequest, SHOPLESS } from '../src/routing.js';
 
 let pass = 0, fail = 0;
 const check = (name, ok, extra) => {
@@ -172,6 +173,44 @@ function makeEnv(shops, lookup, opts) {
     env, ADMIN_TENANT);
   check('a closed shop stops being findable at sign-in',
         lookup['shop:tnt-9'] === undefined, lookup);
+}
+
+console.log('\n=== work that belongs to no shop ===');
+{
+  /* routeOf has nothing to go on for any of these, and nothing used to
+     mean "not signed in" - so the sign-up screen and the module picker
+     were both answered with "Sign in again, or check the shop ID". */
+  for (const action of ['public_modules', 'public_plans', 'modules_quote', 'health']) {
+    const where = placeRequest(action, null);
+    check(`${action} is answered by the admin object`,
+          !!where && where.tenant === ADMIN_TENANT, where);
+  }
+
+  const signup = placeRequest('signup_start', null);
+  check('a sign-up mints a shop of its own rather than being turned away',
+        !!signup && signup.mint === true, signup);
+  check('and it is not quietly handed to the admin object, where its data would live',
+        !signup.tenant, signup);
+
+  check('a request that names a shop still goes to that shop',
+        placeRequest('public_modules', 'TNT-7').tenant === 'TNT-7');
+  check('anything else with no shop is still turned away',
+        placeRequest('bills_list', null) === null);
+  check('and so is a sign-up step that is not the first one, which needs its shop',
+        placeRequest('signup_verify_otp', null) === null);
+
+  /* The OTP steps carry the code's id and nothing else, so that is
+     what has to find the shop the sign-up started in. */
+  const otpEnv = makeEnv({ 'TNT-9': { ok: true } }, { 'otp:otp-123': 'TNT-9' });
+  check('the OTP step finds the shop its sign-up started in',
+        await routeOf({ action: 'signup_verify_otp', payload: { otp_id: 'otp-123' } },
+                      otpEnv.env) === 'TNT-9');
+  check('a code nobody issued still finds nothing',
+        await routeOf({ action: 'signup_verify_otp', payload: { otp_id: 'otp-nope' } },
+                      otpEnv.env) === null);
+
+  check('no shop-reading action crept onto the shopless list',
+        !SHOPLESS.has('bills_list') && !SHOPLESS.has('login'), [...SHOPLESS]);
 }
 
 console.log('\n  ROUTING: PASSED ' + pass + '  FAILED ' + fail);

@@ -1592,6 +1592,64 @@ console.log('\n=== 6p. what actually lands on the roll ===');
   const hsnBlock = wide.slice(wide.indexOf('HSN Summary'));
   check('no row is left as a zero', !/>0\.00<\/td>\s*<td[^>]*>0%/.test(hsnBlock));
   check('nothing on the receipt is Hinglish', !/Dhanyavaad|Phir aaiye/.test(wide));
+
+  /* Four designs. A chemist and a cafe do not want the same slip, and
+     the figures have to be identical in all of them - only the paper
+     changes. */
+  const designs = {};
+  for (const name of print.RECEIPT_THEMES) {
+    designs[name] = print.receiptHtml(result, '80mm', name);
+  }
+  check('there are four bill designs', print.RECEIPT_THEMES.length === 4,
+        print.RECEIPT_THEMES.join(','));
+  check('every design prints the same total',
+        Object.values(designs).every((h) => h.includes('127.00')),
+        Object.keys(designs).filter((k) => !designs[k].includes('127.00')).join(','));
+  check('every design prints the same invoice number',
+        Object.values(designs).every((h) => h.includes('INV/26-27/0025')));
+  check('and they do not all look the same',
+        new Set(Object.values(designs).map((h) => (h.match(/@page[\s\S]*?<\/style>/) || [''])[0]))
+          .size === 4);
+  check('compact drops the per-item tax column to save paper',
+        !/<th class="ta-r">GST<\/th>/.test(designs.COMPACT)
+        && /<th class="ta-r">GST<\/th>/.test(designs.CLASSIC));
+  check('elegant is not set in a typewriter face',
+        /Segoe UI|system-ui/.test(designs.ELEGANT) && !/Courier/.test(designs.ELEGANT));
+  check('detailed always shows the HSN summary', /HSN Summary/.test(designs.DETAILED));
+  check('a design nobody has heard of falls back rather than breaking',
+        print.receiptHtml(result, '80mm', 'PURPLE').includes('127.00'));
+
+  /* The A4 sheet. The setting has offered it all along and every bill
+     still came out as a roll, because the roll was the only template. */
+  const a4 = print.invoiceA4Html(result);
+  check('A4 is printed on A4', /@page\s*{\s*size:\s*A4/.test(a4),
+        (a4.match(/@page[^}]*}/) || [''])[0]);
+  check('the A4 invoice is a sheet, not a 80mm column',
+        !/width:\s*80mm/.test(a4) && !/width:\s*58mm/.test(a4));
+  check('it names both parties', /Billed to|किसके नाम/.test(a4));
+  check('it carries the tax columns', /CGST/.test(a4) && /SGST/.test(a4));
+  check('its item table repeats its head across pages',
+        /thead\s*{\s*display:\s*table-header-group/.test(a4));
+  check('it has somewhere to sign', /\.sign/.test(a4));
+  check('it still says the same total', a4.includes('127.00'));
+  check('it carries the HSN summary too', /0405/.test(a4) && /2201/.test(a4));
+
+  /* Money taken against udhaar. The server has always built this and
+     the screen used to drop it. */
+  const slip = print.paymentReceiptHtml({
+    receipt_no: 'RCPT-20261225-0003', customer_name: 'Udhaar Lal',
+    customer_mobile: '9811100001', amount: 200, mode: 'BANK',
+    balance_before: 500, balance_after: 300, received_by: 'Ravi',
+    at: '2026-12-25T10:00:00.000Z', business: { name: 'Demo Dhaba' }
+  }, '80mm');
+  check('a payment receipt carries its number', slip.includes('RCPT-20261225-0003'));
+  check('it says what was taken and what is left',
+        slip.includes('200.00') && slip.includes('300.00'));
+  check('it says who took it', /Ravi/.test(slip));
+  const slipA4 = print.paymentReceiptHtml({ receipt_no: 'R1', amount: 5, balance_before: 5,
+                                            balance_after: 0, business: {} }, 'A4');
+  check('and it can be printed on a sheet as well as a roll',
+        /@page\s*{\s*size:\s*A4/.test(slipA4));
 }
 
 console.log('\n=== 6x. the phone drawer lets go of the screen ===');

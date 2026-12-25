@@ -75,6 +75,8 @@ export {
   ok_,
   errToEnvelope_,
   defaultModulesFor_,
+  seedPlans_,
+  seedModules_,
   str_,
   nowIso_,
   hashSecret_,

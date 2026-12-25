@@ -462,4 +462,65 @@ export function busTicketText(t, size, opts = {}) {
   return new Uint8Array(bytes);
 }
 
-export default { billText, kotText, busTicketText, encodeLine, money, COLUMNS };
+/** Money taken against udhaar, as characters. */
+export function paymentReceiptText(r, size, opts = {}) {
+  const cols = COLUMNS[size] === undefined ? COLUMNS['80mm'] : COLUMNS[size];
+  const bytes = [];
+  let failed = false;
+  const raw = (arr) => { for (const b of arr) bytes.push(b); };
+  const line = (text = '') => {
+    if (failed) return;
+    const enc = encodeLine(text);
+    if (enc === null) { failed = true; return; }
+    raw(enc);
+    bytes.push(0x0a);
+  };
+  const pair = (l, r2) => {
+    const a = String(l);
+    const b = String(r2);
+    line(a + ' '.repeat(Math.max(1, cols - a.length - b.length)) + b);
+  };
+  const biz = r.business || {};
+
+  raw(CMD.init);
+  raw(CMD.codepage);
+  for (const b of setDensity(opts.density)) bytes.push(b);
+  raw(CMD.center);
+  raw(CMD.boldOn);
+  line(biz.name || '');
+  raw(CMD.boldOff);
+  if (biz.address) for (const l of wrap(biz.address, cols)) line(l);
+  line('='.repeat(cols));
+  line('PAYMENT RECEIPT');
+  line('='.repeat(cols));
+
+  raw(CMD.left);
+  pair('Receipt', r.receipt_no || '');
+  pair('From', r.customer_name || '');
+  if (r.customer_mobile) pair('Mobile', r.customer_mobile);
+  pair('Paid by', r.mode || '');
+  line('-'.repeat(cols));
+
+  raw(CMD.sizeTallOnly);
+  raw(CMD.boldOn);
+  pair('RECEIVED', money(r.amount));
+  raw(CMD.boldOff);
+  raw(CMD.sizeNormal);
+  line('-'.repeat(cols));
+  pair('Was owing', money(r.balance_before));
+  raw(CMD.boldOn);
+  pair('Still owing', money(r.balance_after));
+  raw(CMD.boldOff);
+
+  line('='.repeat(cols));
+  raw(CMD.center);
+  if (r.received_by) line('Received by ' + r.received_by);
+
+  if (failed) return null;
+  raw([ESC, 0x64, opts.feedLines === undefined ? 4 : opts.feedLines]);
+  if (opts.cut !== false) raw([GS, 0x56, 0x42, 0x00]);
+  return new Uint8Array(bytes);
+}
+
+export default { billText, kotText, busTicketText, paymentReceiptText,
+                 encodeLine, money, COLUMNS };

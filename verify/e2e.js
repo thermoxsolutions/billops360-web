@@ -1706,6 +1706,42 @@ console.log('\n=== 11g. SETTINGS ACTUALLY CHANGE BEHAVIOUR ===');
 }
 
 freshRateWindow();
+console.log('\n=== 11n. CUSTOMERS AND THE KHATA ===');
+r = post('customer_save', { name:'Udhaar Lal', mobile:'9811100001', credit_limit:2000,
+                            opening_due:500 }, TOKEN);
+check('a customer can be opened with money already owed',
+      r.ok && r.data.customer.balance_due === 500, r.message || r.data);
+const KHATA = r.data.customer.customer_id;
+
+check('a customer without a mobile is refused, since the mobile is the identity',
+      post('customer_save',{name:'No Phone'},TOKEN).code === 'VALIDATION_ERROR');
+
+/* Udhaar is settled by bank transfer as often as by cash in a shop that
+   deals with other businesses. */
+r = post('khata_payment', { customer_id:KHATA, amount:200, mode:'BANK' }, TOKEN);
+check('a bank transfer settles udhaar', r.ok, r.message);
+check('and the balance comes down', r.ok && r.data.receipt.balance_after === 300,
+      r.data && r.data.receipt && r.data.receipt.balance_after);
+check('the receipt carries a number of its own',
+      r.ok && /^RCPT-/.test(r.data.receipt.receipt_no), r.data && r.data.receipt.receipt_no);
+check('and says who took the money', r.ok && !!r.data.receipt.received_by);
+
+check('cash still works', post('khata_payment',{customer_id:KHATA,amount:100,mode:'CASH'},TOKEN).ok);
+check('UPI still works', post('khata_payment',{customer_id:KHATA,amount:100,mode:'UPI'},TOKEN).ok);
+check('a mode nobody accepts is still refused',
+      post('khata_payment',{customer_id:KHATA,amount:10,mode:'BITCOIN'},TOKEN)
+        .code === 'VALIDATION_ERROR');
+check('paying more than is owed is refused',
+      post('khata_payment',{customer_id:KHATA,amount:9999,mode:'CASH'},TOKEN)
+        .code === 'VALIDATION_ERROR');
+check('a zero payment is refused',
+      post('khata_payment',{customer_id:KHATA,amount:0,mode:'CASH'},TOKEN)
+        .code === 'VALIDATION_ERROR');
+
+r = post('khata_statement', { customer_id:KHATA }, TOKEN);
+check('the statement knows what is still owed', r.ok && r.data.balance_due === 100,
+      r.message || (r.data && r.data.balance_due));
+
 console.log('\n=== 11m. BUSES: ROUTE -> TRIP -> TICKET -> WAYBILL ===');
 /* A short route with three stages, so a fare can exist between them. */
 r = post('bus_route_save', { route_name:'Shimla - Solan', route_code:'SS1', stops:[

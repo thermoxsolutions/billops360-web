@@ -70,6 +70,42 @@ export function dir(env) {
  * and the token still has to verify inside the shop's own object, so
  * carrying it in front of the token costs nothing and saves a hop.
  */
+/* ----------------------------------------------------------------------
+ * Work that belongs to no shop
+ *
+ * routeOf answers with a shop or with nothing, and nothing used to be
+ * read as "not signed in". But the price list, the module catalogue and
+ * a quote on them belong to no shop by definition, and a sign-up has no
+ * shop at all - that is what it is for. Every one of them was turned
+ * away with "Sign in again, or check the shop ID", which is why nobody
+ * could open a new account and the module picker came up empty with
+ * that message written across it.
+ *
+ * The decision lives here rather than in the Worker because the Worker
+ * cannot be loaded outside the runtime, and this is exactly the part
+ * worth holding a test against.
+ * -------------------------------------------------------------------- */
+
+/** Reference data, answered by the admin object where it is seeded. */
+export const SHOPLESS = new Set(['health', 'public_plans', 'public_modules',
+                                 'modules_quote']);
+
+/** The first step of a sign-up, which makes the shop it belongs to. */
+export const MINTS_A_SHOP = 'signup_start';
+
+/**
+ * Where a request goes.
+ *
+ * `{ tenant }` to send it to an object that exists, `{ mint: true }` to
+ * make a shop for it first, or null to turn it away.
+ */
+export function placeRequest(action, tenantId) {
+  if (tenantId) return { tenant: tenantId };
+  if (SHOPLESS.has(action)) return { tenant: ADMIN_TENANT };
+  if (action === MINTS_A_SHOP) return { mint: true };
+  return null;
+}
+
 export const TOKEN_SEP = '~';
 
 export function splitToken(raw) {
@@ -103,8 +139,13 @@ export async function routeOf(body, env) {
     return ADMIN_TENANT;
   }
 
+  /* The steps of a sign-up carry only the code's id - the email was
+     typed on the screen before and is not sent again - so the id is
+     registered alongside the email when the shop is minted, and the
+     OTP and the resend both find their way home by it. */
   for (const [kind, value] of [['shop', p.shop_id], ['shop', p.tenant_code],
-                               ['email', p.email], ['email', p.owner_email]]) {
+                               ['email', p.email], ['email', p.owner_email],
+                               ['otp', p.otp_id]]) {
     if (!value) continue;
     const hit = await d.find(kind, value);
     if (hit) return hit;

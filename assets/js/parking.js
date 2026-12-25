@@ -21,7 +21,7 @@ import {
   prettyMobile, todayStr
 } from './core.js';
 import { icon } from './icons.js';
-import { printParkingTicket, openPrint } from './print.js';
+import { printParkingTicket, openPrint, printNode } from './print.js';
 import { PARKING_CATEGORY_OPTIONS } from './consts.js';
 import { scanOnce, scanSupported } from './scan.js';
 
@@ -756,7 +756,9 @@ function handoverDialog() {
 
   [from, to, allOps].forEach((n) => n.addEventListener('change', run));
 
-  modal({
+  /* A handover is signed and handed over, which means it has to leave
+     the screen. It had no way out of it at all. */
+  const dialog = modal({
     title: tr('Shift handover'), width: '720px',
     body: el('div', {}, [
       el('div', { class: 'field-row' }, [
@@ -764,7 +766,12 @@ function handoverDialog() {
         el('label', { class: 'check' }, [allOps, el('span', { text: tr('All operators') })])
       ]),
       out
-    ])
+    ]),
+    actions: [
+      { label: tr('Close'), class: 'btn--ghost' },
+      { label: tr('Print'), class: 'btn--primary',
+        onClick: () => printNode(out, tr('Shift handover')) }
+    ]
   });
   run();
 }

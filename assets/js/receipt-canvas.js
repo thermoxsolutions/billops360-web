@@ -741,4 +741,34 @@ function fareTypeLabel(key) {
   return map[String(key || '').toUpperCase()] || String(key || '');
 }
 
-export default { billCanvas, kotCanvas, parkingCanvas, busTicketCanvas };
+/** The same receipt, drawn, for a printer with no font for the names. */
+export function paymentReceiptCanvas(r, size = '80mm') {
+  const width = dotsFor(size);
+  const S = width <= 384 ? { h: 30, b: 21, s: 17 } : { h: 36, b: 24, s: 19 };
+  const p = sheet(width);
+  const biz = r.business || {};
+
+  p.text(biz.name || '', { size: S.b, weight: 'bold', align: 'center' });
+  if (biz.address) p.text(biz.address, { size: S.s, align: 'center' });
+  p.rule('solid');
+  p.text(tr('PAYMENT RECEIPT'), { size: S.b, weight: 'bold', align: 'center' });
+  p.rule('solid');
+
+  p.row(tr('Receipt'), r.receipt_no || '', { size: S.s, weight: 'bold' });
+  p.row(tr('From'), r.customer_name || '', { size: S.s });
+  if (r.customer_mobile) p.row(tr('Mobile'), r.customer_mobile, { size: S.s });
+  p.row(tr('Paid by'), r.mode || '', { size: S.s });
+  p.rule();
+  p.row(tr('RECEIVED'), trimNum(r.amount), { size: S.h, weight: 'bold' });
+  p.rule();
+  p.row(tr('Was owing'), trimNum(r.balance_before), { size: S.s });
+  p.row(tr('Still owing'), trimNum(r.balance_after), { size: S.b, weight: 'bold' });
+  p.gap(6);
+  if (r.received_by) {
+    p.text(tr('Received by {name}', { name: r.received_by }), { size: S.s, align: 'center' });
+  }
+  return p.finish();
+}
+
+export default { billCanvas, kotCanvas, parkingCanvas, busTicketCanvas,
+                 paymentReceiptCanvas };

@@ -141,5 +141,31 @@ let touched = null;
 try { backend.Repo_('m', backend.MASTER_SCHEMA).ss().getId(); } catch (e) { touched = e.message; }
 check('no handler needed a spreadsheet', touched === null, touched);
 
+/* The sign-up screen asks for these before anybody has an account, and
+   nothing in the Worker ever seeded them - so the module picker came up
+   empty with an error across it. */
+{
+  const R = backend.Repo_('m', backend.MASTER_SCHEMA);
+  backend.seedPlans_(R);
+  backend.seedModules_(R);
+  const modules = R.readAll(backend.MT.MODULES);
+  const plans = R.readAll(backend.MT.PLANS);
+  check('the module catalogue is seeded', modules.length >= 6, modules.length);
+  check('the price list is seeded', plans.length >= 4, plans.length);
+  check('every module it sells has a price',
+        modules.every((m) => Number(m.price_monthly) > 0),
+        modules.filter((m) => !(Number(m.price_monthly) > 0)).map((m) => m.module_key));
+  check('the bus module is among them',
+        modules.some((m) => m.module_key === 'bus'),
+        modules.map((m) => m.module_key).join(','));
+
+  /* Seeding runs at every boot, so it has to be safe to run twice. */
+  backend.seedPlans_(R);
+  backend.seedModules_(R);
+  check('seeding twice does not duplicate a module',
+        R.readAll(backend.MT.MODULES).length === modules.length,
+        R.readAll(backend.MT.MODULES).length);
+}
+
 console.log('\n  BUNDLE: PASSED ' + pass + '  FAILED ' + fail);
 process.exit(fail ? 1 : 0);

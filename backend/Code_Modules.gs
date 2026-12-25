@@ -1005,7 +1005,10 @@ function api_khataPayment_(payload, ctx) {
     throw appError_(CODE.VALIDATION_ERROR,
       'Amount is more than the outstanding balance of ' + formatInr_(before) + '.');
   }
-  var mode = oneOf_(payload.mode || 'CASH', ['CASH', 'UPI', 'CARD'], 'mode');
+  /* A shop that sells to other businesses is settled by transfer as
+     often as by cash, and the screen has been offering it all along -
+     the server was the only thing that did not accept it. */
+  var mode = oneOf_(payload.mode || 'CASH', ['CASH', 'UPI', 'CARD', 'BANK'], 'mode');
   var after = round2_(before - amount);
   repo.updateRow(TT.CUSTOMERS, rowNum, { balance_due: after, updated_at: nowIso_(ctx.now) });
 

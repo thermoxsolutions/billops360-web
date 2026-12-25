@@ -269,6 +269,8 @@ const defaultPrefs = {
   theme: 'auto',
   skin: 'default',
   print_width: '80mm',
+  /* Which of the four bill designs this device prints. */
+  receipt_theme: 'CLASSIC',
   sound: true,
   compact: false,
   last_counter: ''
