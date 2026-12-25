@@ -113,15 +113,20 @@ var ROLE = {
      rather than being a waiter who can also open the till. */
   DELIVERY: 'DELIVERY',
   PARKING_OP: 'PARKING_OP',
+  /* The one standing in the bus with the machine. They issue tickets on
+     a running trip and close it at the end, and that is all - a
+     conductor has no business in the fleet list or the fare table. */
+  CONDUCTOR: 'CONDUCTOR',
   ACCOUNTANT: 'ACCOUNTANT'
 };
 
 var TENANT_ROLES = [ROLE.OWNER, ROLE.MANAGER, ROLE.CASHIER, ROLE.WAITER,
-                    ROLE.KITCHEN, ROLE.DELIVERY, ROLE.PARKING_OP, ROLE.ACCOUNTANT];
+                    ROLE.KITCHEN, ROLE.DELIVERY, ROLE.PARKING_OP, ROLE.CONDUCTOR,
+                    ROLE.ACCOUNTANT];
 
 /* Roles an OWNER is allowed to create inside their own tenant. */
 var STAFF_ROLES = [ROLE.MANAGER, ROLE.CASHIER, ROLE.WAITER, ROLE.KITCHEN,
-                   ROLE.DELIVERY, ROLE.PARKING_OP, ROLE.ACCOUNTANT];
+                   ROLE.DELIVERY, ROLE.PARKING_OP, ROLE.CONDUCTOR, ROLE.ACCOUNTANT];
 
 var TENANT_STATUS = {
   TRIAL: 'TRIAL',
@@ -130,13 +135,22 @@ var TENANT_STATUS = {
   SUSPENDED: 'SUSPENDED'
 };
 
-var BUSINESS_TYPES = ['RETAIL', 'RESTAURANT', 'PARKING', 'ALL_IN_ONE'];
+var BUSINESS_TYPES = ['RETAIL', 'RESTAURANT', 'PARKING', 'BUS', 'ALL_IN_ONE'];
 
 var UNITS = ['pcs', 'kg', 'gm', 'ltr', 'ml', 'box', 'pkt', 'dozen'];
 
 var PARKING_CATEGORIES = ['2W', '3W', '4W', 'SUV', 'HEAVY', 'EV'];
 
 var KOT_STATIONS = ['KITCHEN', 'TANDOOR', 'BAR', 'BAKERY'];
+
+/* What a seat costs depends on who is in it. Half fare for a child and
+   a free allowance of luggage are not discounts a clerk grants - they
+   are the fare table, and the state decides them. */
+var BUS_FARE_TYPES = ['ADULT', 'CHILD', 'SENIOR', 'STUDENT', 'LUGGAGE'];
+
+var BUS_TYPES = ['SEATER', 'SLEEPER', 'SEMI_SLEEPER', 'AC_SEATER', 'AC_SLEEPER'];
+
+var BUS_TRIP_STATUS = ['SCHEDULED', 'RUNNING', 'CLOSED', 'CANCELLED'];
 
 /* GST state codes — place of supply drives CGST+SGST vs IGST. */
 var GST_STATES = {
@@ -186,6 +200,12 @@ var TT = {
   PARK_RATES: 'Parking_Rates',
   PARK_PASSES: 'Parking_Passes',
   PARK_TICKETS: 'Parking_Tickets',
+  BUS_ROUTES: 'Bus_Routes',
+  BUS_STOPS: 'Bus_Route_Stops',
+  BUS_FARES: 'Bus_Fares',
+  BUSES: 'Buses',
+  BUS_TRIPS: 'Bus_Trips',
+  BUS_TICKETS: 'Bus_Tickets',
   SHIFT: 'Shift_Expenses_ZReport',
   WA_LOGS: 'WhatsApp_Logs',
   AUDIT: 'Audit_Logs'
@@ -339,6 +359,49 @@ TENANT_SCHEMA[TT.PARK_TICKETS] = [
   'discount', 'total_fare', 'payment_mode', 'status', 'is_overstay',
   'entry_user_id', 'exit_user_id', 'shift_id', 'bill_id', 'idempotency_key', 'notes'
 ];
+/* ----------------------------------------------------------------------
+ * Buses
+ *
+ * A route is a line on the map with stops in order. A stop carries a
+ * stage number as well as a position, because fares in India are set
+ * between stages and several stops often share one - which is why the
+ * fare table is keyed on stages and not on stop names.
+ * -------------------------------------------------------------------- */
+TENANT_SCHEMA[TT.BUS_ROUTES] = [
+  'route_id', 'route_code', 'route_name', 'from_stop', 'to_stop',
+  'distance_km', 'duration_minutes', 'is_active', 'created_at', 'updated_at', 'notes'
+];
+TENANT_SCHEMA[TT.BUS_STOPS] = [
+  'stop_id', 'route_id', 'seq', 'stop_name', 'stage_no', 'km_from_start',
+  'minutes_from_start', 'is_active'
+];
+TENANT_SCHEMA[TT.BUS_FARES] = [
+  'fare_id', 'route_id', 'from_stage', 'to_stage', 'fare_type', 'amount',
+  'is_active', 'updated_at'
+];
+TENANT_SCHEMA[TT.BUSES] = [
+  'bus_id', 'bus_code', 'reg_no', 'bus_type', 'seat_rows', 'seat_layout',
+  'total_seats', 'has_upper_deck', 'driver_name', 'driver_mobile',
+  'conductor_name', 'conductor_mobile', 'is_active', 'created_at',
+  'updated_at', 'notes'
+];
+TENANT_SCHEMA[TT.BUS_TRIPS] = [
+  'trip_id', 'trip_no', 'route_id', 'route_name', 'bus_id', 'bus_reg_no',
+  'service_date', 'depart_at', 'arrive_at', 'driver_user_id', 'driver_name',
+  'conductor_user_id', 'conductor_name', 'status', 'opening_km', 'closing_km',
+  'seats_total', 'seats_sold', 'passengers', 'collection_total', 'started_at',
+  'closed_at', 'created_at', 'updated_at', 'notes'
+];
+TENANT_SCHEMA[TT.BUS_TICKETS] = [
+  'ticket_id', 'ticket_no', 'trip_id', 'route_id', 'bus_id', 'service_date',
+  'source', 'from_stop', 'from_stage', 'to_stop', 'to_stage',
+  'passenger_name', 'mobile', 'adults', 'children', 'seniors', 'students',
+  'luggage_units', 'seat_nos', 'fare_breakup_json', 'fare_total', 'luggage_fare',
+  'discount', 'total_fare', 'payment_mode', 'status', 'issued_by',
+  'issued_by_name', 'issued_at', 'cancelled_at', 'cancelled_by', 'refund_amount',
+  'shift_id', 'bill_id', 'idempotency_key', 'notes'
+];
+
 TENANT_SCHEMA[TT.SHIFT] = [
   'entry_id', 'entry_type', 'shift_id', 'shift_date', 'counter_id', 'user_id',
   'user_name', 'opening_cash', 'cash_sales', 'upi_sales', 'card_sales',
@@ -1804,6 +1867,7 @@ var SCREEN_ACTIONS = {
   KDS:        ['kds_'],
   DELIVERIES: ['delivery_'],
   PARKING:    ['parking_'],
+  BUS:        ['bus_'],
   SETTINGS:   ['settings_update']
 };
 
@@ -1850,6 +1914,11 @@ function ROUTES_() {
   var KITCHEN = [ROLE.OWNER, ROLE.MANAGER, ROLE.KITCHEN, ROLE.WAITER];
   var RIDERS = [ROLE.OWNER, ROLE.MANAGER, ROLE.DELIVERY, ROLE.CASHIER];
   var PARK = [ROLE.OWNER, ROLE.MANAGER, ROLE.PARKING_OP, ROLE.CASHIER];
+  /* Who may sell a ticket: the crew in the bus and the clerk at the
+     counter. Who may change a fare or a route is MGMT - a conductor
+     being able to edit the fare table is how a fare stops being a
+     fare. */
+  var BUSCREW = [ROLE.OWNER, ROLE.MANAGER, ROLE.CONDUCTOR, ROLE.CASHIER];
   var BOOKS = [ROLE.OWNER, ROLE.MANAGER, ROLE.ACCOUNTANT];
 
   return {
@@ -1976,6 +2045,23 @@ function ROUTES_() {
     'parking_passes_list':    { auth: 'session', module: 'parking', roles: PARK, fn: api_parkingPassesList_ },
     'parking_pass_save':      { auth: 'session', module: 'parking', roles: PARK, write: true, fn: api_parkingPassSave_ },
     'parking_handover':       { auth: 'session', module: 'parking', roles: PARK, fn: api_parkingHandover_ },
+
+    /* ---------- buses ----------------------------------------------------- */
+    'bus_routes_list':        { auth: 'session', module: 'bus', roles: ALL, fn: api_busRoutesList_ },
+    'bus_route_save':         { auth: 'session', module: 'bus', roles: MGMT, write: true, fn: api_busRouteSave_ },
+    'bus_fleet_list':         { auth: 'session', module: 'bus', roles: ALL, fn: api_busFleetList_ },
+    'bus_save':               { auth: 'session', module: 'bus', roles: MGMT, write: true, fn: api_busSave_ },
+    'bus_trips_list':         { auth: 'session', module: 'bus', roles: ALL, fn: api_busTripsList_ },
+    'bus_trip_save':          { auth: 'session', module: 'bus', roles: MGMT, write: true, fn: api_busTripSave_ },
+    'bus_trip_seats':         { auth: 'session', module: 'bus', roles: BUSCREW, fn: api_busTripSeats_ },
+    'bus_trip_close':         { auth: 'session', module: 'bus', roles: BUSCREW, write: true, fn: api_busTripClose_ },
+    'bus_fare_quote':         { auth: 'session', module: 'bus', roles: BUSCREW, fn: api_busFareQuote_ },
+    'bus_ticket_issue':       { auth: 'session', module: 'bus', roles: BUSCREW, write: true, fn: api_busTicketIssue_ },
+    'bus_ticket_cancel':      { auth: 'session', module: 'bus', roles: BILLING, write: true, fn: api_busTicketCancel_ },
+    'bus_tickets_list':       { auth: 'session', module: 'bus', roles: BUSCREW, fn: api_busTicketsList_ },
+    'bus_manifest':           { auth: 'session', module: 'bus', roles: BUSCREW, fn: api_busManifest_ },
+    'bus_collection':         { auth: 'session', module: 'bus', roles: BOOKS, fn: api_busCollection_ },
+    'bus_conductor_board':    { auth: 'session', module: 'bus', roles: BUSCREW, fn: api_busConductorBoard_ },
 
     /* ---------- shift / day closing -------------------------------------- */
     'shift_current':          { auth: 'session', roles: ALL, fn: api_shiftCurrent_ },

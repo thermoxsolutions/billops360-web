@@ -988,10 +988,12 @@ function landingFor_(role, tenant) {
   if (role === ROLE.WAITER) return 'DINING';
   if (role === ROLE.DELIVERY) return 'DELIVERIES';
   if (role === ROLE.PARKING_OP) return 'PARKING';
+  if (role === ROLE.CONDUCTOR) return 'BUS';
   if (role === ROLE.ACCOUNTANT) return 'REPORTS';
   var type = str_(tenant.business_type);
   if (type === 'RESTAURANT') return 'DINING';
   if (type === 'PARKING') return 'PARKING';
+  if (type === 'BUS') return 'BUS';
   if (type === 'RETAIL') return 'RETAIL';
   return 'DASHBOARD';
 }
@@ -1282,6 +1284,7 @@ function defaultModulesFor_(businessType) {
     retail: (t === 'RETAIL' || t === 'ALL_IN_ONE' || t === 'RESTAURANT'),
     dining: (t === 'RESTAURANT' || t === 'ALL_IN_ONE'),
     parking: (t === 'PARKING' || t === 'ALL_IN_ONE'),
+    bus: (t === 'BUS' || t === 'ALL_IN_ONE'),
     whatsapp_api: false,
     claude_reports: true
   };

@@ -1,4 +1,4 @@
--- Tenant: 17 tables, generated from the handlers' own schema
+-- Tenant: 23 tables, generated from the handlers' own schema
 CREATE TABLE IF NOT EXISTS "Tenant_Settings" (
   "setting_key",
   "setting_value",
@@ -402,6 +402,142 @@ CREATE INDEX IF NOT EXISTS "ix_Parking_Tickets_mobile" ON "Parking_Tickets" ("mo
 CREATE INDEX IF NOT EXISTS "ix_Parking_Tickets_status" ON "Parking_Tickets" ("status");
 CREATE INDEX IF NOT EXISTS "ix_Parking_Tickets_bill_id" ON "Parking_Tickets" ("bill_id");
 CREATE INDEX IF NOT EXISTS "ix_Parking_Tickets_idempotency_key" ON "Parking_Tickets" ("idempotency_key");
+
+CREATE TABLE IF NOT EXISTS "Bus_Routes" (
+  "route_id",
+  "route_code",
+  "route_name",
+  "from_stop",
+  "to_stop",
+  "distance_km",
+  "duration_minutes",
+  "is_active",
+  "created_at",
+  "updated_at",
+  "notes"
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "ux_Bus_Routes_route_id" ON "Bus_Routes" ("route_id");
+CREATE INDEX IF NOT EXISTS "ix_Bus_Routes_created_at" ON "Bus_Routes" ("created_at");
+
+CREATE TABLE IF NOT EXISTS "Bus_Route_Stops" (
+  "stop_id",
+  "route_id",
+  "seq",
+  "stop_name",
+  "stage_no",
+  "km_from_start",
+  "minutes_from_start",
+  "is_active"
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "ux_Bus_Route_Stops_stop_id" ON "Bus_Route_Stops" ("stop_id");
+
+CREATE TABLE IF NOT EXISTS "Bus_Fares" (
+  "fare_id",
+  "route_id",
+  "from_stage",
+  "to_stage",
+  "fare_type",
+  "amount",
+  "is_active",
+  "updated_at"
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "ux_Bus_Fares_fare_id" ON "Bus_Fares" ("fare_id");
+
+CREATE TABLE IF NOT EXISTS "Buses" (
+  "bus_id",
+  "bus_code",
+  "reg_no",
+  "bus_type",
+  "seat_rows",
+  "seat_layout",
+  "total_seats",
+  "has_upper_deck",
+  "driver_name",
+  "driver_mobile",
+  "conductor_name",
+  "conductor_mobile",
+  "is_active",
+  "created_at",
+  "updated_at",
+  "notes"
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "ux_Buses_bus_id" ON "Buses" ("bus_id");
+CREATE INDEX IF NOT EXISTS "ix_Buses_created_at" ON "Buses" ("created_at");
+
+CREATE TABLE IF NOT EXISTS "Bus_Trips" (
+  "trip_id",
+  "trip_no",
+  "route_id",
+  "route_name",
+  "bus_id",
+  "bus_reg_no",
+  "service_date",
+  "depart_at",
+  "arrive_at",
+  "driver_user_id",
+  "driver_name",
+  "conductor_user_id",
+  "conductor_name",
+  "status",
+  "opening_km",
+  "closing_km",
+  "seats_total",
+  "seats_sold",
+  "passengers",
+  "collection_total",
+  "started_at",
+  "closed_at",
+  "created_at",
+  "updated_at",
+  "notes"
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "ux_Bus_Trips_trip_id" ON "Bus_Trips" ("trip_id");
+CREATE INDEX IF NOT EXISTS "ix_Bus_Trips_status" ON "Bus_Trips" ("status");
+CREATE INDEX IF NOT EXISTS "ix_Bus_Trips_created_at" ON "Bus_Trips" ("created_at");
+
+CREATE TABLE IF NOT EXISTS "Bus_Tickets" (
+  "ticket_id",
+  "ticket_no",
+  "trip_id",
+  "route_id",
+  "bus_id",
+  "service_date",
+  "source",
+  "from_stop",
+  "from_stage",
+  "to_stop",
+  "to_stage",
+  "passenger_name",
+  "mobile",
+  "adults",
+  "children",
+  "seniors",
+  "students",
+  "luggage_units",
+  "seat_nos",
+  "fare_breakup_json",
+  "fare_total",
+  "luggage_fare",
+  "discount",
+  "total_fare",
+  "payment_mode",
+  "status",
+  "issued_by",
+  "issued_by_name",
+  "issued_at",
+  "cancelled_at",
+  "cancelled_by",
+  "refund_amount",
+  "shift_id",
+  "bill_id",
+  "idempotency_key",
+  "notes"
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "ux_Bus_Tickets_ticket_id" ON "Bus_Tickets" ("ticket_id");
+CREATE INDEX IF NOT EXISTS "ix_Bus_Tickets_mobile" ON "Bus_Tickets" ("mobile");
+CREATE INDEX IF NOT EXISTS "ix_Bus_Tickets_status" ON "Bus_Tickets" ("status");
+CREATE INDEX IF NOT EXISTS "ix_Bus_Tickets_bill_id" ON "Bus_Tickets" ("bill_id");
+CREATE INDEX IF NOT EXISTS "ix_Bus_Tickets_idempotency_key" ON "Bus_Tickets" ("idempotency_key");
 
 CREATE TABLE IF NOT EXISTS "Shift_Expenses_ZReport" (
   "entry_id",

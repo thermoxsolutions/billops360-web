@@ -1,0 +1,13 @@
+{
+  "comment": "Every file of the backend, in the order they must be loaded. One list, because it was written out in five places and adding a file meant remembering all five - which is exactly how Code_Bus.gs came to be missing from the test harness while the action table already referenced it. The order matters: Code_Config.gs declares what the rest lean on.",
+  "handlers": [
+    "Code_Config.gs",
+    "Code_Master.gs",
+    "Code_Modules.gs",
+    "Code_Reports.gs",
+    "Code_Settings.gs",
+    "Code_OrderTypes.gs",
+    "Code_Devices.gs",
+    "Code_Bus.gs"
+  ]
+}

@@ -37,7 +37,13 @@ backend.__bindDb(db);
 backend.Repo_('m', backend.MASTER_SCHEMA).ensureAllTabs();
 backend.Repo_('t', backend.TENANT_SCHEMA).ensureAllTabs();
 const tables = db.exec("SELECT name FROM sqlite_master WHERE type='table'", []).map(r => r.name);
-check('both schemas live in one database', tables.length === 28, tables.length);
+/* Counted from the schemas rather than written down, so that adding a
+   table is not a failing test - while a name declared in both would
+   still show up here as one table short. */
+const wanted = Object.keys(backend.MASTER_SCHEMA).length
+             + Object.keys(backend.TENANT_SCHEMA).length;
+check('both schemas live in one database', tables.length === wanted,
+      { got: tables.length, wanted });
 
 /* A shop and its owner, written the way the handlers would. */
 const M = backend.Repo_('m', backend.MASTER_SCHEMA);

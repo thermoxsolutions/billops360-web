@@ -59,8 +59,13 @@ global.ScriptApp = { getProjectTriggers: () => [], newTrigger: () => ({ timeBase
 global.ContentService = { createTextOutput: t => ({ setMimeType: () => t }), MimeType: { JSON: 'json' } };
 global.MimeType = { PLAIN_TEXT: 'text/plain' };
 
-const dir = '/home/claude/billing-ops-saas/backend';
-for (const f of ['Code_Config.gs','Code_Master.gs','Code_Modules.gs','Code_Reports.gs','Code_Settings.gs','Code_OrderTypes.gs','Code_Devices.gs']) {
+/* The one list, so a new backend file cannot be loaded here and missed
+   there. The path was also written as an absolute one from an older
+   name for this folder, which would have stopped working the moment
+   anyone cloned it anywhere else. */
+const dir = path.join(__dirname, '..', 'backend');
+const HANDLERS = JSON.parse(fs.readFileSync(path.join(dir, 'load-order.json'), 'utf8')).handlers;
+for (const f of HANDLERS) {
   const src = fs.readFileSync(path.join(dir,f),'utf8');
   (0, eval)(src);
 }
@@ -80,9 +85,8 @@ console.log('ROUTES: ' + names.length + ' actions | auth=' + JSON.stringify(auth
 {
   const fs2 = require('fs');
   const used = new Set();
-  for (const f of ['Code_Config.gs','Code_Master.gs','Code_Modules.gs','Code_Reports.gs',
-                   'Code_Settings.gs','Code_OrderTypes.gs','Code_Devices.gs']) {
-    const src = fs2.readFileSync('/home/claude/billing-ops-saas/backend/' + f, 'utf8');
+  for (const f of HANDLERS) {
+    const src = fs2.readFileSync(path.join(dir, f), 'utf8');
     for (const m of src.matchAll(/CODE\.([A-Z_]+)/g)) used.add(m[1]);
   }
   const have = Object.keys(CODE);

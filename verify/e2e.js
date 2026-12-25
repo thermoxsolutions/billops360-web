@@ -45,7 +45,7 @@ global.ContentService={createTextOutput:t=>({setMimeType:()=>t}),MimeType:{JSON:
 global.MimeType={PLAIN_TEXT:'text/plain'};
 
 const dir=require('path').join(__dirname,'..','backend');
-for(const f of ['Code_Config.gs','Code_Master.gs','Code_Modules.gs','Code_Reports.gs','Code_Settings.gs','Code_OrderTypes.gs','Code_Devices.gs'])
+for(const f of JSON.parse(fs.readFileSync(path.join(dir,'load-order.json'),'utf8')).handlers)
   (0,eval)(fs.readFileSync(path.join(dir,f),'utf8'));
 
 // ------- helpers -------
@@ -107,7 +107,11 @@ check('tenant id format TNT-10001', TID === 'TNT-10001', TID);
 check('trial 30 days', r.data.access.days_left === 30, r.data.access.days_left);
 check('dedicated sheet created', Object.keys(mock.BOOKS).length === 2, Object.keys(mock.BOOKS).length);
 const tenantSheet = Repo_Master().findOne('Master_Tenants','tenant_id',TID).tenant_sheet_id;
-check('17 tenant tabs seeded', mock.BOOKS[tenantSheet].getSheets().length === 17,
+/* Counted from the schema, not written down: a new table should not
+   fail this, while a table declared and never created still would. */
+const TENANT_TABS = Object.keys(TENANT_SCHEMA).length;
+check(TENANT_TABS + ' tenant tabs seeded',
+      mock.BOOKS[tenantSheet].getSheets().length === TENANT_TABS,
       mock.BOOKS[tenantSheet].getSheets().length);
 check('duplicate email blocked', !post('signup_start',{business_name:'X',owner_name:'Y',
   email:'ravi@test.in',mobile:'9812345679',password:'Test@1234',state_code:'02',
@@ -1702,6 +1706,143 @@ console.log('\n=== 11g. SETTINGS ACTUALLY CHANGE BEHAVIOUR ===');
 }
 
 freshRateWindow();
+console.log('\n=== 11m. BUSES: ROUTE -> TRIP -> TICKET -> WAYBILL ===');
+/* A short route with three stages, so a fare can exist between them. */
+r = post('bus_route_save', { route_name:'Shimla - Solan', route_code:'SS1', stops:[
+    { stop_name:'Shimla ISBT', stage_no:1, km_from_start:0,  minutes_from_start:0 },
+    { stop_name:'Shoghi',      stage_no:1, km_from_start:13, minutes_from_start:30 },
+    { stop_name:'Kandaghat',   stage_no:2, km_from_start:30, minutes_from_start:65 },
+    { stop_name:'Solan',       stage_no:3, km_from_start:46, minutes_from_start:95 }
+  ], fares:[
+    { from_stage:1, to_stage:2, fare_type:'ADULT', amount:40 },
+    { from_stage:1, to_stage:3, fare_type:'ADULT', amount:70 },
+    { from_stage:1, to_stage:3, fare_type:'LUGGAGE', amount:15 },
+    { from_stage:2, to_stage:3, fare_type:'ADULT', amount:35 }
+  ] }, TOKEN);
+check('route saved with its stops', r.ok && r.data.routes[0].stops.length === 4,
+      r.message || (r.data && r.data.routes[0].stops.length));
+const ROUTE = r.data.routes[0].route_id;
+check('route ends are read off the stops',
+      r.data.routes[0].from_stop === 'Shimla ISBT' && r.data.routes[0].to_stop === 'Solan');
+check('distance comes from the last stop', r.data.routes[0].distance_km === 46);
+check('a route of one stop is refused',
+      post('bus_route_save',{route_name:'X',stops:[{stop_name:'A',stage_no:1}]},TOKEN)
+        .code === 'VALIDATION_ERROR');
+check('a route with every stop in one stage is refused',
+      post('bus_route_save',{route_name:'Y',stops:[{stop_name:'A',stage_no:1},
+        {stop_name:'B',stage_no:1}]},TOKEN).code === 'VALIDATION_ERROR');
+
+r = post('bus_save', { reg_no:'hp-01-a-1234', bus_type:'SEATER', seat_layout:'2+2',
+                       seat_rows:3, conductor_name:'Ravi' }, TOKEN);
+check('bus saved, seats named from the layout', r.ok && r.data.seats.length === 12,
+      r.message || (r.data && r.data.seats.length));
+check('seat numbers read like the frame', r.data.seats[0].seat_no === '1A'
+      && r.data.seats[3].seat_no === '1D');
+check('the aisle is marked after the second seat', r.data.seats[1].aisle_after === true);
+const BUS = r.data.bus.bus_id;
+check('the same registration twice is refused',
+      post('bus_save',{reg_no:'HP01A1234'},TOKEN).code === 'CONFLICT');
+
+r = post('bus_trip_save', { route_id:ROUTE, bus_id:BUS, service_date:todayStr_(new Date()),
+                            depart_at:'07:30', conductor_name:'Ravi', opening_km:10200 }, TOKEN);
+check('trip scheduled', r.ok && r.data.trip.status === 'SCHEDULED', r.message);
+const TRIP = r.data.trip.trip_id;
+check('trip carries the whole bus', r.data.trip.seats_total === 12, r.data.trip.seats_total);
+check('the same bus cannot leave twice at one time',
+      post('bus_trip_save',{route_id:ROUTE,bus_id:BUS,service_date:todayStr_(new Date()),
+                            depart_at:'07:30'},TOKEN).code === 'CONFLICT');
+
+r = post('bus_fare_quote', { trip_id:TRIP, from_stop:'Shimla ISBT', to_stop:'Solan',
+                             from_stage:1, to_stage:3, adults:2, children:1 }, TOKEN);
+check('two adults and a child cost 175', r.ok && r.data.total === 175, r.message || r.data);
+check('the child is charged half, without a fare being filed for it',
+      r.data.lines.filter(function(l){return l.fare_type==='CHILD';})[0].rate === 35);
+check('a journey with no fare filed is refused, not sold free',
+      post('bus_fare_quote',{trip_id:TRIP,from_stage:2,to_stage:9,adults:1},TOKEN)
+        .code === 'VALIDATION_ERROR');
+check('getting on and off at one stop is refused',
+      post('bus_fare_quote',{trip_id:TRIP,from_stage:1,to_stage:1,adults:1},TOKEN)
+        .code === 'VALIDATION_ERROR');
+
+/* The conductor's sale: no seat named, fare from the same table. */
+r = post('bus_ticket_issue', { trip_id:TRIP, source:'CONDUCTOR', from_stop:'Shimla ISBT',
+                               to_stop:'Kandaghat', adults:2, payment_mode:'CASH',
+                               idempotency_key:'bus-1' }, TOKEN);
+check('conductor ticket issued', r.ok && r.data.ticket.total_fare === 80, r.message);
+check('selling starts the trip running',
+      post('bus_trips_list',{trip_id:TRIP},TOKEN).data.trips[0].status === 'RUNNING');
+check('the slip is built on the server', r.data.print && r.data.print.route_name === 'Shimla - Solan');
+check('the same sale twice writes one ticket',
+      post('bus_ticket_issue',{trip_id:TRIP,source:'CONDUCTOR',from_stop:'Shimla ISBT',
+        to_stop:'Kandaghat',adults:2,idempotency_key:'bus-1'},TOKEN).data.repeated === true);
+
+/* The counter's sale: named seats, which can only go once. */
+r = post('bus_ticket_issue', { trip_id:TRIP, source:'COUNTER', from_stop:'Shimla ISBT',
+                               to_stop:'Solan', adults:2, seat_nos:['1A','1B'],
+                               passenger_name:'Asha', mobile:'9812300001',
+                               payment_mode:'UPI', idempotency_key:'bus-2' }, TOKEN);
+check('counter ticket with two seats', r.ok && r.data.ticket.seat_nos === '1A,1B', r.message);
+const TICKET2 = r.data.ticket.ticket_id;
+check('a seat already sold cannot be sold again',
+      post('bus_ticket_issue',{trip_id:TRIP,source:'COUNTER',from_stop:'Shimla ISBT',
+        to_stop:'Solan',adults:1,seat_nos:['1A'],idempotency_key:'bus-3'},TOKEN)
+        .code === 'CONFLICT');
+check('a seat the bus does not have is refused',
+      post('bus_ticket_issue',{trip_id:TRIP,source:'COUNTER',from_stop:'Shimla ISBT',
+        to_stop:'Solan',adults:1,seat_nos:['9Z'],idempotency_key:'bus-4'},TOKEN)
+        .code === 'VALIDATION_ERROR');
+check('seats chosen must match heads travelling',
+      post('bus_ticket_issue',{trip_id:TRIP,source:'COUNTER',from_stop:'Shimla ISBT',
+        to_stop:'Solan',adults:2,seat_nos:['1C'],idempotency_key:'bus-5'},TOKEN)
+        .code === 'VALIDATION_ERROR');
+check('travelling against the bus is refused',
+      post('bus_ticket_issue',{trip_id:TRIP,source:'CONDUCTOR',from_stop:'Solan',
+        to_stop:'Shoghi',adults:1,idempotency_key:'bus-6'},TOKEN)
+        .code === 'VALIDATION_ERROR');
+
+r = post('bus_trip_seats', { trip_id:TRIP }, TOKEN);
+check('the seat map shows two taken', r.ok && r.data.seats_sold === 2, r.message || r.data.seats_sold);
+check('a taken seat names its passenger',
+      r.data.seats.filter(function(s){return s.seat_no==='1A';})[0].passenger_name === 'Asha');
+check('ten seats are still free', r.data.seats_free === 10, r.data.seats_free);
+
+r = post('bus_manifest', { trip_id:TRIP }, TOKEN);
+check('the manifest counts four heads', r.ok && r.data.head_count === 4, r.data && r.data.head_count);
+check('the manifest is in boarding order', r.data.passengers[0].from_stop === 'Shimla ISBT');
+check('it says who boards where',
+      r.data.stops.filter(function(s){return s.stop_name==='Shimla ISBT';})[0].boarding === 4);
+
+check('a cancellation needs a reason',
+      post('bus_ticket_cancel',{ticket_id:TICKET2},TOKEN).code === 'VALIDATION_ERROR');
+r = post('bus_ticket_cancel', { ticket_id:TICKET2, reason:'Passenger did not come' }, TOKEN);
+check('ticket cancelled and refunded in full', r.ok && r.data.refund_amount === 140,
+      r.message || (r.data && r.data.refund_amount));
+check('its seats come back',
+      post('bus_trip_seats',{trip_id:TRIP},TOKEN).data.seats_free === 12);
+check('cancelling twice is refused',
+      post('bus_ticket_cancel',{ticket_id:TICKET2,reason:'again'},TOKEN).code === 'CONFLICT');
+
+r = post('bus_conductor_board', {}, TOKEN);
+check('the board hands over the whole fare table', r.ok && r.data.fares.length === 4, r.message);
+check('and the stops in order', r.data.stops[0].stop_name === 'Shimla ISBT');
+check('and what has been taken so far', r.data.collected === 80, r.data.collected);
+
+r = post('bus_trip_close', { trip_id:TRIP, closing_km:10246 }, TOKEN);
+check('trip closed on the tickets, not the running total',
+      r.ok && r.data.collection_total === 80, r.message || r.data.collection_total);
+check('km run is worked out', r.data.km_run === 46, r.data.km_run);
+check('a closed trip sells nothing more',
+      post('bus_ticket_issue',{trip_id:TRIP,source:'CONDUCTOR',from_stop:'Shimla ISBT',
+        to_stop:'Solan',adults:1,idempotency_key:'bus-7'},TOKEN).code === 'CONFLICT');
+check('a closed trip cannot be rescheduled',
+      post('bus_trip_save',{trip_id:TRIP,route_id:ROUTE,bus_id:BUS,depart_at:'08:00'},TOKEN)
+        .code === 'CONFLICT');
+
+r = post('bus_collection', {}, TOKEN);
+check('the day adds up to what was taken', r.ok && r.data.totals.collection === 80, r.message);
+check('and counts the cancelled one separately', r.data.trips[0].cancelled === 1);
+check('takings are split by route', r.data.by_route['Shimla - Solan'] === 80);
+
 console.log('\n=== 11e. REPORT SUITE ===');
 {
   const cat = post('reports_catalog', {}, TOKEN);
@@ -1825,7 +1966,8 @@ check('feed rejects bad key', feedBad.code === 'UNAUTHORIZED');
 const feed = claudeReportFeed_({ key: store.REPORT_FEED_KEY, tenant_id: TID, range:'30D' });
 check('feed returns aggregate KPIs', feed.ok && typeof feed.data.kpis.net_sales === 'number');
 const exp = exportTenantFullJson(TID);
-check('export has all 17 tenant tables', Object.keys(exp.tables).length === 17);
+check('export has every tenant table', Object.keys(exp.tables).length === TENANT_TABS,
+      { got: Object.keys(exp.tables).length, wanted: TENANT_TABS });
 check('export strips password hashes', JSON.stringify(exp.users).indexOf('pass_hash') === -1);
 check('export has row counts', exp.export_meta.row_counts.Retail_Bills > 0);
 const csv = post('export_csv',{table:'Retail_Bills'},TOKEN).data.csv;

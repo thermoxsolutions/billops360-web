@@ -50,7 +50,7 @@ global.MimeType={PLAIN_TEXT:'text/plain'};
 
 global.Session = { getEffectiveUser: () => ({ getEmail: () => 'owner@gmail.com' }) };
 const dir='/home/claude/billing-ops-saas/backend';
-for(const f of ['Code_Config.gs','Code_Master.gs','Code_Modules.gs', 'Code_Reports.gs', 'Code_Settings.gs', 'Code_OrderTypes.gs','Code_Devices.gs','Code_Setup.gs'])
+for(const f of JSON.parse(fs.readFileSync(path.join(dir,'load-order.json'),'utf8')).handlers.concat(['Code_Setup.gs']))
   (0,eval)(fs.readFileSync(path.join(dir,f),'utf8'));
 
 let fails = 0;

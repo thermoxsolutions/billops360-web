@@ -76,11 +76,13 @@ let out = src.replace(marker, inject)
    the tenant database have all its tables, and does a table that is
    missing a column the schema has gained repair itself. */
 out = out.replace(
-  "check('17 tenant tabs seeded', mock.BOOKS[tenantSheet].getSheets().length === 17,",
-  "check('17 tenant tabs seeded', Object.keys(TENANT_SCHEMA).every(function (t) {\n" +
+  "check(TENANT_TABS + ' tenant tabs seeded',\n" +
+  "      mock.BOOKS[tenantSheet].getSheets().length === TENANT_TABS,\n" +
+  "      mock.BOOKS[tenantSheet].getSheets().length);",
+  "check(TENANT_TABS + ' tenant tables created', Object.keys(TENANT_SCHEMA).every(function (t) {\n" +
   "        return globalThis.__SQL_BOOKS[tenantSheet].exec(\n" +
   "          \"SELECT name FROM sqlite_master WHERE type='table' AND name=?\", [t]).length === 1;\n" +
-  "      }) && Object.keys(TENANT_SCHEMA).length === 17,");
+  "      }), 'a table in the schema was never created');");
 
 out = out.replace(
   "  var sh = Repo_Master().sheet('Master_Users');",
