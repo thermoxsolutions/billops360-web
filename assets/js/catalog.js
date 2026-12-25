@@ -144,13 +144,32 @@ async function renderProducts(mount, params, ctx) {
 
   async function drawLowStock() {
     const data = await api.request('low_stock_list', {});
-    const rows = list(data, 'products');
+    /* The server answers with low_stock and expiring. This asked for
+       "products", which is a key it has never sent, so the list came
+       back empty every time - while the dashboard, counting the same
+       products its own way, said several were low. The shopkeeper was
+       told to restock and then shown nothing to restock. */
+    const rows = list(data, 'low_stock');
+    const expiring = list(data, 'expiring');
+
     clear(body).appendChild(table([
       { label: tr('Name'), key: 'name', class: 'is-strong' },
       { label: tr('Stock'), get: (p) => `${fmtQty(p.current_stock)} ${p.unit || ''}`, align: 'right' },
       { label: tr('Alert at'), get: (p) => fmtQty(p.low_stock_alert), align: 'right' },
       { label: tr('Supplier'), get: (p) => p.supplier_name || '\u2014' }
     ], rows, { empty: tr('All stock levels are fine.'), rowClick: (p) => productDialog(p, draw) }));
+
+    /* Worked out on every one of these calls and thrown away until now.
+       Stock that has gone off is worse than stock that has run out. */
+    if (expiring.length) {
+      body.appendChild(el('h3', { class: 'mt-4', text: tr('Expiring soon') }));
+      body.appendChild(table([
+        { label: tr('Name'), key: 'name', class: 'is-strong' },
+        { label: tr('Stock'), get: (p) => `${fmtQty(p.current_stock)} ${p.unit || ''}`, align: 'right' },
+        { label: tr('Expiry'), get: (p) => p.expiry_date || '\u2014' },
+        { label: tr('Status'), get: (p) => (p.expired ? tr('Expired') : tr('Expiring')) }
+      ], expiring, { empty: '', rowClick: (p) => productDialog(p, draw) }));
+    }
   }
 
   async function drawLedger() {

@@ -264,6 +264,101 @@ console.log('\n=== nothing runs off the roll ===');
   }
 }
 
+/* ======================================================================
+ * What the shop set, on the paper
+ *
+ * Three settings were offered, saved, and then quietly ignored on the
+ * way to the printer: the UPI QR was drawn on the picture path only, so
+ * no bill printed as characters ever carried it; the terms were on the
+ * picture and the page but not on the characters; and the footer line
+ * was read from a key nothing has ever sent, so a shop's own words were
+ * replaced by "Thank you. Please come again." on every bill.
+ * ==================================================================== */
+console.log('\n=== what the shop set reaches the paper ===');
+{
+  const WANTS = JSON.parse(JSON.stringify(BILL));
+  WANTS.print.upi_id = 'demodhaba@okaxis';
+  WANTS.print.show_upi_qr = true;
+  WANTS.print.footer_note = 'Visit us again at Mall Road';
+  WANTS.print.terms = 'Goods once sold are not taken back.';
+
+  for (const size of ['58mm', '80mm']) {
+    const html = print.receiptHtml(WANTS, size, 'CLASSIC');
+    check(`${size}: the UPI QR is on the bill`, html.includes('<svg'),
+          html.slice(html.indexOf('Pay by UPI'), html.indexOf('Pay by UPI') + 60));
+    check(`${size}: the UPI id is printed under it`, html.includes('demodhaba@okaxis'));
+    check(`${size}: the shop's own footer line is used`,
+          html.includes('Visit us again at Mall Road'));
+    check(`${size}: and does not fall back to the stock one`,
+          !html.includes('Thank you. Please come again.'));
+    check(`${size}: the terms are on it`, html.includes('not taken back'));
+    clean(`${size} with UPI`, html);
+  }
+
+  const a4 = print.invoiceA4Html(WANTS);
+  check('A4: the UPI QR is on the invoice', a4.includes('<svg'));
+  check('A4: the shop\u2019s own footer line is used',
+        a4.includes('Visit us again at Mall Road'));
+
+  /* No QR where there is nothing to pay or nobody to pay. */
+  const noId = JSON.parse(JSON.stringify(WANTS));
+  noId.print.upi_id = '';
+  check('no QR when the shop has set no UPI id',
+        !print.receiptHtml(noId, '80mm', 'CLASSIC').includes('<svg'));
+  const off = JSON.parse(JSON.stringify(WANTS));
+  off.print.show_upi_qr = false;
+  check('no QR when the shop asked for none',
+        !print.receiptHtml(off, '80mm', 'CLASSIC').includes('<svg'));
+
+  /* The characters path - which is every bill a Bluetooth printer
+     prints, and the one that carried none of this. */
+  for (const size of ['58mm', '80mm']) {
+    const bytes = text.billText(WANTS, size, { cut: false });
+    check(`${size}: the characters path still encodes`, bytes !== null);
+    if (!bytes) continue;
+    const ascii = Array.from(bytes).map((b) => String.fromCharCode(b)).join('');
+    /* Looked for in a piece short enough to survive wrapping at 32
+       columns, which is where a 58 mm roll breaks the line. */
+    check(`${size}: the terms are printed as characters`,
+          ascii.includes('Goods once sold'));
+    check(`${size}: the shop's own footer line is printed`,
+          ascii.includes('Visit us again'));
+    check(`${size}: the UPI id is printed`, ascii.includes('demodhaba@okaxis'));
+    /* GS v 0 - the raster command the QR goes out as. */
+    let raster = 0;
+    for (let i = 0; i + 3 < bytes.length; i++) {
+      if (bytes[i] === 0x1d && bytes[i + 1] === 0x76 && bytes[i + 2] === 0x30) raster++;
+    }
+    check(`${size}: the QR goes out as a raster`, raster > 0, raster);
+    check(`${size}: and it is small, not a redrawn bill`, bytes.length < 12000,
+          bytes.length);
+  }
+
+  const noQr = text.billText(off, '80mm', { cut: false });
+  let rasterOff = 0;
+  for (let i = 0; noQr && i + 3 < noQr.length; i++) {
+    if (noQr[i] === 0x1d && noQr[i + 1] === 0x76 && noQr[i + 2] === 0x30) rasterOff++;
+  }
+  check('nothing is rastered when no QR was asked for', rasterOff === 0, rasterOff);
+}
+
+console.log('\n=== the design the shop chose ===');
+{
+  /* The setting was saved and never sent, and the renderer read a
+     per-device preference first, so a shop that picked Elegant watched
+     Classic come off every roll. */
+  const picked = JSON.parse(JSON.stringify(BILL));
+  picked.print.receipt_theme = 'ELEGANT';
+  const asElegant = print.receiptHtml(picked, '80mm');
+  const asClassic = print.receiptHtml(BILL, '80mm', 'CLASSIC');
+  check('the shop\u2019s chosen design is what prints', asElegant !== asClassic);
+  check('and it matches that design asked for by name',
+        asElegant === print.receiptHtml(picked, '80mm', 'ELEGANT'));
+  check('a design asked for by name still wins, for the preview',
+        print.receiptHtml(picked, '80mm', 'COMPACT')
+          === print.receiptHtml(BILL, '80mm', 'COMPACT'));
+}
+
 console.log('');
 console.log('==========================================');
 console.log(`  PRINT: PASSED ${pass}  FAILED ${fail}`);

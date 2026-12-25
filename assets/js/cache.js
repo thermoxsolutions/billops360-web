@@ -58,7 +58,12 @@ const INVALIDATES = {
                  'bills_list', 'shift_current'],
   parking_rate_save: ['parking_rates_list', 'parking_slot_grid'],
   parking_pass_save: ['parking_passes_list'],
-  settings_update: ['settings_get'],
+  /* A bill reply carries the print block - the design, the terms, the
+     footer, the UPI QR - worked out from the settings as they were when
+     it was fetched. Change a setting and reprint, and the device was
+     handing the printer the old copy, so the change looked like it had
+     not been saved at all. */
+  settings_update: ['settings_get', 'bills_list', 'bill_get', 'order_get'],
   staff_create: ['staff_list'],
   staff_update: ['staff_list'],
   staff_set_status: ['staff_list'],

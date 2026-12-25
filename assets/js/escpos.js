@@ -128,6 +128,54 @@ export function rasterFromCanvas(canvas) {
   return concat(...bands);
 }
 
+/**
+ * A QR matrix straight to raster, with no canvas in between.
+ *
+ * The fast text path has no canvas to hand - and in a test there is no
+ * DOM at all - but a QR is already one bit per module, which is exactly
+ * what GS v 0 wants. So it is packed here directly: a few kilobytes
+ * appended to a text bill rather than the whole receipt redrawn as a
+ * picture to carry one square.
+ *
+ * `matrix[r][c]` truthy is a dark module. `quiet` is the clear margin
+ * in modules, which the spec puts at four and without which plenty of
+ * phone cameras will not see the code at all.
+ */
+export function rasterFromMatrix(matrix, { scale = 4, quiet = 4 } = {}) {
+  const n = matrix.length;
+  if (!n) return new Uint8Array(0);
+  const side = (n + quiet * 2) * scale;
+  const bytesPerRow = Math.ceil(side / 8);
+
+  const dark = (x, y) => {
+    const c = Math.floor(x / scale) - quiet;
+    const r = Math.floor(y / scale) - quiet;
+    if (r < 0 || c < 0 || r >= n || c >= n) return false;
+    return !!matrix[r][c];
+  };
+
+  const bands = [];
+  for (let top = 0; top < side; top += BAND_ROWS) {
+    const rows = Math.min(BAND_ROWS, side - top);
+    const body = new Uint8Array(bytesPerRow * rows);
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < side; x++) {
+        if (dark(x, top + y)) body[y * bytesPerRow + (x >> 3)] |= 0x80 >> (x & 7);
+      }
+    }
+    const header = new Uint8Array([
+      GS, 0x76, 0x30, 0x00,
+      bytesPerRow & 0xff, (bytesPerRow >> 8) & 0xff,
+      rows & 0xff, (rows >> 8) & 0xff
+    ]);
+    const band = new Uint8Array(header.length + body.length);
+    band.set(header, 0);
+    band.set(body, header.length);
+    bands.push(band);
+  }
+  return concat(...bands);
+}
+
 export function concat(...parts) {
   let total = 0;
   for (const p of parts) total += p.length;

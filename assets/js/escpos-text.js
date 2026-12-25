@@ -21,7 +21,8 @@
  * question marks.
  *************************************************************************/
 
-import { setDensity } from './escpos.js';
+import { setDensity, rasterFromMatrix } from './escpos.js';
+import { encode as qrEncode, upiUri } from './qr.js';
 
 const ESC = 0x1b;
 const GS = 0x1d;
@@ -294,6 +295,44 @@ export function billText(result, size, opts = {}) {
         + money(h.taxable_value).padStart(14)
         + money(tax).padStart(15));
     }
+  }
+
+  /* ---- pay by UPI ----
+   *
+   * The shop switches "Print a UPI QR on the bill" on, sets its UPI ID,
+   * and nothing came out: the square was drawn only on the picture
+   * path, so every bill printed as characters - which is every bill a
+   * Bluetooth printer prints - went out without it.
+   *
+   * The QR is appended as a small raster rather than redrawing the
+   * whole bill as a picture to carry one square: a couple of kilobytes
+   * instead of forty. The ID is printed under it as words too, so the
+   * bill is still payable if a camera will not read the code. */
+  if (info.show_upi_qr && info.upi_id && Number(bill.net_amount) > 0) {
+    line();
+    raw(CMD.center);
+    line('Pay by UPI');
+    try {
+      const uri = upiUri({
+        upiId: info.upi_id,
+        payeeName: (info.business && (info.business.legal_name || info.business.name)) || '',
+        amount: Number(bill.net_amount),
+        note: String(bill.invoice_no || bill.bill_no || '')
+      });
+      raw(rasterFromMatrix(qrEncode(uri), { scale: cols >= 48 ? 5 : 4 }));
+      line();
+    } catch (err) {
+      /* A bill that prints without its QR beats a bill that does not
+         print. The ID below still says where the money goes. */
+    }
+    line(info.upi_id);
+    raw(CMD.left);
+  }
+
+  /* ---- what the shop wants said on every bill ---- */
+  if (info.terms) {
+    ruleDash();
+    for (const l of wrap(info.terms, cols)) line(l);
   }
 
   /* ---- goodbye ---- */

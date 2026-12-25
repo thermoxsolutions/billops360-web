@@ -20,6 +20,45 @@ import { billText, kotText, busTicketText, paymentReceiptText } from './escpos-t
 import {
   billCanvas, kotCanvas, parkingCanvas, busTicketCanvas, paymentReceiptCanvas
 } from './receipt-canvas.js';
+import { encode as qrEncode, upiUri } from './qr.js';
+
+/**
+ * A payment QR the page can print, drawn as SVG.
+ *
+ * The bill prints through a hidden iframe, and a canvas inside one is
+ * not reliably rasterised before the print dialog opens - a square of
+ * blank paper where the code should be. Squares of SVG are part of the
+ * document, so whatever the browser shows is what the printer gets.
+ *
+ * Returns '' rather than throwing: a bill that prints without its QR
+ * beats a bill that does not print.
+ */
+function upiQrSvg(info, bill, px) {
+  if (!info.show_upi_qr || !info.upi_id || !(Number(bill.net_amount) > 0)) return '';
+  let matrix;
+  try {
+    matrix = qrEncode(upiUri({
+      upiId: info.upi_id,
+      payeeName: (info.business && (info.business.legal_name || info.business.name)) || '',
+      amount: Number(bill.net_amount),
+      note: String(bill.invoice_no || bill.bill_no || '')
+    }));
+  } catch (err) { return ''; }
+
+  const n = matrix.length;
+  if (!n) return '';
+  const quiet = 4;
+  const side = n + quiet * 2;
+  let dots = '';
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      if (matrix[r][c]) dots += `<rect x="${c + quiet}" y="${r + quiet}" width="1" height="1"/>`;
+    }
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${side} ${side}"
+    width="${px}" height="${px}" shape-rendering="crispEdges">
+    <rect width="${side}" height="${side}" fill="#fff"/><g fill="#000">${dots}</g></svg>`;
+}
 
 /* ======================================================================
  * How a bill looks
@@ -83,12 +122,26 @@ function themeOf(name) {
 }
 
 /** The design the shop chose, unless this print asked for another. */
+/**
+ * Which design this bill prints in.
+ *
+ * The shop's own choice comes with the bill, and it wins: it is a
+ * decision about how this business's bills look, so it has to hold on
+ * the counter machine, the phone and the handheld alike. This used to
+ * read a per-device preference first, so a shop that picked Elegant in
+ * Settings watched Classic come off every roll.
+ *
+ * The device preference is still the answer when a bill is printed
+ * with nothing from the server - a reprint from the offline queue -
+ * and an explicit argument still beats both, which is what the preview
+ * uses to show four designs of the same bill at once.
+ */
 function pickTheme(asked, result) {
   if (asked) return String(asked).toUpperCase();
-  const fromPrefs = prefs().receipt_theme;
-  if (fromPrefs) return String(fromPrefs).toUpperCase();
   const fromBill = result && result.print && result.print.receipt_theme;
-  return String(fromBill || 'CLASSIC').toUpperCase();
+  if (fromBill) return String(fromBill).toUpperCase();
+  const fromPrefs = prefs().receipt_theme;
+  return String(fromPrefs || 'CLASSIC').toUpperCase();
 }
 
 /* ======================================================================
@@ -247,9 +300,15 @@ export function receiptHtml(result, size, themeName) {
     <div class="b" style="font-size:${narrow ? '9px' : '10px'}">HSN Summary</div>
     <table><thead><tr><th>HSN</th><th class="ta-r">Taxable</th><th class="ta-r">Rate</th><th class="ta-r">Tax</th></tr></thead>
     <tbody>${hsn}</tbody></table>` : ''}
+  ${upiQrSvg(meta, bill, narrow ? 120 : 150)
+    ? `<div class="rule"></div><div class="c">
+         <div style="font-size:${narrow ? '9px' : '10px'}">${escapeHtml(tr('Pay by UPI'))}</div>
+         ${upiQrSvg(meta, bill, narrow ? 120 : 150)}
+         <div style="font-size:${narrow ? '8.5px' : '9.5px'}">${escapeHtml(meta.upi_id)}</div>
+       </div>` : ''}
   <div class="rule"></div>
   ${meta.terms ? `<div class="foot">${escapeHtml(meta.terms)}</div>` : ''}
-  <div class="foot">${escapeHtml(meta.thank_you || tr('Thank you. Please come again.'))}</div>
+  <div class="foot">${escapeHtml(meta.footer_note || tr('Thank you. Please come again.'))}</div>
   <div class="foot" style="opacity:.6">${escapeHtml(CONFIG.APP_NAME)}</div>
   <div style="height:8mm"></div>
 </body></html>`;
@@ -440,8 +499,15 @@ export function invoiceA4Html(result, themeName) {
 
   ${meta.terms ? `<div class="small muted" style="margin-top:12px">${escapeHtml(meta.terms)}</div>` : ''}
 
+  ${upiQrSvg(meta, bill, 110)
+    ? `<div style="margin-top:12px">
+         <div class="small b">${escapeHtml(tr('Pay by UPI'))}</div>
+         ${upiQrSvg(meta, bill, 110)}
+         <div class="small muted">${escapeHtml(meta.upi_id)}</div>
+       </div>` : ''}
+
   <div class="sign">
-    <div class="small muted">${escapeHtml(meta.thank_you || tr('Thank you. Please come again.'))}</div>
+    <div class="small muted">${escapeHtml(meta.footer_note || tr('Thank you. Please come again.'))}</div>
     <div><div class="line">${escapeHtml(tr('For {name}', { name: biz.name || '' }))}</div></div>
   </div>
 </body></html>`;

@@ -35,7 +35,7 @@ import { buyPlan } from './pay.js';
 import { STATE_OPTIONS, STATION_OPTIONS } from './consts.js';
 import { ROLE_LABEL, DENIABLE_SCREENS } from './routes.js';
 import { modulePicker } from './modules.js';
-import { setPrintSize } from './print.js';
+import { setPrintSize, setReceiptTheme, receiptHtml, RECEIPT_THEMES } from './print.js';
 
 function list(data, key) {
   if (!data) return [];
@@ -678,7 +678,9 @@ async function renderSettings(mount, params, ctx) {
       ]),
       el('div', { class: 'btn-row' }, [
         el('button', { class: 'btn btn--primary', text: tr('Add a printer'),
-                       onClick: () => addDialog() })
+                       onClick: () => addDialog() }),
+        el('button', { class: 'btn', text: tr('Bill designs'),
+                       onClick: () => billDesignDialog() })
       ]),
       listBox, routeBox
     );
@@ -1593,6 +1595,107 @@ async function renderSettings(mount, params, ctx) {
   clear(paneBox).appendChild(spinner());
   await load();
   applyLocalPrefs();
+}
+
+/**
+ * The four bill designs, side by side, on the shop's own details.
+ *
+ * A dropdown of four names tells a shopkeeper nothing - "Detailed" and
+ * "Elegant" are words, not paper. So the same sample bill is drawn in
+ * all four, with the shop's own name and address on it, and picking one
+ * saves it for every device the shop bills from.
+ */
+function billDesignDialog() {
+  const NAMES = {
+    CLASSIC: tr('Classic - the usual till receipt'),
+    COMPACT: tr('Compact - same bill, less paper'),
+    DETAILED: tr('Detailed - tax shown line by line'),
+    ELEGANT: tr('Elegant - lighter, for a cafe or salon')
+  };
+  const chosen = String(setting('pos.receipt_theme', 'CLASSIC')).toUpperCase();
+  const size = String(setting('pos.print_size', '80MM')).toUpperCase() === '58MM'
+    ? '58mm' : '80mm';
+  const sample = sampleBill();
+
+  const cards = RECEIPT_THEMES.map((key) => {
+    const frame = el('iframe', { class: 'design__paper', loading: 'lazy' });
+    frame.setAttribute('title', NAMES[key] || key);
+    frame.srcdoc = receiptHtml(sample, size, key);
+    const use = el('button', {
+      class: key === chosen ? 'btn btn--sm btn--primary' : 'btn btn--sm',
+      text: key === chosen ? tr('In use') : tr('Use this'),
+      onClick: async () => {
+        try {
+          await api.request('settings_update', { settings: { 'pos.receipt_theme': key } });
+          setReceiptTheme(key);
+          await syncRefresh('settings');
+          toastOk(tr('Bill design saved.'));
+          close();
+          billDesignDialog();
+        } catch (err) { toastErr(err.message); }
+      }
+    });
+    use.disabled = key === chosen;
+    return el('div', { class: 'design' }, [
+      frame,
+      el('div', { class: 'design__name', text: NAMES[key] || key }),
+      use
+    ]);
+  });
+
+  const { close } = modal({
+    title: tr('Bill designs'),
+    body: el('div', {}, [
+      el('p', { class: 'faint mb-3',
+                text: tr('The figures are the same in all four. Only the paper changes.') }),
+      el('div', { class: 'designs' }, cards)
+    ]),
+    actions: [{ label: tr('Close'), kind: 'ghost' }]
+  });
+}
+
+/** A believable bill to show a design on, built from the shop's own details. */
+function sampleBill() {
+  const biz = {
+    name: setting('biz.name', 'Your shop'),
+    legal_name: setting('biz.legal_name', ''),
+    address: setting('biz.address', ''),
+    city: setting('biz.city', ''),
+    pincode: setting('biz.pincode', ''),
+    mobile: setting('biz.mobile', ''),
+    gstin: setting('biz.gstin', ''),
+    fssai_no: setting('biz.fssai_no', '')
+  };
+  const items = [
+    { name: 'Amul Butter 100g', qty: 2, rate: 62, line_total: 124,
+      gst_rate: 12, hsn_code: '0405', tax_amount: 13.29 },
+    { name: 'Bisleri Water 1L', qty: 1, rate: 20, line_total: 20,
+      gst_rate: 18, hsn_code: '2201', tax_amount: 3.05 },
+    { name: 'Parle-G 100g', qty: 3, rate: 10, line_total: 30,
+      gst_rate: 18, hsn_code: '1905', tax_amount: 4.58 }
+  ];
+  return {
+    bill: {
+      invoice_no: 'SAMPLE-001', created_at: new Date().toISOString(),
+      customer_name: 'Walk-in', gross_amount: 174, taxable_amount: 153.08,
+      cgst_amount: 10.46, sgst_amount: 10.46, net_amount: 174,
+      paid_cash: 200, change_due: 26, item_discount_total: 0,
+      bill_discount_amount: 0, round_off: 0
+    },
+    items,
+    print: {
+      business: biz,
+      tax_breakup: { taxable: 153.08, cgst: 10.46, sgst: 10.46, is_interstate: false },
+      terms: setting('invoice.terms', ''),
+      footer_note: setting('invoice.footer_note', ''),
+      upi_id: setting('invoice.upi_id', ''),
+      show_upi_qr: String(setting('invoice.show_upi_qr', 'false')) === 'true'
+        || setting('invoice.show_upi_qr', false) === true,
+      amount_in_words: tr('Rupees one hundred seventy four only'),
+      hsn_summary: [],
+      columns: { sno: true, mrp: false, discount: false, hsn: true }
+    }
+  };
 }
 
 /**

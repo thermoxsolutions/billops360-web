@@ -210,6 +210,22 @@ const RESPONSES = {
       unit: 'pkt', mrp: 250, selling_price: 240, gst_rate: 5, tax_inclusive: false,
       current_stock: 3, low_stock_alert: 5, is_active: true, hsn_code: '1101' }
   ] },
+  /* The shape the server really answers with. The screen asked for a
+     "products" key, which this action has never sent, so the list was
+     empty every time while the dashboard said two items were low. */
+  low_stock_list: {
+    low_stock: [
+      { product_id: 'P2', name: 'Aata 5kg', unit: 'pkt', current_stock: 3,
+        low_stock_alert: 5, supplier_name: 'Local Wholesaler' },
+      { product_id: 'P3', name: 'Chini 1kg', unit: 'kg', current_stock: 1,
+        low_stock_alert: 4, supplier_name: '' }
+    ],
+    count: 2,
+    expiring: [
+      { product_id: 'P4', name: 'Doodh 500ml', unit: 'pkt', current_stock: 6,
+        expiry_date: '2026-12-28', expired: false }
+    ]
+  },
   dashboard_summary: { range: { from: '2026-12-22', to: '2026-12-22' },
     totals: { bills: 12, net: 8450.5, taxable: 7200, gst_liability: 1250.5,
               average: 704.2, discount: 120, voids: 1 },
@@ -666,6 +682,27 @@ for (const [route, probe] of [['dashboard', '.hero'], ['retail', '.pos'],
   check(`#/${route} renders`, !!(view && view.querySelector(probe)),
         (view ? view.textContent.slice(0, 70).replace(/\s+/g, ' ') : 'no #view')
           + ' | html: ' + (view ? view.innerHTML.slice(0, 90) : ''));
+}
+
+console.log('\n=== 6b2. the low-stock list shows what the dashboard counted ===');
+{
+  /* The dashboard said products were low and offered "View". The screen
+     it opened read a key the server has never sent, so it always said
+     "All stock levels are fine." - the shopkeeper was told to restock
+     and then shown nothing to restock. */
+  window.location.hash = '#/products?tab=lowstock';
+  window.dispatchEvent(new window.Event('hashchange'));
+  await new Promise((r) => setTimeout(r, 320));
+
+  const view = doc.querySelector('#view');
+  const shown = view ? view.textContent : '';
+  check('the items that are low are listed', shown.includes('Aata 5kg')
+        && shown.includes('Chini 1kg'), shown.slice(0, 120).replace(/\s+/g, ' '));
+  check('and it does not claim everything is fine',
+        !shown.includes('All stock levels are fine'));
+  /* Worked out on the same call and thrown away until now. */
+  check('stock about to go off is shown too', shown.includes('Doodh 500ml'),
+        shown.slice(0, 200).replace(/\s+/g, ' '));
 }
 
 console.log('\n=== 6c. the conductor sells without asking the server for a price ===');
