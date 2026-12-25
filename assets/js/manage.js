@@ -21,7 +21,8 @@ import {
 import {
   printerPrefs, bluetoothSupported,
   connectBluetooth, connectedPrinterName, testPrint,
-  usbSupported, connectUsb, rememberUsb, rememberBluetooth
+  usbSupported, connectUsb, rememberUsb, rememberBluetooth,
+  androidPrinters
 } from './printer.js';
 import {
   listPrinters, addPrinter, updatePrinter, removePrinter,

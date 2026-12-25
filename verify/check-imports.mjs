@@ -88,16 +88,23 @@ for (const file of files) {
  * `busy` lived in one module and was reached for in another, so the moment
  * anyone pressed Add-a-phone they got "busy is not defined" - a crash that
  * nothing here noticed, because every import that did exist was fine. What
- * catches it is the other direction: a name that core.js exports, used in
- * a file that never imported it.
+ * catches it is the other direction: a name that some module exports, used
+ * in a file that never imported it.
+ *
+ * This looked only at core.js until androidPrinters() - exported by
+ * printer.js, called in manage.js, imported nowhere - reached a phone and
+ * put "androidPrinters is not defined" in the printer list where the
+ * printer's name belonged. Every module's exports are checked now, since
+ * core.js was never what made the bug possible.
  */
-const coreSrc = fs.readFileSync(path.join(dir, 'core.js'), 'utf8');
-const coreExports = new Set(
-  [...coreSrc.matchAll(/export\s+(?:async\s+)?(?:function|const|let|class)\s+([A-Za-z0-9_$]+)/g)]
-    .map((m) => m[1]));
+const projectExports = new Map();      // exported name -> the file it comes from
+for (const [file, names] of exportsOf) {
+  for (const name of names) {
+    if (name !== 'default' && !projectExports.has(name)) projectExports.set(name, file);
+  }
+}
 
 for (const file of files) {
-  if (file === 'core.js') continue;
   const raw = fs.readFileSync(path.join(dir, file), 'utf8');
   /* Strings and comments are prose, not code: a Hindi translation reading
      "Show the cess field (tobacco)" is not a call to field(). */
@@ -109,16 +116,31 @@ for (const file of files) {
     .replace(/`(?:[^`\\]|\\.)*`/g, '``');
   const imported = new Set();
   for (const imp of importsOf.get(file)) for (const n of imp.named) imported.add(n);
-  /* Its own declarations shadow core's, which is legitimate. */
+  /* Its own declarations shadow another module's, which is legitimate. */
   for (const m of src.matchAll(/(?:function|const|let|var|class)\s+([A-Za-z0-9_$]+)/g)) {
     imported.add(m[1]);
   }
-  for (const name of coreExports) {
-    if (imported.has(name)) continue;
+  /* Taken apart from something, including a module loaded on demand:
+     const { billCanvas } = await import('./receipt-canvas.js'); */
+  for (const m of src.matchAll(/(?:const|let|var)\s*\{([^}]*)\}\s*=/g)) {
+    for (const part of m[1].split(',')) {
+      const name = part.trim().split(/\s*:\s*|\s*=\s*/).pop();
+      if (name) imported.add(name.trim());
+    }
+  }
+  /* A method on an object or class is a definition, not a call to
+     something elsewhere: `async put(storeName, value) {`. */
+  const KEYWORD = /^(if|for|while|switch|catch|function|return|else|do|try|typeof|await|new)$/;
+  for (const m of src.matchAll(/\basync\s+([A-Za-z0-9_$]+)\s*\(/g)) imported.add(m[1]);
+  for (const m of src.matchAll(/^[ \t]*([A-Za-z0-9_$]+)\s*\([^()]*\)\s*\{/gm)) {
+    if (!KEYWORD.test(m[1])) imported.add(m[1]);
+  }
+  for (const [name, from] of projectExports) {
+    if (from === file || imported.has(name)) continue;
     const esc = name.replace(/\$/g, '\\$');
     const called = new RegExp(`(^|[^A-Za-z0-9_$.'"\`])${esc}\\s*\\(`, 'm');
     if (called.test(src)) {
-      console.log(`UNDEFINED  ${file}: ${name}() is called but never imported`);
+      console.log(`UNDEFINED  ${file}: ${name}() is called but never imported (it lives in ${from})`);
       problems++;
     }
   }

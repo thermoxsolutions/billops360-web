@@ -13,7 +13,7 @@ import { qrButton } from './payqr.js';
 import { refresh as syncRefresh } from './sync.js';
 import { menuForType } from './order-types.js';
 import * as localdb from './localdb.js';
-import { registerView } from './app.js';
+import { registerView, go } from './app.js';
 import { can, whyNot, settingBool, settingNum } from './store.js';
 import {
   appendAll, el, clear, input, select, field, table, money, qty as fmtQty, badge,
