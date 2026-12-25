@@ -213,9 +213,17 @@ export async function connectBluetooth(opts = {}) {
 
   const picked = await navigator.bluetooth.requestDevice(request).catch((err) => {
     if (err && err.name === 'NotFoundError') {
+      /* An empty chooser on a phone almost always means one of three
+         things, and none of them is obvious from "nothing found".
+         Android will not let a browser scan for Bluetooth devices at all
+         unless Location is switched on - the permission is about scanning,
+         not about where the shop is - and a printer only advertises while
+         it is in pairing mode. The third is the one nothing can fix: a
+         printer that speaks only Bluetooth Classic is invisible to every
+         browser, because Web Bluetooth reaches Low Energy alone. */
       throw new Error(opts.showAll
-        ? tr('No printer was chosen.')
-        : tr('No printer was chosen. If yours was not listed, try "Show every Bluetooth device".'));
+        ? tr('No printer found. On Android, Location has to be switched on for any browser to scan for Bluetooth - it is what the scan permission is called, nothing to do with your shop. Then hold the printer\u2019s FEED button until its light flashes, and search again. If it still does not appear but does show in the phone\u2019s own Bluetooth settings, the printer speaks only Bluetooth Classic, which no browser can reach.')
+        : tr('No printer was chosen. If yours was not listed, tap \u201cMy printer is not listed\u201d.'));
     }
     throw err;
   });
@@ -339,7 +347,7 @@ export async function connectUsb(opts = {}) {
       if (err && err.name === 'NotFoundError') {
         throw new Error(opts.showAll
           ? tr('No printer was chosen.')
-          : tr('No printer was chosen. If yours was not listed, try "Show every USB device".'));
+          : tr('No printer was chosen. If yours was not listed, tap \u201cMy printer is not listed\u201d.'));
       }
       throw err;
     });

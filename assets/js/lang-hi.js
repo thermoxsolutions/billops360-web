@@ -1516,6 +1516,8 @@ export const HI = {
   'Printing {n} dots wide': '{n} डॉट चौड़ा छप रहा है',
   'This device': 'यही डिवाइस',
   'Receipt': 'रसीद',
+  'No printer was chosen. If yours was not listed, tap \u201cMy printer is not listed\u201d.': 'कोई प्रिंटर नहीं चुना गया। अगर आपका सूची में नहीं था, तो “मेरा प्रिंटर सूची में नहीं है” दबाइए।',
+  'No printer found. On Android, Location has to be switched on for any browser to scan for Bluetooth - it is what the scan permission is called, nothing to do with your shop. Then hold the printer\u2019s FEED button until its light flashes, and search again. If it still does not appear but does show in the phone\u2019s own Bluetooth settings, the printer speaks only Bluetooth Classic, which no browser can reach.': 'कोई प्रिंटर नहीं मिला। Android में किसी भी ब्राउज़र को ब्लूटूथ खोजने के लिए Location चालू होना ज़रूरी है — स्कैन की अनुमति का नाम ही यही है, आपकी दुकान से कोई लेना-देना नहीं। फिर प्रिंटर का FEED बटन तब तक दबाए रखिए जब तक बत्ती न झपके, और दोबारा खोजिए। अगर फिर भी न दिखे पर फ़ोन की अपनी ब्लूटूथ सेटिंग में दिखता हो, तो वह प्रिंटर सिर्फ़ Bluetooth Classic बोलता है, जहाँ कोई ब्राउज़र नहीं पहुँच सकता।',
   'Connected to {name}, but it offers nothing to print to.': '{name} से जुड़ गया, पर उस पर छापने को कुछ नहीं मिला।',
   'the printer': 'प्रिंटर',
   'It offers: {list}. Send that line on and this printer can be added.': 'इसमें ये हैं: {list}. यह पंक्ति भेज दीजिए, फिर यह प्रिंटर जोड़ा जा सकता है।',
