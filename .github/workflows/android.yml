@@ -90,12 +90,17 @@ jobs:
           # Unsigned it does not install, and the phone says nothing about
           # why. Both signature schemes have to be there: Android verifies
           # the newer one, several OEM installers still look for the older.
-          "$tools/apksigner" verify --verbose "$apk" | grep -E "^Verified using v[12] scheme"
-          for v in 1 2; do
-            "$tools/apksigner" verify --verbose "$apk" \
-              | grep -q "^Verified using v$v scheme (.*): true" \
-              || { echo "NOT SIGNED WITH THE v$v SCHEME"; exit 1; }
-          done
+          "$tools/apksigner" verify --verbose "$apk" | grep -E "^Verified using"
+          "$tools/apksigner" verify --verbose "$apk" \
+            | grep -q "^Verified using v2 scheme (APK Signature Scheme v2): true" \
+            || { echo "THE v2 SIGNATURE IS NOT VALID"; exit 1; }
+          # apksigner skips the old scheme when the declared minimum makes
+          # it unnecessary, and then reports it as false though it is there
+          # and sound. Ask it to check against a version that needs it.
+          "$tools/apksigner" verify --min-sdk-version 23 --verbose "$apk" \
+            | grep -q "^Verified using v1 scheme (JAR signing): true" \
+            || { echo "THE v1 SIGNATURE IS NOT VALID"; exit 1; }
+          echo "signed:         v1 and v2"
 
           # An app targeting SDK 30 or above must keep resources.arsc
           # uncompressed and four-byte aligned, or the phone cannot parse
