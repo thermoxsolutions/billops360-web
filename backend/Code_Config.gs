@@ -1448,6 +1448,82 @@ function Repo_Tenant(tenantSheetId) {
   return Repo_(id, TENANT_SCHEMA);
 }
 
+/**
+ * What a shop's tenant_sheet_id says when the shop IS its own database.
+ *
+ * On Workers every shop is a Durable Object with its own SQLite file,
+ * so there is no separate document to point at and nothing to share or
+ * un-share. The column still has to say something, and it has to say
+ * the same thing everywhere, or a lookup silently finds no database.
+ */
+var SELF_DB = 'self';
+
+/**
+ * Is a shop's data kept in a Drive document, or in this object?
+ *
+ * Asked of the service itself rather than of a setting, so it cannot
+ * drift out of step with where the code is actually running. On
+ * Workers SpreadsheetApp is a stub that throws the moment anything is
+ * read off it, which is exactly what this catches.
+ */
+function hasDriveStorage_() {
+  try { return typeof SpreadsheetApp.create === 'function'; }
+  catch (e) { return false; }
+}
+
+/**
+ * A new, private database for one shop.
+ *
+ * On Apps Script that means a Spreadsheet of its own, made here, moved
+ * into the tenant folder and explicitly un-shared - a shop's data is
+ * never reachable by link. On Workers the shop already is its database:
+ * the object this request is running inside was created for it, so
+ * there is nothing to make and nothing to share.
+ *
+ * Signing up went straight at SpreadsheetApp either way, so on Workers
+ * it threw "a tenant is a database, not a spreadsheet" - after the
+ * emailed code had been accepted and the account was half made.
+ */
+function newTenantDb_(tenantId, businessName) {
+  if (!hasDriveStorage_()) {
+    var own = Repo_Tenant(SELF_DB);
+    own.ensureAllTabs();
+    return { sheet_id: SELF_DB, repo: own };
+  }
+
+  var ss = SpreadsheetApp.create(
+    APP.NAME + ' — ' + str_(businessName) + ' [' + str_(tenantId) + ']');
+  var sheetId = ss.getId();
+  var file = DriveApp.getFileById(sheetId);
+  file.moveTo(getTenantFolder_());
+  /* Explicitly deny link sharing - tenant data is never publicly reachable. */
+  try {
+    file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
+  } catch (e) { /* domain policy may already force this */ }
+
+  var repo = Repo_Tenant(sheetId);
+  repo.ensureAllTabs();
+  return { sheet_id: sheetId, repo: repo };
+}
+
+/**
+ * Where a shop's data can be opened, for the master console to link to.
+ *
+ * Empty when nothing is kept in Drive, because then there is no
+ * document to open - and the link built anyway pointed at a Google
+ * Sheet that does not exist and never did, with a shop's id in it.
+ *
+ * The question asked is where the data lives, not what the column
+ * happens to say, so a column holding anything at all still yields no
+ * link when there is no Drive behind it.
+ */
+function tenantSheetUrl_(tenantSheetId) {
+  var id = str_(tenantSheetId);
+  if (!id || id === SELF_DB) return '';
+  if (!hasDriveStorage_()) return '';
+  return 'https://docs.google.com/spreadsheets/d/' + id + '/edit';
+}
+
 /* =============================================================================
  * 7. CACHE + LOCK HELPERS
  * ========================================================================== */

@@ -82,7 +82,8 @@ export {
   hashSecret_,
   newSalt_,
   newId_,
-  Repo_
+  Repo_,
+  tenantSheetUrl_
 };
 `;
 

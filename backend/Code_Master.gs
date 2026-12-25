@@ -140,7 +140,7 @@ function createDemoTenant() {
     var already = {
       ok: true, already_exists: true, tenant_id: existing.tenant_id,
       login_email: email, login_password: 'Demo@12345',
-      sheet_url: t ? ('https://docs.google.com/spreadsheets/d/' + t.tenant_sheet_id + '/edit') : ''
+      sheet_url: t ? tenantSheetUrl_(t.tenant_sheet_id) : ''
     };
     console.log(JSON.stringify(already, null, 2));
     return already;
@@ -167,7 +167,7 @@ function createDemoTenant() {
   var out = {
     ok: true, tenant_id: result.tenant.tenant_id,
     login_email: email, login_password: 'Demo@12345',
-    sheet_url: 'https://docs.google.com/spreadsheets/d/' + result.tenant.tenant_sheet_id + '/edit'
+    sheet_url: tenantSheetUrl_(result.tenant.tenant_sheet_id)
   };
   console.log(JSON.stringify(out, null, 2));
   return out;
@@ -1186,17 +1186,9 @@ function provisionTenant_(data) {
   var repoM = Repo_Master();
 
   /* ---- 1. private database ------------------------------------------- */
-  var ss = SpreadsheetApp.create(APP.NAME + ' — ' + str_(data.business_name) + ' [' + tenantId + ']');
-  var sheetId = ss.getId();
-  var file = DriveApp.getFileById(sheetId);
-  file.moveTo(getTenantFolder_());
-  /* Explicitly deny link sharing — tenant data is never publicly reachable. */
-  try {
-    file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
-  } catch (e) { /* domain policy may already force this */ }
-
-  var repoT = Repo_Tenant(sheetId);
-  repoT.ensureAllTabs();
+  var made = newTenantDb_(tenantId, data.business_name);
+  var sheetId = made.sheet_id;
+  var repoT = made.repo;
 
   /* ---- 2. tenant record ------------------------------------------------ */
   var stateCode = pad_(str_(data.state_code) || '02', 2);
@@ -2296,7 +2288,7 @@ function api_adminTenantGet_(payload, ctx) {
   ledger.sort(function (a, b) { return str_(b.at) < str_(a.at) ? -1 : 1; });
   return ok_({
     tenant: tenantRowSummary_(t),
-    sheet_url: 'https://docs.google.com/spreadsheets/d/' + t.tenant_sheet_id + '/edit',
+    sheet_url: tenantSheetUrl_(t.tenant_sheet_id),
     users: users.map(publicUser_),     /* password hashes are never included */
     ledger: ledger.slice(0, 50),
     notes: str_(t.notes)
