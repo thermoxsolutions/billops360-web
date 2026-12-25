@@ -84,6 +84,8 @@ export const HI = {
   'Back to sign in': 'वापस साइन इन पर',
   'Back up now': 'अभी बैकअप लें',
   'Backup created.': 'बैकअप बन गया।',
+  'Backup saved to this device.': 'बैकअप इसी डिवाइस में सेव हो गया।',
+  'The export could not be prepared.': 'एक्सपोर्ट तैयार नहीं हो सका।',
   'Backup created: {file}': 'बैकअप बन गया: {file}',
   'Balance': 'बैलेंस',
   'Bank transfer': 'बैंक ट्रांसफर',

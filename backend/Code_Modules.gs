@@ -4688,26 +4688,51 @@ function stripRowMeta_(row) {
   return out;
 }
 
-/** ACTION export_tenant_json — owner-triggered, writes to Drive and returns a link. */
-function api_exportTenantJson_(payload, ctx) {
-  var doc = exportTenantFullJson(ctx.tenant_id);
+/**
+ * One business, written out whole.
+ *
+ * Where there is Drive the file goes into the private backup folder and
+ * a link comes back. Where there is none - which is every shop running
+ * on Workers - there is no folder to write to and no link to hand over,
+ * so the copy travels back with the answer and the browser saves it on
+ * the shopkeeper's own machine. Reaching for the folder regardless is
+ * how "Full JSON export" and "Back up now" both ended in "DriveApp is
+ * not available: a tenant is a database, not a spreadsheet".
+ *
+ * Their data on their own device is the better end of the bargain in
+ * any case: it is not sitting in somebody else's Drive.
+ */
+function writeTenantSnapshot_(tenantId, name) {
+  var doc = exportTenantFullJson(tenantId);
   var json = JSON.stringify(doc, null, 2);
+  if (!hasDriveStorage_()) {
+    return { doc: doc, json: json, name: name, file_id: '', url: '' };
+  }
+  var file = getBackupFolder_().createFile(name, json, MimeType.PLAIN_TEXT);
+  return { doc: doc, json: json, name: name,
+           file_id: file.getId(), url: file.getUrl() };
+}
+
+/** ACTION export_tenant_json — the whole business, as one JSON file. */
+function api_exportTenantJson_(payload, ctx) {
   var name = 'export-' + ctx.tenant_id + '-' + compactStamp_(ctx.now) + '-' +
              Utilities.formatDate(ctx.now, APP.TZ, 'HHmmss') + '.json';
-  var file = getBackupFolder_().createFile(name, json, MimeType.PLAIN_TEXT);
+  var snap = writeTenantSnapshot_(ctx.tenant_id, name);
 
   tenantAudit_(ctx, { module: 'SETTINGS', action: 'EXPORT_FULL_JSON', entity: 'TENANT',
                       entity_id: ctx.tenant_id,
-                      new_value: name + ' (' + json.length + ' bytes)' });
+                      new_value: name + ' (' + snap.json.length + ' bytes)' });
 
-  var inline = (json.length <= 400000) ? doc : null;
+  /* The copy is left out only when there is a link to fetch it with
+     instead; with no link it is the only way the data can be had. */
+  var inline = (snap.url && snap.json.length > 400000) ? null : snap.doc;
   return ok_({
     filename: name,
-    file_id: file.getId(),
-    download_url: file.getUrl(),
-    bytes: json.length,
-    row_counts: doc.export_meta.row_counts,
-    data: inline
+    file_id: snap.file_id,
+    download_url: snap.url,
+    bytes: snap.json.length,
+    row_counts: snap.doc.export_meta.row_counts,
+    export: inline
   }, {}, inline ? 'Export ready.'
                 : 'Export is large — download it from the Drive link.');
 }
@@ -4758,23 +4783,41 @@ function csvCell_(v) {
   return s;
 }
 
-/** Writes a dated JSON snapshot of one business into the private backup folder. */
-function backupTenantToDrive_(tenant) {
+/**
+ * A dated snapshot of one business.
+ *
+ * With Drive it goes into a folder named for today inside the private
+ * backup folder, replacing an earlier run of the same day. Without
+ * Drive there is nowhere to put it, so the snapshot is handed back
+ * instead and whoever asked for it keeps it - which for the shopkeeper
+ * pressing "Back up now" means a file on their own machine.
+ */
+function backupTenantSnapshot_(tenant) {
+  var dayFolderName = compactStamp_();
+  var name = tenant.tenant_id + '-' + dayFolderName + '.json';
+
+  if (!hasDriveStorage_()) {
+    var own = exportTenantFullJson(tenant.tenant_id);
+    var ownJson = JSON.stringify(own);
+    return {
+      tenant_id: tenant.tenant_id, ok: true, file_id: '', file_name: name,
+      bytes: ownJson.length, at: nowIso_(),
+      row_counts: own.export_meta.row_counts, export: own
+    };
+  }
+
   var doc = exportTenantFullJson(tenant.tenant_id);
   var json = JSON.stringify(doc);
   var folder = getBackupFolder_();
-  var dayFolderName = compactStamp_();
-  var dayFolder = null;
   var it = folder.getFoldersByName(dayFolderName);
-  dayFolder = it.hasNext() ? it.next() : folder.createFolder(dayFolderName);
+  var dayFolder = it.hasNext() ? it.next() : folder.createFolder(dayFolderName);
 
-  var name = tenant.tenant_id + '-' + dayFolderName + '.json';
   var existing = dayFolder.getFilesByName(name);
   while (existing.hasNext()) existing.next().setTrashed(true);
 
   var file = dayFolder.createFile(name, json, MimeType.PLAIN_TEXT);
   return {
-    tenant_id: tenant.tenant_id, ok: true, file_id: file.getId(),
+    tenant_id: tenant.tenant_id, ok: true, file_id: file.getId(), file_name: name,
     bytes: json.length, at: nowIso_(),
     row_counts: doc.export_meta.row_counts
   };
@@ -4782,10 +4825,12 @@ function backupTenantToDrive_(tenant) {
 
 /** ACTION backup_now */
 function api_backupNow_(payload, ctx) {
-  var result = backupTenantToDrive_(ctx.tenant);
+  var result = backupTenantSnapshot_(ctx.tenant);
   tenantAudit_(ctx, { module: 'SETTINGS', action: 'BACKUP_NOW', entity: 'TENANT',
                       entity_id: ctx.tenant_id, new_value: result.bytes + ' bytes' });
-  return ok_(result, {}, 'Backup written to your private Drive folder.');
+  return ok_(result, {}, result.file_id
+    ? 'Backup written to your private Drive folder.'
+    : 'Backup ready — saving it to your device now.');
 }
 
 /* =============================================================================

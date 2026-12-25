@@ -2793,10 +2793,22 @@ function api_adminBackup_(payload, ctx) {
     : repo.readAll(MT.TENANTS);
   if (!targets[0]) throw appError_(CODE.VALIDATION_ERROR, 'Business not found.');
 
+  /* With no Drive behind it a backup is not filed anywhere - it is
+     handed back to whoever asked, to keep. That works for one business
+     and not for all of them at once: the answer would carry every
+     shop's entire data in a single response. So the all-at-once run is
+     refused plainly rather than quietly doing nothing and reporting
+     success, which is what it would otherwise have done. */
+  if (!hasDriveStorage_() && !tenantId) {
+    throw appError_(CODE.VALIDATION_ERROR,
+      'There is no Drive to file backups in here. Back one business up at a time ' +
+      'and the copy is handed to you to save, or let each shop export its own data.');
+  }
+
   var results = [];
   for (var i = 0; i < targets.length; i++) {
     try {
-      results.push(backupTenantToDrive_(targets[i]));
+      results.push(backupTenantSnapshot_(targets[i]));
     } catch (e) {
       results.push({ tenant_id: targets[i].tenant_id, ok: false, error: e.message });
     }
@@ -2860,8 +2872,13 @@ function dailyMaintenance() {
       summary.passes_expired += expireLapsedPasses_(repoT);
       summary.wa_retried += processWaQueue_(repoT, t, 10);
 
-      backupTenantToDrive_(t);
-      summary.backups++;
+      /* Nothing to file a nightly copy into without Drive, and building
+         one only to drop it would cost every shop a full export a night
+         for nothing. */
+      if (hasDriveStorage_()) {
+        backupTenantSnapshot_(t);
+        summary.backups++;
+      }
     } catch (e) {
       summary.errors.push(t.tenant_id + ': ' + e.message);
     }

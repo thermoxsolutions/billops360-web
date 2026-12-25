@@ -146,5 +146,32 @@ console.log('\n=== no dead link to a document that does not exist ===');
         backend.tenantSheetUrl_(row ? row.tenant_id : 'TNT-X') === '');
 }
 
+console.log('\n=== taking your data out, with no Drive to put it in ===');
+{
+  /* Both of these wrote a file into a private Drive folder and handed
+     back a link. There is no Drive here, so both died the same way the
+     sign-up did - on a screen called "Export & backup", which is the
+     one screen whose whole job is making sure a shopkeeper can get
+     their data out. */
+  const exported = call('export_tenant_json', {}, token);
+  check('a full export is produced', exported.ok === true, exported.message);
+  check('and it comes back with the answer, since there is no link to give',
+        !!(exported.data && exported.data.export),
+        exported.data && Object.keys(exported.data));
+  check('no link is invented for a file that was never written',
+        !!exported.data && !exported.data.download_url && !exported.data.file_id);
+  check('the export carries the shop\'s own rows',
+        !!exported.data && exported.data.bytes > 0
+        && !!exported.data.row_counts, exported.data && exported.data.bytes);
+
+  const backed = call('backup_now', {}, token);
+  check('a backup is produced', backed.ok === true, backed.message);
+  check('and it too is handed back to be kept',
+        !!(backed.data && backed.data.export && backed.data.file_name),
+        backed.data && Object.keys(backed.data));
+  check('without claiming a file id it does not have',
+        !!backed.data && !backed.data.file_id);
+}
+
 console.log('\n  SIGNUP ON WORKERS: PASSED ' + pass + '  FAILED ' + fail);
 process.exit(fail ? 1 : 0);

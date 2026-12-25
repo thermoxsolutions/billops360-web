@@ -913,6 +913,14 @@ async function renderReports(mount, params, ctx) {
             class: 'btn', text: tr('Back up now'), onClick: async () => {
               try {
                 const data = await api.request('backup_now', {});
+                /* There is no Drive folder behind this, so the copy
+                   travels back with the answer and is saved here. */
+                if (data && data.export) {
+                  download(data.file_name || `billops360-backup-${todayStr()}.json`,
+                           JSON.stringify(data.export, null, 2), 'application/json');
+                  toastOk(tr('Backup saved to this device.'));
+                  return;
+                }
                 toastOk(data && data.file_name
                   ? tr('Backup created: {file}', { file: data.file_name })
                   : tr('Backup created.'));
@@ -939,8 +947,15 @@ async function renderReports(mount, params, ctx) {
     toastOk(tr('Building the export, this can take a moment...'));
     try {
       const data = await api.request('export_tenant_json', {}, { retries: 0 });
+      if (!data.export) {
+        /* Left out of the answer only when it was too big to carry and
+           there is a filed copy to fetch instead. */
+        if (data.download_url) { window.open(data.download_url, '_blank', 'noopener'); return; }
+        toastErr(tr('The export could not be prepared.'));
+        return;
+      }
       download(data.filename || `billops360-export-${todayStr()}.json`,
-               JSON.stringify(data.export || data, null, 2), 'application/json');
+               JSON.stringify(data.export, null, 2), 'application/json');
       toastOk(tr('Export downloaded.'));
     } catch (err) { toastErr(err.message); }
   }

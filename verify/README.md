@@ -21,7 +21,9 @@ at `SpreadsheetApp` and nothing here noticed until a shopkeeper typed
 the code from their email and was told a tenant is a database, not a
 spreadsheet. That path has its own test now:
 
-    node ../cloudflare/tools/t-signup.mjs   a whole sign-up, real shims
+    node ../cloudflare/tools/t-signup.mjs   a whole sign-up, real shims,
+                                            and the paths that used to
+                                            reach for Drive
 
 Anything new that touches how a shop is created or where its data lives
 belongs there as well as here, because a green run on this side says
