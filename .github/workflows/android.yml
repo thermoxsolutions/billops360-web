@@ -103,12 +103,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ver=$(sed -n "s/.*APP_VERSION: '\([^']*\)'.*/\1/p" assets/js/config.js)
+          # The app has a version of its own. It is not the web app's:
+          # the web moves every few days and this does not move with it,
+          # which is the whole point of the arrangement.
+          ver=$(sed -n 's/.*versionName "\([^"]*\)".*/\1/p' android/app/build.gradle)
           cp android/app/build/outputs/apk/debug/*.apk BillOps360.apk
-          if gh release view "v$ver" >/dev/null 2>&1; then
-            gh release upload "v$ver" BillOps360.apk --clobber
+          if gh release view "android-v$ver" >/dev/null 2>&1; then
+            gh release upload "android-v$ver" BillOps360.apk --clobber
           else
-            gh release create "v$ver" BillOps360.apk --title "BillOps360 v$ver" --notes-file android/release-notes.md
+            gh release create "android-v$ver" BillOps360.apk --title "BillOps360 for Android $ver" --notes-file android/release-notes.md
           fi
           echo "https://github.com/thermoxsolutions/billops360-web/releases/latest/download/BillOps360.apk"
 
