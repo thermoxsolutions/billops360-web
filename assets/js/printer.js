@@ -244,10 +244,16 @@ async function findCharacteristic(dev) {
     }
   }
   /* Nothing matched the known profiles. Rather than give up, take the
-     first writable characteristic the printer offers. */
+     first writable characteristic the printer offers.
+     This can only see services that were named up front: Web Bluetooth
+     hides anything not listed in optionalServices, and there is no way
+     to ask for "all". So a printer using a profile nobody has published
+     is invisible here however it is searched for. */
+  const seen = [];
   try {
     const services = await server.getPrimaryServices();
     for (const service of services) {
+      seen.push(service.uuid);
       const chars = await service.getCharacteristics();
       for (const ch of chars) {
         if (ch.properties.write || ch.properties.writeWithoutResponse) return ch;
@@ -256,8 +262,19 @@ async function findCharacteristic(dev) {
   } catch (err) {
     lastError = err;
   }
-  throw new Error(tr('That device does not look like a receipt printer.')
-    + (lastError && lastError.message ? ` (${lastError.message})` : ''));
+
+  /* Say what was actually there. A shopkeeper cannot debug a profile,
+     but they can read a line off the screen and send it on, and that one
+     line is all it takes to add their printer. */
+  throw new Error(
+    tr('Connected to {name}, but it offers nothing to print to.',
+       { name: dev.name || tr('the printer') })
+    + ' '
+    + (seen.length
+        ? tr('It offers: {list}. Send that line on and this printer can be added.',
+             { list: seen.join(', ') })
+        : tr('Its Bluetooth profile is not one this app knows. In desktop Chrome, open chrome://bluetooth-internals, find this printer, and send on the service IDs it lists.'))
+  );
 }
 
 /* One live connection per printer, because a kitchen printer and a bill
