@@ -775,11 +775,17 @@ async function renderSettings(mount, params, ctx) {
          it is chosen, not after. */
       const can = deviceCan();
       const supported = (r) =>
-        r === 'bluetooth' ? can.bluetooth
+        r === 'btclassic' ? can.btclassic
+        : r === 'bluetooth' ? can.bluetooth
         : r === 'usb' ? can.usb
         : r === 'network' || r === 'builtin' ? can.rawbt
         : true;
+      /* The Android route is only ever offered inside the Android app,
+         where a native socket can be opened; in a browser it is left out
+         of the list entirely rather than shown greyed, because there is
+         nothing the shopkeeper could do about it there. */
       const order = ['bluetooth', 'usb', 'network', 'builtin', 'browser']
+        .concat(can.btclassic ? ['btclassic'] : [])
         .sort((a, b) => (supported(b) ? 1 : 0) - (supported(a) ? 1 : 0));
       const route = select(
         order.map((value) => ({
@@ -793,6 +799,31 @@ async function renderSettings(mount, params, ctx) {
         { value: '80mm', label: tr('80 mm') }
       ], { value: p.width || '80mm' });
       const address = input({ value: p.address || '', placeholder: '192.168.1.50:9100' });
+
+      /* Pairing itself stays in Android's own Bluetooth settings: it needs
+         the PIN printed on the printer, and it is a screen every
+         shopkeeper has already seen. This only picks from what is paired. */
+      const paired = select([{ value: '', label: tr('Choose a paired printer\u2026') }],
+                            { value: p.address || '' });
+      const refreshPaired = () => {
+        let list = [];
+        let failure = '';
+        try { list = androidPrinters(); } catch (err) { failure = err.message; }
+        clear(paired);
+        paired.appendChild(el('option', { value: '',
+          text: list.length ? tr('Choose a paired printer\u2026')
+            : (failure || tr('No printer is paired yet. Pair it in Android\u2019s Bluetooth settings first.')) }));
+        for (const d of list) {
+          paired.appendChild(el('option', { value: d.address,
+                                            text: `${d.name} (${d.address})` }));
+        }
+        paired.value = p.address || '';
+      };
+      paired.addEventListener('change', () => {
+        address.value = paired.value;
+        const chosen = [...paired.options].find((o) => o.value === paired.value);
+        if (chosen && !name.value.trim()) name.value = chosen.textContent.split(' (')[0];
+      });
       /* Steps big enough to see. 15 and 30 per cent were too small to
          tell apart on paper, so the setting looked broken. */
       const scale = select([
@@ -824,9 +855,15 @@ async function renderSettings(mount, params, ctx) {
       const connectField = el('div', { class: 'mt-3' }, [connectBtn, showAllBtn]);
       const note = el('p', { class: 'set-row__help' });
 
+      const pairedField = field(tr('Printer'), paired, {
+        hint: tr('Printers this phone is already paired with. Pair a new one in Android\u2019s Bluetooth settings - it needs the PIN printed on the printer.')
+      });
+
       const sync = () => {
         const r = route.value;
         addrField.style.display = r === 'network' ? 'block' : 'none';
+        pairedField.style.display = r === 'btclassic' ? 'block' : 'none';
+        if (r === 'btclassic') refreshPaired();
         connectField.style.display = (r === 'bluetooth' || r === 'usb') ? 'block' : 'none';
         connectBtn.textContent = r === 'usb' ? tr('Choose a USB printer')
                                              : tr('Pair a Bluetooth printer');
@@ -839,6 +876,8 @@ async function renderSettings(mount, params, ctx) {
               ? tr('This browser cannot talk to USB printers. Chrome can; Safari cannot.')
           : r === 'network'
               ? tr('Needs the RawBT app on this device.')
+          : r === 'btclassic'
+              ? tr('Goes straight to the printer through this app, which can open a Bluetooth Classic connection that no browser can. This is the route for a printer that pairs in Android but never appears in the browser.')
           : r === 'browser'
               ? tr('Works with every printer this device already has - USB, Wi-Fi, LAN, AirPrint - because it goes through the operating system\u2019s own driver. The only route an iPhone or iPad has, and the one to use when a USB printer says the driver is already using it. The page is sized to the roll, so a 58 mm or 80 mm receipt comes out at its real width.')
           : '';
@@ -873,6 +912,7 @@ async function renderSettings(mount, params, ctx) {
         connectField,
         addrField,
         el('div', { class: 'field-row mt-3' }, [
+          pairedField,
           field(tr('Paper'), width), field(tr('Text size'), scale),
           field(tr('Print darkness'), density)
         ])

@@ -305,7 +305,8 @@ function paperSize(size, result) {
  */
 function goesToThermal(printer) {
   const route = (printer && printer.route) || printerPrefs().route;
-  return route === 'bluetooth' || route === 'usb' || route === 'network';
+  return route === 'bluetooth' || route === 'btclassic'
+    || route === 'usb' || route === 'network';
 }
 
 async function sendCanvas(makeCanvas, htmlFallback, opts = {}) {

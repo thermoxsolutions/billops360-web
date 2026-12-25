@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A till roll with a torn edge. Drawn as a vector so there is no
+     bitmap to ship at five densities and nothing to go blurry. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path
+        android:fillColor="#1B8F5F"
+        android:pathData="M0,0h108v108h-108z" />
+
+    <!-- the slip -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,24h40v54l-5,-4l-5,4l-5,-4l-5,4l-5,-4l-5,4l-5,-4l-5,4z" />
+
+    <!-- lines of a bill, and the total -->
+    <path
+        android:fillColor="#1B8F5F"
+        android:pathData="M41,35h26v4h-26z M41,44h26v4h-26z M41,53h16v4h-16z M41,63h26v5h-26z" />
+</vector>

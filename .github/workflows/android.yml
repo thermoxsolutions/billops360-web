@@ -1,0 +1,48 @@
+name: Build the Android app
+
+# The APK is built here rather than anywhere else because a GitHub runner
+# already has the Android SDK on it. There is nothing to install, and the
+# finished APK is attached to the run for downloading.
+#
+# The app is a shell around the live web application: it loads the shop
+# from where it already lives, so pushing a change to the web reaches
+# every phone without a new APK. This only needs rebuilding when the
+# Android side itself changes - which is why it watches that folder.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build
+        working-directory: android
+        run: gradle --no-daemon assembleDebug
+
+      # Debug-signed on purpose: this installs by hand on the shop's own
+      # phones. A Play Store release needs a signing key, which belongs to
+      # the shop and must never be committed here.
+      - name: The APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: BillOps360-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

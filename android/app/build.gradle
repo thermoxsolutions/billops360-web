@@ -1,0 +1,33 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.thermoxsolutions.billops360'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.thermoxsolutions.billops360"
+        /* Android 7. Older than that has a WebView too far behind to run
+           the shop, and nothing sold today is below it. */
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+/* No libraries. The whole application is a WebView and one Bluetooth
+   socket, and everything a dependency would bring is already in Android. */
+dependencies { }

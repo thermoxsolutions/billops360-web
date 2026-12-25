@@ -63,6 +63,8 @@ export function deviceCan() {
     || (/Macintosh/.test(ua) && Number(nav.maxTouchPoints) > 1);
   return {
     bluetooth: !!nav.bluetooth,
+    /* Only inside the Android app, where a native socket can be opened. */
+    btclassic: !!androidBridge(),
     usb: !!nav.usb,
     /* RawBT is an Android app; there is no equivalent elsewhere. */
     rawbt: /Android/.test(ua),
@@ -84,6 +86,9 @@ export function deviceCan() {
  */
 export function bestRoute() {
   const can = deviceCan();
+  /* Inside the app this reaches every printer a phone is paired with,
+     Classic and Low Energy alike, so it comes first. */
+  if (can.btclassic) return 'btclassic';
   if (can.bluetooth) return 'bluetooth';
   if (can.usb) return 'usb';
   return 'browser';
@@ -92,12 +97,28 @@ export function bestRoute() {
 export function routeLabel(route) {
   const map = {
     bluetooth: tr('Bluetooth'),
+    btclassic: tr('Bluetooth (paired in Android)'),
     usb: tr('USB'),
     network: tr('Network printer, through RawBT'),
     builtin: tr('The printer in this device'),
     browser: tr('Any printer, through this device')
   };
   return map[route] || route;
+}
+
+/**
+ * Whether this is the Android app rather than a browser.
+ *
+ * The app is the same shop, loaded from the same place and signed into
+ * the same account. The one thing it adds is a way to reach a Bluetooth
+ * Classic printer, which no browser can: Web Bluetooth speaks Low Energy
+ * alone, and a great many thermal printers - the Woosim WSP-R241 among
+ * them - speak only Classic. That bridge is what this looks for.
+ */
+export function androidBridge() {
+  const bridge = typeof window === 'undefined' ? null : window.BillOpsBT;
+  if (!bridge || typeof bridge.print !== 'function') return null;
+  return bridge;
 }
 
 /**

@@ -19,7 +19,7 @@
 import { ls, el, modal, toastOk, toastErr, toastWarn } from './core.js';
 import { t as tr } from './i18n.js';
 import { jobFromCanvas, chunk } from './escpos.js';
-import { routeLabel } from './printers.js';
+import { routeLabel, androidBridge } from './printers.js';
 
 const PREF_KEY = 'bo360.printer';
 
@@ -505,6 +505,36 @@ export function queued(job) {
   return run;
 }
 
+/**
+ * Hand a job to the Android app's Bluetooth Classic socket.
+ *
+ * The bytes are the same ESC/POS every other printer gets; only the wire
+ * is different. Base64 because a JavaScript bridge carries strings, not
+ * byte arrays.
+ */
+async function writeAndroid(bytes, address) {
+  const bridge = androidBridge();
+  if (!bridge) {
+    throw new Error(tr('This printer needs the BillOps360 Android app.'));
+  }
+  if (!address) {
+    throw new Error(tr('That printer has no address. Open Settings \u203A Printers and choose it again.'));
+  }
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  const answer = JSON.parse(bridge.print(address, btoa(binary)) || '{}');
+  if (!answer.ok) throw new Error(answer.message || tr('The printer did not take the job.'));
+}
+
+/** The printers Android has already been paired with. */
+export function androidPrinters() {
+  const bridge = androidBridge();
+  if (!bridge || typeof bridge.devices !== 'function') return [];
+  const answer = JSON.parse(bridge.devices() || '{}');
+  if (!answer.ok) throw new Error(answer.message || tr('Could not read the paired printers.'));
+  return answer.devices || [];
+}
+
 export async function printBytes(bytes, { printer = null } = {}) {
   const prefs = printer || printerPrefs();
   const route = prefs.route || prefs.mode;
@@ -512,6 +542,10 @@ export async function printBytes(bytes, { printer = null } = {}) {
                 printer: prefs.name || '', text: true,
                 at: new Date().toISOString() };
 
+  if (route === 'btclassic') {
+    await queued(() => writeAndroid(bytes, prefs.address || ''));
+    return 'btclassic';
+  }
   if (route === 'bluetooth') {
     await queued(() => writeBytes(bytes, prefs.id || null));
     return 'bluetooth';
@@ -543,6 +577,10 @@ export async function printCanvas(canvas, { drawer = false, cut, onBrowser,
 
   const route = prefs.route || prefs.mode;
 
+  if (route === 'btclassic') {
+    await queued(() => writeAndroid(bytes, prefs.address || ''));
+    return 'btclassic';
+  }
   if (route === 'bluetooth') {
     await queued(() => writeBytes(bytes, prefs.id || null));
     return 'bluetooth';
