@@ -21,6 +21,10 @@ jobs:
   apk:
     runs-on: ubuntu-latest
 
+    # to publish the APK where a phone can simply download it
+    permissions:
+      contents: write
+
     steps:
       - uses: actions/checkout@v4
 
@@ -89,6 +93,63 @@ jobs:
           echo
           "$tools/aapt" dump badging "$apk" \
             | grep -E "^(package|application-label|sdkVersion|targetSdkVersion|uses-permission)"
+
+      # An Actions artifact is awkward for the person who actually has to
+      # install this: it needs a GitHub login, and it arrives as a zip. A
+      # release asset is a plain link that a phone browser downloads on its
+      # own, so the shop can be sent one address and nothing else.
+      - name: Publish it where a phone can download it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ver=$(sed -n "s/.*APP_VERSION: '\([^']*\)'.*/\1/p" assets/js/config.js)
+          cp android/app/build/outputs/apk/debug/*.apk BillOps360.apk
+          echo "version $ver"
+
+          if gh release view "v$ver" >/dev/null 2>&1; then
+            gh release upload "v$ver" BillOps360.apk --clobber
+          else
+            gh release create "v$ver" BillOps360.apk \
+              --title "BillOps360 v$ver" \
+              --notes "$(cat <<'NOTES'
+### Download
+
+**[BillOps360.apk](https://github.com/thermoxsolutions/billops360-web/releases/latest/download/BillOps360.apk)** — open this on the phone itself.
+
+Android will ask whether to allow installing from the browser, because this
+does not come from the Play Store. Allow it for that browser once.
+
+### What it is for
+
+A great many thermal printers speak Bluetooth **Classic**, not Low Energy.
+The Woosim WSP-R241 is one of them — its own status slip prints a baud
+rate, which is a serial port's idea. A browser cannot open that kind of
+connection, however it is set up, so such a printer pairs in Android and is
+then invisible to every browser. This app opens it natively. That is the
+only thing it adds.
+
+Everything else is the web application you already use, loaded from where
+it already lives: the same account, the same bills. A change made on the
+web reaches this app the next time it is opened; there is no second version
+to keep up to date and no new file to install.
+
+### Setting up the printer
+
+1. Android Settings → Bluetooth → pair the printer (the PIN is printed on
+   its own status slip — on the WSP-R241 it is 12345)
+2. In the app: Settings → Printers → Add a printer
+3. Route → **Bluetooth (paired in Android)**, then pick it from the list
+4. Test
+
+If the print is faint, the printer's own menu has a density setting; turn
+it to HIGH.
+NOTES
+)"
+          fi
+
+          echo
+          echo "Download it from:"
+          echo "  https://github.com/thermoxsolutions/billops360-web/releases/latest/download/BillOps360.apk"
 
       # Debug-signed on purpose: this installs by hand on the shop's own
       # phones. A Play Store release needs a signing key, which belongs to
