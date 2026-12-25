@@ -709,6 +709,72 @@ console.log('\n=== 6c. the conductor sells without asking the server for a price
         sell ? 'disabled=' + sell.disabled : 'no button');
 }
 
+console.log('\n=== 6d. taking the money ===');
+{
+  /* Checkout used to open with four number fields, and on a phone the
+     keyboard covered the dialog while the figure both people are
+     looking at - what to collect - sat at the bottom under a note. */
+  window.location.hash = '#/retail';
+  window.dispatchEvent(new window.Event('hashchange'));
+  await new Promise((r) => setTimeout(r, 320));
+
+  const view = doc.querySelector('#view');
+  const tiles = [...view.querySelectorAll('button, .prod, .product')]
+    .filter((n) => /Parle-G/.test(n.textContent));
+  check('a product can be tapped into the cart', tiles.length > 0, view.textContent.slice(0, 80));
+
+  if (tiles.length) {
+    tiles[0].dispatchEvent(new window.Event('click', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 120));
+
+    const pay = [...view.querySelectorAll('button')]
+      .filter((b) => /Pay|Checkout|Charge|Bill/i.test(b.textContent) && !b.disabled);
+    check('there is a way to take the money', pay.length > 0,
+          [...view.querySelectorAll('button')].map((b) => b.textContent.trim()).slice(0, 12));
+
+    if (pay.length) {
+      pay[pay.length - 1].dispatchEvent(new window.Event('click', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 200));
+
+      const dlg = doc.querySelector('.modal');
+      check('the payment screen opens', !!dlg);
+      if (dlg) {
+        const amount = dlg.querySelector('.pay__amount');
+        check('the amount to collect is the first thing on it', !!amount,
+              dlg.textContent.slice(0, 70));
+        const modes = [...dlg.querySelectorAll('.pay__mode')].map((m) => m.textContent);
+        check('the three usual ways to pay are one tap each',
+              modes.length === 3, modes.join('|'));
+        check('cash is chosen to begin with',
+              /is-on/.test((dlg.querySelector('.pay__mode') || {}).className || ''));
+
+        /* The split is put away, and nobody has to open it. */
+        check('the split starts closed', !!dlg.querySelector('.pay__more[hidden]'));
+
+        const upi = [...dlg.querySelectorAll('.pay__mode')]
+          .filter((m) => /UPI/i.test(m.textContent))[0];
+        upi.dispatchEvent(new window.Event('click', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 80));
+        const fields = [...dlg.querySelectorAll('input[type=number]')];
+        const filled = fields.filter((f) => Number(f.value) > 0);
+        check('tapping UPI settles the whole bill in one tap, and nothing else is left filled',
+              filled.length === 1, fields.map((f) => f.value).join('|'));
+
+        /* Nothing should be grabbing the keyboard on a phone. */
+        check('the keyboard is not opened for them',
+              doc.activeElement === doc.body
+              || !/INPUT/.test((doc.activeElement || {}).tagName || ''),
+              (doc.activeElement || {}).tagName);
+
+        const close = [...dlg.querySelectorAll('button')]
+          .filter((b) => /Cancel/i.test(b.textContent))[0];
+        if (close) close.dispatchEvent(new window.Event('click', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 120));
+      }
+    }
+  }
+}
+
 console.log('\n=== 6b. speed: batch, cache, invalidation ===');
 {
   const cache = (await import(`${jsDir}/cache.js`));
