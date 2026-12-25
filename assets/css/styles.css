@@ -596,7 +596,17 @@ select.input {
  * ==================================================================== */
 
 .auth {
-  min-height: 100dvh; display: grid; place-items: center;
+  /* html and body are overflow:hidden so that the app's own panes do
+     the scrolling. The sign-in screens have no such pane, so anything
+     taller than the window simply could not be reached: the code box
+     on a phone, and the whole lower half of the module picker, which
+     is the first screen a new customer ever sees.
+     Flex with margin:auto on the card rather than place-items:center,
+     because centred grid content that overflows is clipped at the top
+     and the way back up is gone. */
+  min-height: 100dvh; max-height: 100dvh;
+  overflow-y: auto; overscroll-behavior: contain;
+  display: flex;
   padding: var(--sp-4);
   background:
     radial-gradient(900px 480px at 12% -8%, var(--brand-100), transparent 62%),
@@ -604,6 +614,7 @@ select.input {
     var(--bg);
 }
 .auth__card {
+  margin: auto;                 /* centres, and never clips when taller */
   width: 100%; max-width: 430px;
   background: var(--bg-raised);
   border: 1px solid var(--border);

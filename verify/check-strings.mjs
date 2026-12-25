@@ -45,8 +45,12 @@ const SKIP_FILES = new Set([
 ]);
 
 /* A value that is a code, an enum, a CSS word or a format - not prose. */
-function looksLikeCode(text) {
-  return /^(\\u[0-9a-fA-F]{4}|\s)+$/.test(text)  /* a symbol: minus, rupee */
+function looksLikeCode(raw) {
+  /* A template's own holes are not braces in the prose: "Resend in
+     ${n}s" is a sentence, "body > * { display: none }" is not. */
+  const text = String(raw).replace(/\$\{[^}]*\}/g, '\u2022');
+  return /\n|\{/.test(text)                       /* a stylesheet or markup */
+      || /^(\\u[0-9a-fA-F]{4}|\s)+$/.test(text)  /* a symbol: minus, rupee */
       || !/[a-z]/.test(text)                 /* CASH, UPI, A4 */
       || /^[a-z][a-zA-Z0-9]*$/.test(text)    /* oneWord, likely a key */
       || /^[\d\s.,:/₹%+-]*$/.test(text)      /* numbers and punctuation */
@@ -55,6 +59,10 @@ function looksLikeCode(text) {
 }
 
 const WATCHED = /\b(text|label|title|placeholder|hint|summary|aria-label)\s*:\s*'((?:[^'\\]|\\.)+)'/g;
+/* Written straight onto a node rather than passed as a property. A
+   countdown button read 'Dobara bhejein (39s)' in every language for
+   want of this, because it was built as a template literal. */
+const ASSIGNED = /\.(?:textContent|innerText|placeholder|title)\s*=\s*[`']((?:[^`'\\]|\\.)+)[`']/g;
 const BADGE = /\bbadge\(\s*'((?:[^'\\]|\\.)+)'/g;
 
 let problems = 0;
@@ -70,7 +78,8 @@ for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.js'))) {
   const src = raw
     .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
     .replace(/(^|[^:])\/\/[^\n]*/g, (m) => m.replace(/[^\n]/g, ' '));
-  for (const [re, what] of [[WATCHED, 'label'], [BADGE, 'badge']]) {
+  for (const [re, what] of [[WATCHED, 'label'], [BADGE, 'badge'],
+                            [ASSIGNED, 'assigned text']]) {
     re.lastIndex = 0;
     let m;
     while ((m = re.exec(src)) !== null) {

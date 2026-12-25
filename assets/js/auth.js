@@ -353,7 +353,7 @@ function renderOtpStep(mount, startData, emailUsed) {
   let cooldown = Number(startData.resend_after_seconds || 60);
   const tick = async () => {
     while (cooldown > 0) {
-      resend.textContent = `Dobara bhejein (${cooldown}s)`;
+      resend.textContent = tr('Resend in {n}s', { n: cooldown });
       resend.disabled = true;
       await sleep(1000);
       cooldown -= 1;

@@ -106,5 +106,33 @@ if (missing.length) {
   for (const m of missing) console.log('  ' + m);
 }
 
+/* ----------------------------------------------------------------------
+ * A full-height screen that says nothing about overflow
+ *
+ * html and body are overflow:hidden here so the app's own panes do the
+ * scrolling. That makes any other full-height container a trap: if it
+ * neither scrolls itself nor declares that it clips on purpose, then
+ * whatever does not fit the window simply cannot be reached - no
+ * scrollbar anywhere, no way down.
+ *
+ * The sign-in screens shipped like that. The verification code box was
+ * off the bottom of a phone, and so was the lower half of the module
+ * picker, which is the first screen a new customer ever sees.
+ * -------------------------------------------------------------------- */
+/* height or min-height, but not max-height: a cap that clips while a
+   child inside it scrolls is exactly how a dialog is meant to work. */
+const tall = rules.filter((r) =>
+  /(?:^|[;{\s])(?:min-)?height:\s*100(?:dvh|vh)/.test(r.decl));
+const unreachable = tall.filter((r) => !/overflow(-y)?\s*:/.test(r.decl));
+
+console.log('full-height rules    :', tall.length);
+
+if (unreachable.length) {
+  bad += unreachable.length;
+  console.log('\nFull-height but silent about overflow - under an overflow:hidden');
+  console.log('body, anything past the fold here cannot be reached at all:');
+  for (const u of unreachable) console.log('  ' + u.selector + '\n      ' + u.decl.slice(0, 110));
+}
+
 console.log(bad ? `\nSCROLL CHECK FAILED: ${bad} problem(s)` : '\nSCROLL CHECK PASSED');
 process.exit(bad ? 1 : 0);

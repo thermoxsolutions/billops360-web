@@ -1757,6 +1757,7 @@ export const HI = {
   'No payment gateway is set up': 'कोई पेमेंट गेटवे सेट नहीं है',
   'This would charge {amount} for {plan}, but no gateway keys are on the server yet, so no money can be taken.': 'इससे {plan} के लिए {amount} लिए जाते, पर सर्वर पर अभी गेटवे की keys नहीं हैं, इसलिए पैसा नहीं लिया जा सकता।',
   'Start it anyway': 'फिर भी चालू करें',
+  'Resend in {n}s': '{n}s में दोबारा भेजें',
 };
 
 export default HI;
