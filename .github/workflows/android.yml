@@ -38,37 +38,57 @@ jobs:
         run: gradle --no-daemon assembleDebug
 
       # An APK is a zip, so look inside the one that was just built. With
-      # no libraries at all it comes out around 10KB, which is small enough
+      # no libraries at all it comes out around 13KB, which is small enough
       # to look like a failure - this proves it is not. The classes have to
-      # be in the dex, and the package has to be the one the bridge expects,
-      # or the printing route silently does nothing on the phone.
+      # be in a dex, the bridge methods have to be there under the names the
+      # page calls them by, and it has to be signed or it will not install.
+      # Any of those missing is a silent failure: the app would install and
+      # simply never print. So each one fails the build instead.
       - name: Check what was built
         working-directory: android
         run: |
+          set -o pipefail
           apk=$(ls app/build/outputs/apk/debug/*.apk)
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           echo "APK: $apk  ($(stat -c%s "$apk") bytes)"
           echo
           unzip -l "$apk"
           echo
-          dex=$(mktemp -d)/classes.dex
-          unzip -p "$apk" classes.dex > "$dex"
+
+          # A debug build splits the classes over classes.dex, classes2.dex
+          # and so on, so read every one of them, not just the first.
+          work=$(mktemp -d)
+          unzip -o -q "$apk" 'classes*.dex' -d "$work"
+          ls "$work"/*.dex | while read -r d; do strings "$d"; done > "$work/syms"
+
           for cls in MainActivity BtBridge; do
-            if strings "$dex" | grep -q "com/thermoxsolutions/billops360/$cls"; then
-              echo "in the dex: $cls"
-            else
-              echo "MISSING FROM THE DEX: $cls"; exit 1
-            fi
+            grep -q "com/thermoxsolutions/billops360/$cls" "$work/syms" \
+              || { echo "MISSING FROM THE DEX: $cls"; exit 1; }
           done
+          echo "classes:        MainActivity, BtBridge"
+
+          # The page calls these four by name through window.BillOpsBT.
           for sym in devices print disconnect version; do
-            strings "$dex" | grep -qx "$sym" || { echo "bridge method missing: $sym"; exit 1; }
+            grep -qx "$sym" "$work/syms" \
+              || { echo "BRIDGE METHOD MISSING: $sym"; exit 1; }
           done
-          echo "bridge methods: devices print disconnect version"
-          strings "$dex" | grep -q "thermoxsolutions.github.io/billops360-web" \
-            && echo "loads: the live web app" \
-            || { echo "THE HOME URL IS NOT IN THE BUILD"; exit 1; }
-          "$ANDROID_HOME"/build-tools/3*/aapt dump badging "$apk" 2>/dev/null \
-            | grep -E "^(package|application-label|sdkVersion|targetSdkVersion|uses-permission)" \
-            || true
+          echo "bridge methods: devices, print, disconnect, version"
+
+          # The SPP id is what makes it a Bluetooth Classic socket at all.
+          grep -q "00001101-0000-1000-8000-00805F9B34FB" "$work/syms" \
+            || { echo "THE SPP UUID IS NOT IN THE BUILD"; exit 1; }
+          echo "transport:      Bluetooth Classic, SPP"
+
+          grep -q "thermoxsolutions.github.io/billops360-web" "$work/syms" \
+            || { echo "THE HOME ADDRESS IS NOT IN THE BUILD"; exit 1; }
+          echo "loads:          the live web app"
+
+          # Unsigned, it does not install - the phone just says so, with
+          # nothing to explain why.
+          "$tools/apksigner" verify --print-certs "$apk" | head -3
+          echo
+          "$tools/aapt" dump badging "$apk" \
+            | grep -E "^(package|application-label|sdkVersion|targetSdkVersion|uses-permission)"
 
       # Debug-signed on purpose: this installs by hand on the shop's own
       # phones. A Play Store release needs a signing key, which belongs to
