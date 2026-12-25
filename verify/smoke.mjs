@@ -246,6 +246,10 @@ const RESPONSES = {
                     must_reset: false, is_super_admin: false },
   customers_list: { customers: [] },
   parking_live_list: { tickets: [] },
+  parking_lookup: { tickets: [] },
+  parking_entry: { ticket: { ticket_id: 'TKT1', ticket_no: 'PK-20261225-0001',
+                             vehicle_no: 'HP12AB1234', category_code: '4W',
+                             slot_no: 'A-01', entry_at: '2026-12-25T10:00:00.000Z' } },
   delivery_list: { orders: [], counts: {}, me: 'U1' },
   kds_feed: { kots: [] },
   wa_logs: { logs: [] },
@@ -771,6 +775,55 @@ console.log('\n=== 6d. taking the money ===');
         if (close) close.dispatchEvent(new window.Event('click', { bubbles: true }));
         await new Promise((r) => setTimeout(r, 120));
       }
+    }
+  }
+}
+
+console.log('\n=== 6e. the parking gate, one button ===');
+{
+  /* The gate used to ask the operator to decide: check in, or check
+     out? The system already knows which, so it decides. */
+  window.location.hash = '#/parking';
+  window.dispatchEvent(new window.Event('hashchange'));
+  await new Promise((r) => setTimeout(r, 300));
+
+  const view = doc.querySelector('#view');
+  const buttons = [...view.querySelectorAll('button')].map((b) => b.textContent.trim());
+  check('there is one button, not a choice between two',
+        !buttons.some((b) => /^Check in$/i.test(b))
+        && !buttons.some((b) => /Check out \/ Exit/i.test(b)),
+        buttons.slice(0, 10).join('|'));
+
+  const types = [...view.querySelectorAll('.chip--pick')];
+  check('the vehicle type is a tap, not a dropdown', types.length > 0,
+        view.querySelectorAll('select').length + ' selects');
+
+  const plate = view.querySelector('.vehicle-input');
+  check('the number field is there', !!plate);
+
+  if (plate) {
+    /* A plate is forced to the shape a plate has. */
+    plate.value = 'hp-12 ab*1234';
+    plate.dispatchEvent(new window.Event('input', { bubbles: true }));
+    check('the number is cleaned as it is typed', plate.value === 'HP12AB1234', plate.value);
+
+    const act = [...view.querySelectorAll('button')]
+      .filter((b) => /Check in or out/i.test(b.textContent))[0];
+    check('the one button says what it does', !!act,
+          buttons.slice(0, 8).join('|'));
+
+    if (act) {
+      act.dispatchEvent(new window.Event('click', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 260));
+      /* Nothing was inside, so it checked the vehicle in without being
+         asked which of the two to do. */
+      check('a vehicle that is not inside is checked in',
+            /PK-20261225-0001/.test(view.textContent), view.textContent.slice(0, 90));
+      /* Shown the way a plate is written, with the groups spaced. */
+      check('and what just went in is listed, to catch a wrong plate',
+            /HP 12 AB 1234/.test(view.textContent)
+            && /Just now/i.test(view.textContent),
+            view.textContent.slice(0, 140));
     }
   }
 }
