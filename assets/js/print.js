@@ -16,8 +16,8 @@ import { prefs, setPref } from './store.js';
 import { CONFIG } from './config.js';
 import { printCanvas, printBytes, printerPrefs, ensurePrinterSetup } from './printer.js';
 import { printerFor, kindForStation, hasPrinters } from './printers.js';
-import { billText, kotText } from './escpos-text.js';
-import { billCanvas, kotCanvas, parkingCanvas } from './receipt-canvas.js';
+import { billText, kotText, busTicketText } from './escpos-text.js';
+import { billCanvas, kotCanvas, parkingCanvas, busTicketCanvas } from './receipt-canvas.js';
 
 /* ======================================================================
  * Receipt HTML
@@ -217,6 +217,47 @@ function kotHtml(kot, size) {
  * Parking ticket
  * ==================================================================== */
 
+function busTicketHtml(t, size) {
+  const mm = size === '58mm' ? '58mm' : '80mm';
+  const rows = (t.lines || []).filter((l) => l && l.qty).map((l) =>
+    `<div class="kv"><span>${escapeHtml(String(l.fare_type || '').toLowerCase())} &times; ${escapeHtml(String(l.qty))}</span>` +
+    `<span>${Number(l.amount || 0).toFixed(2)}</span></div>`).join('');
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Ticket ${escapeHtml(t.ticket_no || '')}</title>
+<style>
+  @page { size: ${mm} auto; margin: 0; }
+  body { margin:0; padding:2mm 3mm; width:${mm}; font-family: ui-monospace,'Courier New',monospace;
+         font-size:12px; line-height:1.4; color:#000; }
+  .c { text-align:center; } .b { font-weight:700; }
+  .rule { border-top:1px dashed #000; margin:4px 0; }
+  .journey { font-size:17px; font-weight:700; text-align:center; }
+  .kv { display:flex; justify-content:space-between; }
+  .grand { font-size:15px; font-weight:700; }
+</style></head><body>
+  <div class="c b" style="font-size:14px">${escapeHtml(t.business_name || '')}</div>
+  ${t.address ? `<div class="c" style="font-size:10px">${escapeHtml(t.address)}</div>` : ''}
+  <div class="rule"></div>
+  <div class="kv"><span>Ticket</span><span class="b">${escapeHtml(t.ticket_no || '')}</span></div>
+  <div class="kv"><span>Trip</span><span>${escapeHtml((t.trip_no || '') + '  ' + (t.depart_at || ''))}</span></div>
+  ${t.bus_reg_no ? `<div class="kv"><span>Bus</span><span>${escapeHtml(t.bus_reg_no)}</span></div>` : ''}
+  ${t.issued_display ? `<div style="font-size:10px">${escapeHtml(t.issued_display)}</div>` : ''}
+  <div class="rule"></div>
+  <div class="journey">${escapeHtml(t.from_stop || '')} &rarr; ${escapeHtml(t.to_stop || '')}</div>
+  <div class="rule"></div>
+  ${t.seat_nos ? `<div class="kv b"><span>Seat</span><span>${escapeHtml(t.seat_nos)}</span></div>` : ''}
+  ${t.passenger_name ? `<div class="kv"><span>Name</span><span>${escapeHtml(t.passenger_name)}</span></div>` : ''}
+  ${rows}
+  ${Number(t.discount) > 0 ? `<div class="kv"><span>Discount</span><span>-${Number(t.discount).toFixed(2)}</span></div>` : ''}
+  <div class="rule"></div>
+  <div class="kv grand"><span>FARE</span><span>${Number(t.total_fare || 0).toFixed(2)}</span></div>
+  ${t.payment_mode ? `<div class="kv"><span>Paid by</span><span>${escapeHtml(t.payment_mode)}</span></div>` : ''}
+  <div class="rule"></div>
+  ${t.conductor_name ? `<div class="c" style="font-size:10px">Conductor: ${escapeHtml(t.conductor_name)}</div>` : ''}
+  <div class="c" style="font-size:9px">Keep this ticket until you get off.</div>
+  <div style="height:8mm"></div>
+</body></html>`;
+}
+
 function parkingHtml(ticket) {
   const p = ticket.print || {};
   return `<!doctype html>
@@ -245,7 +286,7 @@ function parkingHtml(ticket) {
   ${ticket.exit_at ? `<div class="rule"></div>
     <div class="kv grand"><span>TOTAL</span><span>${Number(ticket.net_amount || ticket.amount || 0).toFixed(2)}</span></div>` : ''}
   <div class="rule"></div>
-  <div class="c" style="font-size:9px">Ticket sambhal kar rakhiye. Gum hone par fine lagega.</div>
+  <div class="c" style="font-size:9px">Keep this ticket safe. A lost ticket may carry a fine.</div>
   <div style="height:8mm"></div>
 </body></html>`;
 }
@@ -400,6 +441,31 @@ export function printKot(kot) {
   );
 }
 
+/**
+ * A bus ticket.
+ *
+ * Sent as characters wherever the printer can set them, which on a
+ * conductor's handheld is the difference between a ticket in a fifth of
+ * a second and one in six - and a queue of passengers behind. Where the
+ * stop names are in a script the printer has no font for, the whole
+ * slip is drawn instead.
+ */
+export function printBusTicket(ticket) {
+  if (!ticket) return Promise.resolve('none');
+  const printer = hasPrinters() ? printerFor('BILL') : null;
+  const chosen = (printer && printer.width) === '58mm' ? '58mm'
+    : printer ? '80mm' : (paperSize(null, null) === '58mm' ? '58mm' : '80mm');
+  return sendCanvas(
+    () => busTicketCanvas(ticket, chosen),
+    () => printHtml(busTicketHtml(ticket, chosen)),
+    { drawer: false, printer,
+      makeText: () => busTicketText(ticket, chosen, {
+        cut: (printer || printerPrefs()).cut !== false,
+        density: (printer || printerPrefs()).density
+      }) }
+  );
+}
+
 export function printParkingTicket(ticket) {
   if (!ticket) return Promise.resolve('none');
   const chosen = paperSize(null, null) === '58mm' ? '58mm' : '80mm';
@@ -433,4 +499,5 @@ export function setPrintSize(size) {
   setPref('print_width', size === '58mm' ? '58mm' : '80mm');
 }
 
-export default { openPrint, printKot, printParkingTicket, printNode, setPrintSize, receiptHtml };
+export default { openPrint, printKot, printParkingTicket, printBusTicket,
+                 printNode, setPrintSize, receiptHtml };

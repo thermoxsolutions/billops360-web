@@ -63,7 +63,7 @@ const TENANT = {
   tenant_id: 'TNT-10001', business_name: 'Demo Mart, Dhaba & Parking',
   business_type: 'ALL_IN_ONE', gstin: '08ABCDE1234F1Z5', state_code: '08',
   state_name: 'Rajasthan', status: 'TRIAL', plan_code: 'TRIAL',
-  modules: { retail: true, dining: true, parking: true,
+  modules: { retail: true, dining: true, parking: true, bus: true,
              whatsapp_api: false, claude_reports: true },
   bill_credits: -1, wa_credits: 50, wa_mode: 'LINK'
 };
@@ -246,6 +246,12 @@ const RESPONSES = {
                     must_reset: false, is_super_admin: false },
   customers_list: { customers: [] },
   parking_live_list: { tickets: [] },
+  bus_trips_list: { trips: [] },
+  bus_routes_list: { routes: [] },
+  bus_fleet_list: { buses: [] },
+  bus_conductor_board: { service_date: '2026-12-25', trips: [] },
+  bus_collection: { trips: [], totals: { trips: 0, passengers: 0, collection: 0 },
+                    by_route: {}, by_conductor: {}, by_payment_mode: {} },
   parking_rates_list: { rates: [{ category_code: '4W', category_name: 'Car',
                                   base_rate: 20, base_hours: 1, extra_per_hour: 10 }] },
   staff_list: { staff: [USER, WAITER] },
@@ -345,7 +351,7 @@ console.log('\n=== 1. modules import ===');
 const mods = {};
 for (const f of ['config', 'core', 'api', 'store', 'routes', 'consts', 'icons',
                  'i18n', 'lang-hi', 'auth', 'app', 'print', 'charts', 'retail',
-                 'catalog', 'dining', 'parking', 'reports', 'manage', 'admin',
+                 'catalog', 'dining', 'parking', 'bus', 'scan', 'reports', 'manage', 'admin',
                  'escpos', 'escpos-text', 'receipt-canvas', 'printer', 'cache', 'modules', 'localdb', 'sync',
                  'order-types','device','printers','qr','sync']) {
   try {
@@ -389,7 +395,8 @@ check('can() false before login', store.can('bill_create') === false);
 
 console.log('\n=== 3. boot + login screen ===');
 mods.reports.install(); mods.retail.install(); mods.catalog.install();
-mods.dining.install(); mods.parking.install(); mods.manage.install(); mods.admin.install();
+mods.dining.install(); mods.parking.install(); mods.bus.install();
+mods.manage.install(); mods.admin.install();
 
 await mods.app.start([]);
 await new Promise((r) => setTimeout(r, 120));
@@ -635,6 +642,7 @@ for (const [route, probe] of [['dashboard', '.hero'], ['retail', '.pos'],
                               ['products', '.table-wrap, .empty'],
                               ['dining', '.tables-grid'],
                               ['parking', '.card'],
+                              ['bus', '.tabs'],
                               ['reports', '.tabs'],
                               ['settings', '.set-layout'],
                               ['staff', '.table-wrap, .empty']]) {
@@ -645,6 +653,51 @@ for (const [route, probe] of [['dashboard', '.hero'], ['retail', '.pos'],
   check(`#/${route} renders`, !!(view && view.querySelector(probe)),
         (view ? view.textContent.slice(0, 70).replace(/\s+/g, ' ') : 'no #view')
           + ' | html: ' + (view ? view.innerHTML.slice(0, 90) : ''));
+}
+
+console.log('\n=== 6c. the conductor sells without asking the server for a price ===');
+{
+  /* The fare is worked out on the handheld from the grid the board hands
+     over, because a bus on one bar of signal still has to show a price
+     before the conductor commits to it. */
+  RESPONSES.bus_conductor_board = {
+    service_date: '2026-12-25',
+    trips: [{ trip_id: 'T1', trip_no: 'TR-1', route_name: 'Shimla - Solan',
+              depart_at: '07:30', status: 'RUNNING', seats_total: 12, seats_sold: 0,
+              collection_total: 0 }],
+    current: { trip_id: 'T1', trip_no: 'TR-1', route_name: 'Shimla - Solan',
+               depart_at: '07:30', status: 'RUNNING' },
+    stops: [{ seq: 1, stop_name: 'Shimla ISBT', stage_no: 1 },
+            { seq: 2, stop_name: 'Kandaghat', stage_no: 2 },
+            { seq: 3, stop_name: 'Solan', stage_no: 3 }],
+    fares: [{ from_stage: 1, to_stage: 2, fare_type: 'ADULT', amount: 40 },
+            { from_stage: 1, to_stage: 3, fare_type: 'ADULT', amount: 70 }],
+    sold_count: 0, collected: 0
+  };
+  window.location.hash = '#/bus?tab=conductor';
+  window.dispatchEvent(new window.Event('hashchange'));
+  await new Promise((r) => setTimeout(r, 300));
+
+  const view = doc.querySelector('#view');
+  const chips = [...view.querySelectorAll('.chip--pick')].map((c) => c.textContent);
+  check('the stops are offered as taps', chips.indexOf('Shimla ISBT') > -1, chips.join('|'));
+
+  /* Scoped to where they get off: the same stop name appears in both
+     rows, because a conductor can board someone anywhere. */
+  const onward = [...view.querySelectorAll('.chips--to .chip--pick')]
+    .filter((c) => c.textContent === 'Solan');
+  check('only stops ahead of the bus can be chosen', onward.length === 1, onward.length);
+
+  onward[0].dispatchEvent(new window.Event('click', { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 60));
+  const strip = view.querySelector('.fare-strip__amount');
+  check('the fare appears before the sale, with no server call',
+        !!strip && /70/.test(strip.textContent), strip ? strip.textContent : 'no fare shown');
+
+  const sell = [...view.querySelectorAll('button')]
+    .filter((b) => /Sell and print/.test(b.textContent))[0];
+  check('and the sell button is live', !!sell && !sell.disabled,
+        sell ? 'disabled=' + sell.disabled : 'no button');
 }
 
 console.log('\n=== 6b. speed: batch, cache, invalidation ===');
@@ -698,7 +751,7 @@ console.log('\n=== 6c. no literal nulls rendered ===');
         probe.querySelectorAll('b').length === 1, probe.textContent);
 
   for (const route of ['dashboard', 'retail', 'products', 'customers', 'dining',
-                       'parking', 'reports', 'settings', 'staff', 'bills', 'shift']) {
+                       'parking', 'bus', 'reports', 'settings', 'staff', 'bills', 'shift']) {
     window.location.hash = '#/' + route;
     window.dispatchEvent(new window.Event('hashchange'));
     await new Promise((r) => setTimeout(r, 200));

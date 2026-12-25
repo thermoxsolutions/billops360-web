@@ -1,6 +1,12 @@
 const fs = require('fs');
+const nodePath = require('path');
 global.__req = require;
-const h = fs.readFileSync('harness.js', 'utf8')
+/* The harness is read as text and evaluated, so the names a module
+   normally gets for free are not there. It is also read by its own
+   path rather than by the current folder, so this runs from anywhere. */
+global.__dirname = __dirname;
+global.require = require;
+const h = fs.readFileSync(nodePath.join(__dirname, 'harness.js'), 'utf8')
   .split('// ---- 1. route integrity ----')[0]
   .replace(/require\(/g, '__req(');
 (0, eval)(h);
@@ -46,6 +52,7 @@ export const ROLE_LABEL = {
   KITCHEN: 'Kitchen',
   DELIVERY: 'Delivery',
   PARKING_OP: 'Parking Operator',
+  CONDUCTOR: 'Conductor',
   ACCOUNTANT: 'Accountant',
   SUPER_ADMIN: 'Super Admin'
 };

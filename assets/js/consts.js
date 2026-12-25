@@ -11,6 +11,7 @@ export const BUSINESS_TYPES = [
   "RETAIL",
   "RESTAURANT",
   "PARKING",
+  "BUS",
   "ALL_IN_ONE"
 ];
 

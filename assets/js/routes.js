@@ -229,6 +229,7 @@ export const ROUTES = {
       "KITCHEN",
       "DELIVERY",
       "PARKING_OP",
+      "CONDUCTOR",
       "ACCOUNTANT"
     ]
   },
@@ -250,6 +251,7 @@ export const ROUTES = {
       "KITCHEN",
       "DELIVERY",
       "PARKING_OP",
+      "CONDUCTOR",
       "ACCOUNTANT"
     ],
     "module": "retail"
@@ -309,6 +311,7 @@ export const ROUTES = {
       "KITCHEN",
       "DELIVERY",
       "PARKING_OP",
+      "CONDUCTOR",
       "ACCOUNTANT"
     ],
     "module": "retail"
@@ -349,6 +352,7 @@ export const ROUTES = {
       "KITCHEN",
       "DELIVERY",
       "PARKING_OP",
+      "CONDUCTOR",
       "ACCOUNTANT"
     ]
   },
@@ -422,6 +426,7 @@ export const ROUTES = {
       "KITCHEN",
       "DELIVERY",
       "PARKING_OP",
+      "CONDUCTOR",
       "ACCOUNTANT"
     ]
   },
@@ -435,6 +440,7 @@ export const ROUTES = {
       "KITCHEN",
       "DELIVERY",
       "PARKING_OP",
+      "CONDUCTOR",
       "ACCOUNTANT"
     ]
   },
@@ -464,6 +470,7 @@ export const ROUTES = {
       "KITCHEN",
       "DELIVERY",
       "PARKING_OP",
+      "CONDUCTOR",
       "ACCOUNTANT"
     ],
     "module": "dining"
@@ -520,6 +527,7 @@ export const ROUTES = {
       "KITCHEN",
       "DELIVERY",
       "PARKING_OP",
+      "CONDUCTOR",
       "ACCOUNTANT"
     ],
     "module": "dining"
@@ -578,6 +586,7 @@ export const ROUTES = {
       "KITCHEN",
       "DELIVERY",
       "PARKING_OP",
+      "CONDUCTOR",
       "ACCOUNTANT"
     ],
     "module": "dining"
@@ -624,6 +633,7 @@ export const ROUTES = {
       "KITCHEN",
       "DELIVERY",
       "PARKING_OP",
+      "CONDUCTOR",
       "ACCOUNTANT"
     ],
     "module": "dining"
@@ -656,6 +666,7 @@ export const ROUTES = {
       "KITCHEN",
       "DELIVERY",
       "PARKING_OP",
+      "CONDUCTOR",
       "ACCOUNTANT"
     ],
     "module": "parking"
@@ -721,6 +732,7 @@ export const ROUTES = {
       "KITCHEN",
       "DELIVERY",
       "PARKING_OP",
+      "CONDUCTOR",
       "ACCOUNTANT"
     ],
     "module": "parking"
@@ -735,6 +747,7 @@ export const ROUTES = {
       "KITCHEN",
       "DELIVERY",
       "PARKING_OP",
+      "CONDUCTOR",
       "ACCOUNTANT"
     ],
     "module": "parking"
@@ -770,6 +783,169 @@ export const ROUTES = {
     ],
     "module": "parking"
   },
+  "bus_routes_list": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "CASHIER",
+      "WAITER",
+      "KITCHEN",
+      "DELIVERY",
+      "PARKING_OP",
+      "CONDUCTOR",
+      "ACCOUNTANT"
+    ],
+    "module": "bus"
+  },
+  "bus_route_save": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER"
+    ],
+    "write": true,
+    "module": "bus"
+  },
+  "bus_fleet_list": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "CASHIER",
+      "WAITER",
+      "KITCHEN",
+      "DELIVERY",
+      "PARKING_OP",
+      "CONDUCTOR",
+      "ACCOUNTANT"
+    ],
+    "module": "bus"
+  },
+  "bus_save": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER"
+    ],
+    "write": true,
+    "module": "bus"
+  },
+  "bus_trips_list": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "CASHIER",
+      "WAITER",
+      "KITCHEN",
+      "DELIVERY",
+      "PARKING_OP",
+      "CONDUCTOR",
+      "ACCOUNTANT"
+    ],
+    "module": "bus"
+  },
+  "bus_trip_save": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER"
+    ],
+    "write": true,
+    "module": "bus"
+  },
+  "bus_trip_seats": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "CONDUCTOR",
+      "CASHIER"
+    ],
+    "module": "bus"
+  },
+  "bus_trip_close": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "CONDUCTOR",
+      "CASHIER"
+    ],
+    "write": true,
+    "module": "bus"
+  },
+  "bus_fare_quote": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "CONDUCTOR",
+      "CASHIER"
+    ],
+    "module": "bus"
+  },
+  "bus_ticket_issue": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "CONDUCTOR",
+      "CASHIER"
+    ],
+    "write": true,
+    "module": "bus"
+  },
+  "bus_ticket_cancel": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "CASHIER"
+    ],
+    "write": true,
+    "module": "bus"
+  },
+  "bus_tickets_list": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "CONDUCTOR",
+      "CASHIER"
+    ],
+    "module": "bus"
+  },
+  "bus_manifest": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "CONDUCTOR",
+      "CASHIER"
+    ],
+    "module": "bus"
+  },
+  "bus_collection": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "ACCOUNTANT"
+    ],
+    "module": "bus"
+  },
+  "bus_conductor_board": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "CONDUCTOR",
+      "CASHIER"
+    ],
+    "module": "bus"
+  },
   "shift_current": {
     "auth": "session",
     "roles": [
@@ -780,6 +956,7 @@ export const ROUTES = {
       "KITCHEN",
       "DELIVERY",
       "PARKING_OP",
+      "CONDUCTOR",
       "ACCOUNTANT"
     ]
   },
@@ -836,6 +1013,7 @@ export const ROUTES = {
       "KITCHEN",
       "DELIVERY",
       "PARKING_OP",
+      "CONDUCTOR",
       "ACCOUNTANT"
     ]
   },
@@ -875,6 +1053,7 @@ export const ROUTES = {
       "KITCHEN",
       "DELIVERY",
       "PARKING_OP",
+      "CONDUCTOR",
       "ACCOUNTANT"
     ]
   },
@@ -1104,11 +1283,11 @@ export const ROUTES = {
   }
 };
 
-export const TENANT_ROLES = ["OWNER","MANAGER","CASHIER","WAITER","KITCHEN","DELIVERY","PARKING_OP","ACCOUNTANT"];
+export const TENANT_ROLES = ["OWNER","MANAGER","CASHIER","WAITER","KITCHEN","DELIVERY","PARKING_OP","CONDUCTOR","ACCOUNTANT"];
 
 /* The screens an owner may switch off for one member of staff, generated
    from the backend's own list so the two cannot drift. */
-export const DENIABLE_SCREENS = ["DASHBOARD","REPORTS","PRODUCTS","CUSTOMERS","BILLS","RETAIL","DINING","KDS","DELIVERIES","PARKING","SETTINGS"];
+export const DENIABLE_SCREENS = ["DASHBOARD","REPORTS","PRODUCTS","CUSTOMERS","BILLS","RETAIL","DINING","KDS","DELIVERIES","PARKING","BUS","SETTINGS"];
 
 export const ROLE_LABEL = {
   OWNER: 'Owner',
@@ -1118,6 +1297,7 @@ export const ROLE_LABEL = {
   KITCHEN: 'Kitchen',
   DELIVERY: 'Delivery',
   PARKING_OP: 'Parking Operator',
+  CONDUCTOR: 'Conductor',
   ACCOUNTANT: 'Accountant',
   SUPER_ADMIN: 'Super Admin'
 };

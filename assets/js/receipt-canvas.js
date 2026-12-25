@@ -681,4 +681,64 @@ function orderTypeLabel(key) {
   return map[String(key || '').toUpperCase()] || String(key || '');
 }
 
-export default { billCanvas, kotCanvas, parkingCanvas };
+/**
+ * A bus ticket, drawn.
+ *
+ * This is the path a ticket takes when its stop names are in Devanagari,
+ * which the printer's own font cannot set - so the whole slip is drawn
+ * here and sent as a picture. Slower, and worth it: a passenger in
+ * Shimla should not be handed a ticket that says SHIMLA ISBT because
+ * the printer only knows Latin.
+ */
+export function busTicketCanvas(t, size = '80mm') {
+  const width = dotsFor(size);
+  const S = width <= 384 ? { h: 30, b: 21, s: 17 } : { h: 36, b: 24, s: 19 };
+  const p = sheet(width);
+
+  p.text(t.business_name || tr('Bus ticket'), { size: S.b, weight: 'bold', align: 'center' });
+  if (t.address) p.text(t.address, { size: S.s, align: 'center' });
+  p.rule('solid');
+
+  p.row(tr('Ticket'), t.ticket_no || '', { size: S.s, weight: 'bold' });
+  p.row(tr('Trip'), `${t.trip_no || ''}  ${t.depart_at || ''}`, { size: S.s });
+  if (t.bus_reg_no) p.row(tr('Bus'), t.bus_reg_no, { size: S.s });
+  if (t.issued_display) p.text(t.issued_display, { size: S.s });
+  p.rule();
+
+  /* The journey, large: this is the part held up at a stop. */
+  p.text(`${t.from_stop || ''} \u2192 ${t.to_stop || ''}`,
+         { size: S.h, weight: 'bold', align: 'center' });
+  p.rule();
+
+  if (t.seat_nos) p.row(tr('Seat'), t.seat_nos, { size: S.b, weight: 'bold' });
+  if (t.passenger_name) p.row(tr('Name'), t.passenger_name, { size: S.s });
+
+  for (const line of (t.lines || [])) {
+    if (!line || !line.qty) continue;
+    p.row(`${fareTypeLabel(line.fare_type)} \u00d7 ${line.qty}`,
+          trimNum(line.amount), { size: S.s });
+  }
+  if (Number(t.discount) > 0) {
+    p.row(tr('Discount'), '-' + trimNum(t.discount), { size: S.s });
+  }
+  p.rule();
+  p.row(tr('Fare'), trimNum(t.total_fare), { size: S.b, weight: 'bold' });
+  if (t.payment_mode) p.row(tr('Paid by'), t.payment_mode, { size: S.s });
+
+  p.gap(6);
+  if (t.conductor_name) {
+    p.text(tr('Conductor: {name}', { name: t.conductor_name }), { size: S.s, align: 'center' });
+  }
+  p.text(tr('Keep this ticket until you get off.'), { size: S.s, align: 'center' });
+  return p.finish();
+}
+
+function fareTypeLabel(key) {
+  const map = {
+    ADULT: tr('Adult'), CHILD: tr('Child'), SENIOR: tr('Senior'),
+    STUDENT: tr('Student'), LUGGAGE: tr('Luggage')
+  };
+  return map[String(key || '').toUpperCase()] || String(key || '');
+}
+
+export default { billCanvas, kotCanvas, parkingCanvas, busTicketCanvas };

@@ -374,4 +374,92 @@ export function kotText(kot, size, opts = {}) {
   return new Uint8Array(bytes);
 }
 
-export default { billText, kotText, encodeLine, money, COLUMNS };
+/**
+ * A bus ticket, as characters.
+ *
+ * The two things a passenger is asked for are the fare paid and where
+ * they are going, and the two things an inspector looks at are the
+ * ticket number and the stage pair. Those four are set large; the rest
+ * is small, because a 58mm roll in a moving bus is not the place for a
+ * design.
+ */
+export function busTicketText(t, size, opts = {}) {
+  const cols = COLUMNS[size] === undefined ? COLUMNS['80mm'] : COLUMNS[size];
+  const bytes = [];
+  let failed = false;
+  const raw = (arr) => { for (const b of arr) bytes.push(b); };
+  const line = (text = '') => {
+    if (failed) return;
+    const enc = encodeLine(text);
+    if (enc === null) { failed = true; return; }
+    raw(enc);
+    bytes.push(0x0a);
+  };
+  const pair = (left, right) => {
+    const l = String(left);
+    const r = String(right);
+    const gap = Math.max(1, cols - l.length - r.length);
+    line(l + ' '.repeat(gap) + r);
+  };
+
+  raw(CMD.init);
+  raw(CMD.codepage);
+  for (const b of setDensity(opts.density)) bytes.push(b);
+
+  raw(CMD.center);
+  raw(CMD.boldOn);
+  line(t.business_name || '');
+  raw(CMD.boldOff);
+  if (t.address) for (const l of wrap(t.address, cols)) line(l);
+  if (t.mobile) line(t.mobile);
+  line('='.repeat(cols));
+
+  raw(CMD.left);
+  pair('Ticket', t.ticket_no || '');
+  pair('Trip', (t.trip_no || '') + '  ' + (t.depart_at || ''));
+  if (t.bus_reg_no) pair('Bus', t.bus_reg_no);
+  if (t.issued_display) line(t.issued_display);
+  line('-'.repeat(cols));
+
+  /* Where they are going, large: this is what is held up at a stop. */
+  raw(CMD.center);
+  raw(CMD.sizeTallOnly);
+  raw(CMD.boldOn);
+  for (const l of wrap(String(t.from_stop || '') + ' > ' + String(t.to_stop || ''), cols)) {
+    line(l);
+  }
+  raw(CMD.boldOff);
+  raw(CMD.sizeNormal);
+  raw(CMD.left);
+
+  if (t.seat_nos) { line('-'.repeat(cols)); pair('Seat', t.seat_nos); }
+  if (t.passenger_name) pair('Name', t.passenger_name);
+  line('-'.repeat(cols));
+
+  for (const l of (t.lines || [])) {
+    if (!l || !l.qty) continue;
+    pair(String(l.fare_type || '').toLowerCase() + ' x' + l.qty,
+         money(l.amount));
+  }
+  if (Number(t.discount) > 0) pair('Discount', '-' + money(t.discount));
+  line('-'.repeat(cols));
+
+  raw(CMD.sizeTallOnly);
+  raw(CMD.boldOn);
+  pair('FARE', money(t.total_fare));
+  raw(CMD.boldOff);
+  raw(CMD.sizeNormal);
+  if (t.payment_mode) pair('Paid by', t.payment_mode);
+
+  line('='.repeat(cols));
+  raw(CMD.center);
+  if (t.conductor_name) line('Conductor: ' + t.conductor_name);
+  line('Keep this ticket until you get off.');
+
+  if (failed) return null;
+  raw([ESC, 0x64, opts.feedLines === undefined ? 4 : opts.feedLines]);
+  if (opts.cut !== false) raw([GS, 0x56, 0x42, 0x00]);
+  return new Uint8Array(bytes);
+}
+
+export default { billText, kotText, busTicketText, encodeLine, money, COLUMNS };

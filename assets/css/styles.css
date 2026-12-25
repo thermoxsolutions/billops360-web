@@ -2356,3 +2356,106 @@ body::before {
   border-radius: 10px;
   box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .35);
 }
+
+
+/* ----------------------------------------------------------------------
+ * The conductor's screen
+ *
+ * One hand is on a rail. Everything here is sized to be hit without
+ * looking, and the fare is shown before the sale rather than after it.
+ * -------------------------------------------------------------------- */
+.fare-strip {
+  display: flex;
+  align-items: baseline;
+  gap: .75rem;
+  flex-wrap: wrap;
+  margin-top: 1rem;
+  padding: .75rem 1rem;
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  min-height: 56px;
+}
+.fare-strip__amount { font-size: 1.9rem; font-weight: 700; line-height: 1; }
+.fare-strip__warn { color: var(--danger); font-weight: 600; }
+
+.btn--xl { padding: 1rem 1.5rem; font-size: 1.1rem; min-height: 56px; width: 100%; }
+
+.stepper-row { display: flex; gap: .75rem; flex-wrap: wrap; }
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .4rem .6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  flex: 1 1 10rem;
+}
+.stepper__label { flex: 1 1 auto; font-size: .9rem; color: var(--text-dim); }
+.stepper__btn {
+  width: 40px; height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.stepper__btn:hover { background: var(--bg-sunken); }
+.stepper__n { min-width: 2ch; text-align: center; font-weight: 700; font-size: 1.1rem; }
+
+/* ----------------------------------------------------------------------
+ * The seat map
+ *
+ * Drawn the way the seats are arranged in the bus, with the aisle left
+ * as a gap, so a clerk looking at the screen and a passenger looking
+ * down the bus are seeing the same thing.
+ * -------------------------------------------------------------------- */
+.seats { display: flex; flex-direction: column; gap: .4rem; }
+.seats__row { display: flex; gap: .4rem; align-items: center; }
+.seats__aisle { width: 1.4rem; flex: 0 0 auto; }
+.seat {
+  width: 44px; height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: .8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.seat:hover:not(:disabled) { border-color: var(--brand-600); }
+.seat.is-taken {
+  background: var(--bg-sunken);
+  color: var(--text-dim);
+  cursor: not-allowed;
+  text-decoration: line-through;
+}
+.seat.is-picked { background: var(--brand-600); color: #fff; border-color: transparent; }
+.seat--key {
+  display: inline-block; width: 16px; height: 16px;
+  margin-right: .35rem; vertical-align: -3px; border-radius: 4px;
+}
+.seats__key { display: flex; gap: 1rem; flex-wrap: wrap; font-size: .85rem;
+              color: var(--text-dim); }
+
+/* The stops of a route, and the fare between them */
+.stops__row {
+  display: flex; align-items: center; gap: .5rem;
+  margin-bottom: .4rem; flex-wrap: wrap;
+}
+.stops__row > input { flex: 1 1 8rem; }
+.stops__n {
+  width: 24px; height: 24px; flex: 0 0 auto;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%; background: var(--bg-sunken);
+  font-size: .78rem; font-weight: 700;
+}
+.stops__cap { font-size: .8rem; color: var(--text-dim); }
+
+@media (max-width: 620px) {
+  /* A phone cannot show five seats across and the aisle, so the map
+     scrolls sideways rather than squeezing every seat out of reach. */
+  .seats { overflow-x: auto; padding-bottom: .4rem; }
+  .seats__row { min-width: max-content; }
+}
