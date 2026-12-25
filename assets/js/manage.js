@@ -31,6 +31,7 @@ import {
 } from './printers.js';
 import { icon } from './icons.js';
 import { CONFIG } from './config.js';
+import { buyPlan } from './pay.js';
 import { STATE_OPTIONS, STATION_OPTIONS } from './consts.js';
 import { ROLE_LABEL, DENIABLE_SCREENS } from './routes.js';
 import { modulePicker } from './modules.js';
@@ -1517,14 +1518,23 @@ async function renderSettings(mount, params, ctx) {
         table([
           { label: tr('Plan'), get: (p) => p.plan_name || p.plan_code, class: 'is-strong' },
           { label: tr('Price'), get: (p) => money(p.price_inr), align: 'right' },
-          { label: tr('Validity'), get: (p) => `${p.duration_days || 0} din`, align: 'right' },
+          { label: tr('Validity'), get: (p) => tr('{n} days', { n: p.duration_days || 0 }),
+            align: 'right' },
           { label: tr('Bill credits'), get: (p) => Number(p.bill_credits) < 0
               ? 'Unlimited' : p.bill_credits, align: 'right' },
           { label: tr('WhatsApp'), get: (p) => p.wa_credits, align: 'right' },
           { label: tr('Modules'), get: (p) => {
               const m = typeof p.modules === 'string' ? p.modules : JSON.stringify(p.modules || {});
               return m.replace(/[{}"]/g, '').replace(/:true/g, '').replace(/,/g, ', ');
-            } }
+            } },
+          /* Until now the only way to start a plan was a token sent by
+             hand. That works for ten shops, not a hundred, and the
+             money arrives days after the shop wanted to begin. */
+          { label: '', align: 'right', get: (p) => el('button', {
+              class: 'btn btn--primary btn--sm', text: tr('Pay now'),
+              disabled: !can('checkout_start'),
+              onClick: () => buyPlan(p, { shop: tenant, onDone: () => draw() })
+            }) }
         ], plans)
       ]) : null
     );

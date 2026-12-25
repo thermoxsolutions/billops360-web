@@ -1967,6 +1967,11 @@ function ROUTES_() {
 
     /* ---------- billing / renewal (must work while expired) ------------ */
     'billing_status':         { auth: 'session', fn: api_billingStatus_ },
+    'checkout_attach_order':  { auth: 'session', roles: MGMT, write: true, fn: api_checkoutAttachOrder_ },
+    /* Called by the Worker alone, after it has checked the gateway's
+       signature. INTERNAL_ONLY below keeps it off the public endpoint;
+       without that guard anyone could turn a plan on for nothing. */
+    'checkout_webhook':       { auth: 'none', fn: api_checkoutWebhook_ },
     'checkout_start':         { auth: 'session', roles: OWNER_ONLY, fn: api_checkoutStart_ },
     'checkout_confirm':       { auth: 'session', roles: OWNER_ONLY, fn: api_checkoutConfirm_ },
     'token_redeem':           { auth: 'session', roles: OWNER_ONLY, fn: api_tokenRedeem_ },

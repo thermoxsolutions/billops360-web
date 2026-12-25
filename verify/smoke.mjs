@@ -358,7 +358,7 @@ console.log('\n=== 1. modules import ===');
 const mods = {};
 for (const f of ['config', 'core', 'api', 'store', 'routes', 'consts', 'icons',
                  'i18n', 'lang-hi', 'auth', 'app', 'print', 'charts', 'retail',
-                 'catalog', 'dining', 'parking', 'bus', 'scan', 'reports', 'manage', 'admin',
+                 'catalog', 'dining', 'parking', 'bus', 'scan', 'pay', 'reports', 'manage', 'admin',
                  'escpos', 'escpos-text', 'receipt-canvas', 'printer', 'cache', 'modules', 'localdb', 'sync',
                  'order-types','device','printers','qr','sync']) {
   try {

@@ -187,3 +187,31 @@ also setting `MAIL_ENDPOINT`.
 `MAIL_FROM` has to be a domain the provider has verified. A sender it
 does not know is refused, and the Worker logs `MAIL REFUSED` with the
 provider's own reason.
+
+## Taking money for a plan
+
+Three secrets, all from the Razorpay dashboard, and they are three
+different values. Using one where another belongs fails closed.
+
+    wrangler secret put RAZORPAY_KEY_ID          # publishable; it goes into the page
+    wrangler secret put RAZORPAY_KEY_SECRET      # signs the checkout; never leaves here
+    wrangler secret put RAZORPAY_WEBHOOK_SECRET  # signs the webhook body
+
+Until `RAZORPAY_KEY_ID` is set the checkout is a clearly-labelled
+simulation that takes no money, so nothing pretends a payment happened.
+
+In the Razorpay dashboard add a webhook for the event
+`payment.captured`, pointing at:
+
+    https://<your worker>/__pay/razorpay
+
+Without it, a payment that completes after the customer closes the
+browser - they switched apps, the phone died, UPI took its time - is
+taken and the plan never turns on. That is the worst thing this system
+can do, so the webhook is not optional.
+
+The price is the server's, read from the plan the super admin set. The
+browser never sends an amount, and a payment smaller than the plan is
+refused. `checkout_webhook` is refused on the public endpoint, because
+it turns a plan on and carries no session: only the Worker calls it,
+after checking the signature over the raw body.

@@ -105,6 +105,12 @@ export class Tenant extends DurableObject {
       MASTER_SHEET_ID: 'master',
       SAAS_DB_FOLDER_ID: 'na',
       SUPER_ADMIN_EMAIL: e.SUPER_ADMIN_EMAIL || '',
+      /* The publishable half goes into the page; the secret never
+         leaves here, and the webhook secret is a third, separate
+         value. Using one where another belongs fails closed. */
+      RAZORPAY_KEY_ID: e.RAZORPAY_KEY_ID || '',
+      RAZORPAY_KEY_SECRET: e.RAZORPAY_KEY_SECRET || '',
+      RAZORPAY_WEBHOOK_SECRET: e.RAZORPAY_WEBHOOK_SECRET || '',
       /* The super admin's password is typed straight into Cloudflare's
          secret store and nowhere else - not into a file, not into a
          chat, not into anyone's hands. The salt and hash the backend
@@ -397,6 +403,68 @@ export class Directory extends DurableObject {
    The Worker
    -------------------------------------------------------------------- */
 
+/* ----------------------------------------------------------------------
+ * Razorpay
+ *
+ * Two calls out to the network, and both have to happen here: a handler
+ * cannot wait for one, because outbound HTTP inside the Durable Object
+ * is queued and answered with a stub so that no bill ever waits on a
+ * webhook.
+ *
+ * The amount is taken from the order the handler made, never from the
+ * browser. Rupees become paise because that is the only unit Razorpay
+ * accepts, and a rupee figure sent as paise charges a hundredth of the
+ * price without anything looking wrong.
+ * -------------------------------------------------------------------- */
+async function razorpayOrder(env, order, tenantId) {
+  const id = env.RAZORPAY_KEY_ID;
+  const secret = env.RAZORPAY_KEY_SECRET;
+  if (!id || !secret) return { ok: false, why: 'no keys are configured' };
+
+  try {
+    const res = await fetch('https://api.razorpay.com/v1/orders', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Basic ' + btoa(id + ':' + secret)
+      },
+      body: JSON.stringify({
+        amount: Math.round(Number(order.amount_inr || 0) * 100),
+        currency: 'INR',
+        receipt: String(order.order_id || '').slice(0, 40),
+        /* The webhook arrives with no session on it, so the shop it
+           belongs to has to travel with the order. */
+        notes: { tenant_id: tenantId, order_id: String(order.order_id || '') }
+      })
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !body.id) {
+      return { ok: false, why: (body.error && body.error.description) || ('HTTP ' + res.status) };
+    }
+    return { ok: true, id: body.id };
+  } catch (err) {
+    return { ok: false, why: (err && err.message) || 'unreachable' };
+  }
+}
+
+/** The webhook's signature, over the raw body, as lower-case hex. */
+async function hmacHex(secret, body) {
+  const key = await crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(body));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/* A timing-safe compare, so a wrong signature tells nothing by how
+   long it took to be rejected. */
+function sameSecret(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') {
@@ -415,6 +483,53 @@ export default {
      * to set on purpose, and the account having no shops yet. Once a
      * shop exists this refuses for good, so the variable can be taken
      * away and the door is shut either way. */
+    /*
+     * Razorpay's webhook.
+     *
+     * A payment that finishes after the browser is gone - the customer
+     * switched apps, the phone died, UPI took its time - only ever
+     * reaches us here. Without it the money is taken and the plan
+     * never turns on, which is the worst failure this system has.
+     *
+     * Nothing is trusted before the signature is checked, and the shop
+     * is read from the order's notes rather than from anything in the
+     * body that a stranger could set.
+     */
+    if (url.pathname === '/__pay/razorpay' && request.method === 'POST') {
+      const secret = env.RAZORPAY_WEBHOOK_SECRET;
+      const raw = await request.text();
+      if (!secret) {
+        console.error('RAZORPAY WEBHOOK rejected - RAZORPAY_WEBHOOK_SECRET is not set');
+        return new Response('not configured', { status: 503 });
+      }
+      const given = String(request.headers.get('x-razorpay-signature') || '').toLowerCase();
+      if (!sameSecret(await hmacHex(secret, raw), given)) {
+        return new Response('bad signature', { status: 401 });
+      }
+
+      let event = {};
+      try { event = JSON.parse(raw); } catch (err) { event = {}; }
+      const pay = (((event.payload || {}).payment || {}).entity) || {};
+      const notes = pay.notes || {};
+      const shop = String(notes.tenant_id || '');
+      /* Only a payment that actually succeeded turns a plan on. */
+      if (event.event !== 'payment.captured' || !shop || !notes.order_id) {
+        return new Response('ignored', { status: 200 });
+      }
+
+      const target = env.TENANT.get(env.TENANT.idFromName(shop), HOME);
+      const answer = await target.call({
+        action: 'checkout_webhook',
+        payload: { order_id: String(notes.order_id), provider: 'RAZORPAY',
+                   gateway_order_id: String(pay.order_id || ''),
+                   payment_id: String(pay.id || ''), amount_paise: Number(pay.amount || 0) }
+      });
+      /* Razorpay retries anything that is not a 2xx, which is what we
+         want while a shop's object is briefly unreachable. */
+      return new Response(answer && answer.ok ? 'ok' : 'retry',
+                          { status: answer && answer.ok ? 200 : 500 });
+    }
+
     if (url.pathname === '/__setup-demo') {
       if (String(env.ALLOW_DEMO_SETUP || '') !== '1') {
         return reply({ ok: false, code: 'FORBIDDEN',
@@ -470,7 +585,11 @@ export default {
        the admin object, a sign-up to a shop minted for it. The decision
        is in routing.js, where it can be held to a test. */
     const place = placeRequest(action, tenantId);
-    if (place && place.tenant) tenantId = place.tenant;
+    /* Null here means the request has nowhere to go - including an
+       action the Worker reserves for itself, which is refused even
+       when the caller holds a perfectly good session. */
+    if (!place) tenantId = null;
+    else if (place.tenant) tenantId = place.tenant;
 
     if (place && place.mint) {
       /* The shop's data has to live in the shop's own object, so one is
@@ -526,6 +645,28 @@ export default {
        token even if somebody reads it. */
     const issued = envelope && envelope.ok && envelope.data && envelope.data.session_token;
     if (issued) envelope.data.session_token = joinToken(tenantId, issued);
+
+    /* The order at the gateway is made here rather than in the handler,
+       because making it is a call out to the network and a handler
+       cannot wait for one - outbound HTTP there is queued and answered
+       with a stub. The price is still the handler's: this only turns
+       the order it already made into one Razorpay recognises. */
+    if (action === 'checkout_start' && envelope && envelope.ok
+        && envelope.data && envelope.data.order
+        && envelope.data.order.provider === 'RAZORPAY') {
+      const made = await razorpayOrder(env, envelope.data.order, tenantId);
+      if (made.ok) {
+        envelope.data.order.gateway_order_id = made.id;
+        /* Remembered against our order, or the signature at
+           confirmation would have nothing to check against. */
+        await stub.call({ action: 'checkout_attach_order', session_token: inner.session_token,
+                          payload: { order_id: envelope.data.order.order_id,
+                                     gateway_order_id: made.id } });
+      } else {
+        return reply({ ok: false, code: 'SERVER_ERROR', data: null,
+                       message: 'The payment gateway refused to open an order: ' + made.why });
+      }
+    }
 
     return reply(envelope);
   }

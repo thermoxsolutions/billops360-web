@@ -94,12 +94,24 @@ export const SHOPLESS = new Set(['health', 'public_plans', 'public_modules',
 export const MINTS_A_SHOP = 'signup_start';
 
 /**
+ * Actions the Worker calls itself and nobody may call from outside.
+ *
+ * checkout_webhook turns a paid plan on and has no session to check,
+ * because a webhook carries none - what makes it safe is that the
+ * gateway's signature is verified at the edge first and this is never
+ * reachable from the public endpoint. Reachable, it would let anyone
+ * activate a plan for nothing.
+ */
+export const INTERNAL_ONLY = new Set(['checkout_webhook']);
+
+/**
  * Where a request goes.
  *
  * `{ tenant }` to send it to an object that exists, `{ mint: true }` to
  * make a shop for it first, or null to turn it away.
  */
 export function placeRequest(action, tenantId) {
+  if (INTERNAL_ONLY.has(action)) return null;
   if (tenantId) return { tenant: tenantId };
   if (SHOPLESS.has(action)) return { tenant: ADMIN_TENANT };
   if (action === MINTS_A_SHOP) return { mint: true };

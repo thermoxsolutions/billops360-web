@@ -1747,6 +1747,16 @@ export const HI = {
   'Z report': 'Z रिपोर्ट',
   'Split it, or pay on account': 'अलग-अलग बाँटें, या खाते में डालें',
   'Hide the split': 'बँटवारा छिपाएँ',
+  '{n} days': '{n} दिन',
+  'Pay now': 'अभी भुगतान करें',
+  'The payment window could not be opened. Check the connection and try again.': 'भुगतान की विंडो नहीं खुल सकी। कनेक्शन देखकर दोबारा कोशिश करें।',
+  'Payment was not completed. Nothing has been charged.': 'भुगतान पूरा नहीं हुआ। कोई पैसा नहीं कटा।',
+  'The payment did not go through.': 'भुगतान नहीं हो पाया।',
+  'Payment received. Your plan is active.': 'भुगतान मिल गया। आपका प्लान चालू है।',
+  'The payment went through but we could not confirm it here. It will be applied shortly - do not pay again.': 'भुगतान हो गया पर यहाँ पुष्टि नहीं हो सकी। थोड़ी देर में लग जाएगा — दोबारा भुगतान न करें।',
+  'No payment gateway is set up': 'कोई पेमेंट गेटवे सेट नहीं है',
+  'This would charge {amount} for {plan}, but no gateway keys are on the server yet, so no money can be taken.': 'इससे {plan} के लिए {amount} लिए जाते, पर सर्वर पर अभी गेटवे की keys नहीं हैं, इसलिए पैसा नहीं लिया जा सकता।',
+  'Start it anyway': 'फिर भी चालू करें',
 };
 
 export default HI;

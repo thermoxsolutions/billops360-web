@@ -10,7 +10,7 @@
 import { installShims } from '../src/appsscript-shims.js';
 installShims(globalThis, { props: {} });   /* hashSecret_ needs Utilities */
 import { routeOf, fanOut, adminRoute, ADMIN_TENANT, splitToken, joinToken,
-         placeRequest, SHOPLESS } from '../src/routing.js';
+         placeRequest, SHOPLESS, INTERNAL_ONLY } from '../src/routing.js';
 
 let pass = 0, fail = 0;
 const check = (name, ok, extra) => {
@@ -208,6 +208,18 @@ console.log('\n=== work that belongs to no shop ===');
   check('a code nobody issued still finds nothing',
         await routeOf({ action: 'signup_verify_otp', payload: { otp_id: 'otp-nope' } },
                       otpEnv.env) === null);
+
+  /* The webhook turns a paid plan on and has no session to check. The
+     only thing standing between that and a free plan for anyone is
+     that it cannot be reached from outside. */
+  check('the payment webhook is refused from outside, even with a shop named',
+        placeRequest('checkout_webhook', 'TNT-7') === null);
+  check('and refused with no shop named',
+        placeRequest('checkout_webhook', null) === null);
+  check('it is on the internal list for a reason',
+        INTERNAL_ONLY.has('checkout_webhook'));
+  check('an ordinary action is not caught by that guard',
+        placeRequest('bills_list', 'TNT-7').tenant === 'TNT-7');
 
   check('no shop-reading action crept onto the shopless list',
         !SHOPLESS.has('bills_list') && !SHOPLESS.has('login'), [...SHOPLESS]);

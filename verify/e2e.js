@@ -1706,6 +1706,89 @@ console.log('\n=== 11g. SETTINGS ACTUALLY CHANGE BEHAVIOUR ===');
 }
 
 freshRateWindow();
+console.log('\n=== 11p. TAKING MONEY FOR A PLAN ===');
+{
+  /* With no keys configured the checkout is a harmless simulation. */
+  delete store.RAZORPAY_KEY_ID;
+  delete store.RAZORPAY_KEY_SECRET;
+  r = post('checkout_start', { plan_code: 'STARTER_M' }, TOKEN);
+  check('with no gateway configured the checkout is a simulation',
+        r.ok && r.data.order.provider === 'DUMMY', r.message || (r.data && r.data.order));
+  check('and it says so rather than looking like a real charge',
+        /No money is charged/.test(r.data.note || ''), r.data.note);
+
+  /* Keys on the server turn the same checkout into a real one. */
+  store.RAZORPAY_KEY_ID = 'rzp_test_ABC123';
+  store.RAZORPAY_KEY_SECRET = 'secret-shhh';
+  r = post('checkout_start', { plan_code: 'STARTER_M' }, TOKEN);
+  check('keys on the server make it a real checkout',
+        r.ok && r.data.order.provider === 'RAZORPAY', r.data && r.data.order.provider);
+  check('the page is handed the publishable key and nothing else',
+        r.data.key_id === 'rzp_test_ABC123' && !JSON.stringify(r.data).includes('secret-shhh'),
+        r.data.key_id);
+  const ORDER = r.data.order.order_id;
+  const AMOUNT = r.data.order.amount_inr;
+
+  /* The gateway's own order id, which the Worker attaches. */
+  r = post('checkout_attach_order',
+           { order_id: ORDER, gateway_order_id: 'order_RZP777' }, TOKEN);
+  check('the gateway order id is remembered against ours', r.ok, r.message);
+
+  /* What the browser hands back, signed the way Razorpay signs it. */
+  const good = hmacSha256Hex_('order_RZP777|pay_RZP999', 'secret-shhh');
+  check('a tampered signature is refused',
+        post('checkout_confirm', { order_id: ORDER, razorpay_order_id: 'order_RZP777',
+          razorpay_payment_id: 'pay_RZP999',
+          razorpay_signature: good.replace(/.$/, good.endsWith('a') ? 'b' : 'a') },
+          TOKEN).code === 'UNAUTHORIZED');
+  check('a payment id the signature does not cover is refused',
+        post('checkout_confirm', { order_id: ORDER, razorpay_order_id: 'order_RZP777',
+          razorpay_payment_id: 'pay_SOMEONE_ELSE', razorpay_signature: good },
+          TOKEN).code === 'UNAUTHORIZED');
+  check('a browser claiming there was no gateway is still checked',
+        post('checkout_confirm', { order_id: ORDER, provider: 'DUMMY',
+          payment_id: 'made-up' }, TOKEN).code === 'UNAUTHORIZED');
+
+  r = post('checkout_confirm', { order_id: ORDER, razorpay_order_id: 'order_RZP777',
+           razorpay_payment_id: 'pay_RZP999', razorpay_signature: good }, TOKEN);
+  check('a properly signed payment activates the plan', r.ok, r.message);
+  check('and the plan it activated is the one that was paid for',
+        r.data.plan_code === 'STARTER_M', r.data && r.data.plan_code);
+
+  /* The webhook, for a payment that finishes after the browser is gone. */
+  r = post('checkout_start', { plan_code: 'STARTER_M' }, TOKEN);
+  const ORDER2 = r.data.order.order_id;
+  check('a payment smaller than the plan is refused',
+        post('checkout_webhook', { order_id: ORDER2, payment_id: 'pay_X',
+          gateway_order_id: 'order_Y', amount_paise: 100 }).code === 'VALIDATION_ERROR');
+  r = post('checkout_webhook', { order_id: ORDER2, payment_id: 'pay_X',
+           gateway_order_id: 'order_Y', amount_paise: Math.round(AMOUNT * 100) });
+  check('the webhook activates a plan when the full amount was paid', r.ok, r.message);
+  check('and a repeat of the same webhook changes nothing',
+        post('checkout_webhook', { order_id: ORDER2, payment_id: 'pay_X',
+          gateway_order_id: 'order_Y', amount_paise: Math.round(AMOUNT * 100) })
+          .data.already_done === true);
+
+  delete store.RAZORPAY_KEY_ID;
+  delete store.RAZORPAY_KEY_SECRET;
+
+  /* Activating a plan hands the shop every module the plan carries, and
+     a later section checks that a module the shop does not have is kept
+     out of the report catalogue. Put it back the way this section found
+     it, so the suite is not read in one order only. */
+  {
+    const repoM = Repo_Master();
+    const row = repoM.findRow('Master_Tenants', 'tenant_id', TID);
+    const mods = JSON.parse(repoM.getRow('Master_Tenants', row).modules_json || '{}');
+    mods.parking = false;
+    repoM.updateRow('Master_Tenants', row, { modules_json: JSON.stringify(mods) });
+    invalidateTenantCache_(TID);
+    check('the shop is left as this section found it',
+          post('reports_catalog', {}, TOKEN).data.reports
+            .every((x) => x.key !== 'report_parking'));
+  }
+}
+
 console.log('\n=== 11n. CUSTOMERS AND THE KHATA ===');
 r = post('customer_save', { name:'Udhaar Lal', mobile:'9811100001', credit_limit:2000,
                             opening_due:500 }, TOKEN);
