@@ -1755,6 +1755,28 @@ function handleRequest_(body) {
   }
 
   /* ---- Authenticated ------------------------------------------------- */
+  /*
+   * The super admin, asking every shop the same question.
+   *
+   * Their session lives in the admin object and nowhere else, so no
+   * shop can verify it - which is why the console's six fan-out reads
+   * (the shop list, the overview, the ledger, orders, tickets, tokens)
+   * came back empty from every shop it asked.
+   *
+   * The Worker verifies the session against the admin object first and
+   * only then marks the request, and it strips this mark off anything
+   * arriving from outside - a shop object is reachable no other way.
+   * That is the same footing checkout_webhook stands on, and like it,
+   * the guard is tested rather than trusted.
+   */
+  if (route.auth === 'super' && body && body.internal_super === true) {
+    ctx.session = { user_id: 'SUPER', role: ROLE.SUPER_ADMIN, tenant_id: '',
+                    full_name: 'Super Admin' };
+    ctx.user_id = 'SUPER';
+    ctx.role = ROLE.SUPER_ADMIN;
+    return route.fn(payload, ctx);
+  }
+
   var session = verifySession_(token);
   ctx.session = session;
   ctx.user_id = session.user_id;

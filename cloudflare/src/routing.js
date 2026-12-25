@@ -227,8 +227,38 @@ export async function adminRoute(action, body, env, from) {
   }
 
   if (FAN_OUT[action]) {
+    /*
+     * A shop cannot check the super admin's session - it lives in the
+     * admin object and nowhere else - so all six of these reads came
+     * back empty from every shop they asked.
+     *
+     * The admin object vouches first. Only if it answers does the
+     * question go out, and it goes out marked rather than carrying a
+     * session no shop could verify. The mark is struck off anything
+     * arriving from outside, and a shop object is reachable no other
+     * way than through here.
+     */
+    const vouched = await adminStub.call(body);
+    if (!vouched.ok) return reply(vouched);
+
     const ids = (await dir(env).tenants()).filter((id) => id !== ADMIN_TENANT);
-    return reply(await fanOut(env, body, ids));
+    const asSuper = Object.assign({}, body, { internal_super: true });
+    delete asSuper.session_token;
+    const spread = await fanOut(env, asSuper, ids);
+
+    /* What the admin object itself knows counts too - the shops it
+       created live there, not in any shop. */
+    if (vouched.data) {
+      for (const key of Object.keys(vouched.data)) {
+        const mine = vouched.data[key];
+        if (Array.isArray(mine)) {
+          spread.data[key] = (spread.data[key] || []).concat(mine);
+        } else if (spread.data[key] === undefined) {
+          spread.data[key] = mine;
+        }
+      }
+    }
+    return reply(spread);
   }
 
   if (BROADCAST[action]) {
@@ -238,7 +268,9 @@ export async function adminRoute(action, body, env, from) {
     const here = await adminStub.call(body);
     if (!here.ok) return reply(here);
     const ids = (await dir(env).tenants()).filter((id) => id !== ADMIN_TENANT);
-    await fanOut(env, body, ids);
+    const asSuper = Object.assign({}, body, { internal_super: true });
+    delete asSuper.session_token;
+    await fanOut(env, asSuper, ids);
     return reply(here);
   }
 

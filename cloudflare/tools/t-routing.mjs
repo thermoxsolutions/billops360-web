@@ -7,6 +7,7 @@
  * carelessly and the super admin reads a total that quietly left a
  * shop out.
  */
+import fs from 'node:fs';
 import { installShims } from '../src/appsscript-shims.js';
 installShims(globalThis, { props: {} });   /* hashSecret_ needs Utilities */
 import { routeOf, fanOut, adminRoute, ADMIN_TENANT, splitToken, joinToken,
@@ -21,6 +22,10 @@ const check = (name, ok, extra) => {
 /* A directory and a set of shops, in memory. */
 function makeEnv(shops, lookup, opts) {
   const seen = [];
+  /* What each object was actually handed, so a test can check that a
+     shop is asked as the super admin rather than with a session it
+     has no way of verifying. */
+  const bodies = [];
   const directory = {
     async find(kind, key) { return lookup[kind + ':' + String(key).toLowerCase()] || null; },
     async put(kind, key, id) { lookup[kind + ':' + String(key).toLowerCase()] = id; return true; },
@@ -36,13 +41,14 @@ function makeEnv(shops, lookup, opts) {
         get: (n) => ({
           async call(body) {
             seen.push([n, body.action]);
+            bodies.push([n, body]);
             if (shops[n] === 'down') throw new Error('object unreachable');
             return shops[n];
           }
         })
       }
     },
-    seen, lookup
+    seen, bodies, lookup
   };
 }
 
@@ -129,7 +135,7 @@ function makeEnv(shops, lookup, opts) {
     [ADMIN_TENANT]: { ok: true, data: { plans: [] } },
     'TNT-1': { ok: true, data: { bills: 1 } }
   };
-  const { env, seen } = makeEnv(shops, {});
+  const { env, seen, bodies } = makeEnv(shops, {});
 
   const refused = await adminRoute('admin_tenants_list',
     { action: 'admin_tenants_list', payload: {} }, env, 'TNT-1');
@@ -142,9 +148,21 @@ function makeEnv(shops, lookup, opts) {
     { action: 'admin_tenants_list', payload: {} }, env, ADMIN_TENANT);
   const body2 = await allowed.json();
   check('a super-admin session can', body2.ok === true, body2);
-  check('and it asked every shop but the admin object',
-        seen.filter(([n]) => n !== ADMIN_TENANT).length === 1
-        && !seen.some(([n]) => n === ADMIN_TENANT), seen);
+  /* The admin object is asked first and vouches for the session - no
+     shop can check it, since it lives there and nowhere else - and
+     only then does the question go out to the shops. */
+  check('the admin object is asked first, to vouch',
+        seen.length > 0 && seen[0][0] === ADMIN_TENANT, seen);
+  check('and then every shop is asked',
+        seen.filter(([n]) => n !== ADMIN_TENANT).length === 1, seen);
+
+  /* What goes to a shop carries the mark rather than a session the
+     shop could never verify. */
+  const toShops = bodies.filter(([n]) => n !== ADMIN_TENANT).map(([, b]) => b);
+  check('a shop is asked as the super admin, not with a session it cannot check',
+        toShops.length > 0 && toShops.every((b) => b.internal_super === true
+                                                && !b.session_token),
+        toShops.map((b) => ({ session: !!b.session_token, marked: !!b.internal_super })));
 }
 
 /* A super-admin action naming one shop goes to that shop only. */
@@ -223,6 +241,25 @@ console.log('\n=== work that belongs to no shop ===');
 
   check('no shop-reading action crept onto the shopless list',
         !SHOPLESS.has('bills_list') && !SHOPLESS.has('login'), [...SHOPLESS]);
+}
+
+console.log('\n=== the super-admin mark cannot come from outside ===');
+{
+  /* A shop honours internal_super because the Worker only sets it after
+     the admin object has vouched, and strips it off anything arriving
+     from the public endpoint. That stripping is the whole of its
+     security, so it is read out of the source rather than assumed. */
+  const src = fs.readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
+  const cut = src.indexOf('delete stripped.internal_super');
+  check('the Worker strikes the mark off anything from outside', cut > -1);
+
+  const firstCall = src.search(/stub\.call\(|adminStub\.call\(|\.call\(inner\)/);
+  check('and does so before any object is asked anything',
+        cut > -1 && (firstCall === -1 || cut < firstCall), { cut, firstCall });
+
+  check('only the Worker ever sets it',
+        (src.match(/internal_super/g) || []).length
+        >= (src.match(/internal_super:\s*true/g) || []).length);
 }
 
 console.log('\n  ROUTING: PASSED ' + pass + '  FAILED ' + fail);

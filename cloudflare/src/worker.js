@@ -610,11 +610,30 @@ export default {
       return reply(answer);
     }
 
+    /* The shop's own object knows nothing about the prefix on a token,
+       so it comes off here. This used to happen below the admin branch,
+       which meant every single super-admin request reached the admin
+       object still carrying "__admin__~" in front of its token - and
+       the session, stored without it, was never found. The console
+       signed in and was thrown straight back out. */
+    const stripped = Object.assign({}, body);
+    /* Nothing from outside may claim to be the super admin. */
+    delete stripped.internal_super;
+    const split = splitToken(body.session_token
+      || (body.payload && body.payload.session_token) || '');
+    if (split.tenant) {
+      stripped.session_token = split.token;
+      if (stripped.payload && stripped.payload.session_token) {
+        stripped.payload = Object.assign({}, stripped.payload,
+                                         { session_token: split.token });
+      }
+    }
+
     /* Super-admin work does not belong to one shop. Where it goes -
        one shop, every shop, or the admin object - depends on what is
        being asked, and that is decided after the session is resolved. */
     if (action.indexOf(ADMIN_PREFIX) === 0) {
-      return adminRoute(action, body, env, tenantId);
+      return adminRoute(action, stripped, env, tenantId);
     }
 
     if (!tenantId) {
@@ -628,15 +647,7 @@ export default {
        taken off before the request goes in and put back on any token
        that comes out. */
     const stub = env.TENANT.get(env.TENANT.idFromName(tenantId), HOME);
-    const inner = Object.assign({}, body);
-    const split = splitToken(body.session_token
-      || (body.payload && body.payload.session_token) || '');
-    if (split.tenant) {
-      inner.session_token = split.token;
-      if (inner.payload && inner.payload.session_token) {
-        inner.payload = Object.assign({}, inner.payload, { session_token: split.token });
-      }
-    }
+    const inner = stripped;
     const envelope = await stub.call(inner);
 
     /* A fresh session has to be findable on the next request, and a

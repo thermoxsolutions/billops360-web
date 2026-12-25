@@ -1752,6 +1752,29 @@ console.log('\n=== 11o. THE MASTER ADMIN PANEL ===');
         post('admin_tenant_extend', { tenant_id: TID, days: 999, reason: 'please' }, TOKEN)
           .code === 'FORBIDDEN');
 
+  /* A shop cannot check the super admin's session - it lives in the
+     admin object and nowhere else - so the Worker vouches first and
+     then marks the request. Without this the console's six fan-out
+     reads came back empty from every shop they asked. */
+  {
+    /* An unauthenticated call throws rather than answering, so each of
+       these is caught and read as the refusal it is. */
+    const ask = (body) => {
+      try { return handleRequest_(body); }
+      catch (err) { return { ok: false, code: err.appCode || 'THREW' }; }
+    };
+    const marked = ask({ action: 'admin_tenants_list', payload: {},
+                         internal_super: true });
+    check('a shop answers a vouched super-admin read', marked.ok === true, marked.code);
+    check('and refuses the same read with nothing to go on',
+          ask({ action: 'admin_tenants_list', payload: {} }).ok === false);
+    check('a mark that is not exactly true is no mark at all',
+          ask({ action: 'admin_tenants_list', payload: {},
+                internal_super: 'yes please' }).ok === false);
+    check('and the mark opens nothing that is not super-admin work',
+          ask({ action: 'bills_list', payload: {}, internal_super: true }).ok === false);
+  }
+
   check('every shop\u2019s standing is visible in one place',
         post('admin_overview', {}, ATOKEN).ok);
   check('and what was done to them is written down',
