@@ -1753,6 +1753,66 @@ console.log('\n=== 11g. SETTINGS ACTUALLY CHANGE BEHAVIOUR ===');
 }
 
 freshRateWindow();
+console.log('\n=== 11o. THE MASTER ADMIN PANEL ===');
+{
+  /* What this system is sold with: one console that sees every shop,
+     sets what a plan costs, and hands out licences. */
+  let a = post('admin_tenants_list', {}, ATOKEN);
+  check('the console lists every shop', a.ok && a.data.tenants.length >= 2,
+        a.ok ? a.data.tenants.length : a.code);
+  check('and a shopkeeper cannot list them',
+        post('admin_tenants_list', {}, TOKEN).code === 'FORBIDDEN');
+
+  a = post('admin_plans_list', {}, ATOKEN);
+  check('it lists the plans it sells', a.ok && a.data.plans.length >= 4,
+        a.ok ? a.data.plans.length : a.code);
+
+  /* The price is the owner's to set, and nobody else's. */
+  a = post('admin_plan_save', { plan_code: 'STARTER_M', plan_name: 'Starter \u2014 Monthly',
+           price_inr: 599, duration_days: 30, bill_credits: -1, wa_credits: 250,
+           modules: { retail: true, dining: true, parking: true, bus: true,
+                      whatsapp_api: true, claude_reports: true },
+           is_active: true, reason: 'Price revision' }, ATOKEN);
+  check('the price of a plan can be changed from the console', a.ok, a.message);
+
+  const after = post('billing_status', {}, TOKEN).data.plans
+    .filter((x) => x.plan_code === 'STARTER_M')[0];
+  check('and the shop is quoted the new price', after && after.price_inr === 599,
+        after && after.price_inr);
+
+  const started = post('checkout_start', { plan_code: 'STARTER_M' }, TOKEN);
+  check('a checkout asks for the new price, not the old one',
+        started.ok && started.data.order.amount_inr === 599,
+        started.ok ? started.data.order.amount_inr : started.code);
+
+  check('a shopkeeper cannot set their own price',
+        post('admin_plan_save', { plan_code: 'STARTER_M', price_inr: 1,
+          duration_days: 30, reason: 'cheeky' }, TOKEN).code === 'FORBIDDEN');
+
+  /* Licences, by hand, for a shop that pays some other way. */
+  a = post('admin_tenant_extend', { tenant_id: TID, days: 15, reason: 'Goodwill' }, ATOKEN);
+  check('validity can be extended by hand', a.ok, a.message);
+  check('extending needs a reason',
+        post('admin_tenant_extend', { tenant_id: TID, days: 5 }, ATOKEN).code
+          === 'VALIDATION_ERROR');
+  check('a shopkeeper cannot extend their own',
+        post('admin_tenant_extend', { tenant_id: TID, days: 999, reason: 'please' }, TOKEN)
+          .code === 'FORBIDDEN');
+
+  check('every shop\u2019s standing is visible in one place',
+        post('admin_overview', {}, ATOKEN).ok);
+  check('and what was done to them is written down',
+        post('admin_audit_logs', { limit: 5 }, ATOKEN).ok);
+
+  /* Put the price back, so the money section after this quotes what it
+     expects to quote. */
+  post('admin_plan_save', { plan_code: 'STARTER_M', plan_name: 'Starter \u2014 Monthly',
+       price_inr: 499, duration_days: 30, bill_credits: -1, wa_credits: 250,
+       modules: { retail: true, dining: true, parking: true, bus: true,
+                  whatsapp_api: true, claude_reports: true },
+       is_active: true, reason: 'Restore' }, ATOKEN);
+}
+
 console.log('\n=== 11p. TAKING MONEY FOR A PLAN ===');
 {
   /* With no keys configured the checkout is a harmless simulation. */
