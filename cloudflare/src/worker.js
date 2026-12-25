@@ -166,16 +166,48 @@ export class Tenant extends DurableObject {
         });
       } catch (err) { /* a failed webhook must not fail the bill */ }
     }
+    /*
+     * The verification code, actually sent.
+     *
+     * MailApp here only pushed each message onto an array, and this
+     * loop then skipped every one of them because MAIL_ENDPOINT was
+     * never set - so a sign-up asked for a code that was written to a
+     * variable and dropped. Nobody could finish opening an account,
+     * and nothing said why.
+     *
+     * The shape the handlers build is Apps Script's, which no provider
+     * accepts, so it is translated here. Resend is the default because
+     * it is one POST and nothing else; any provider taking the same
+     * JSON works by setting MAIL_ENDPOINT.
+     */
     for (const msg of mails) {
-      if (!this.env.MAIL_ENDPOINT) continue;
+      const key = this.env.MAIL_KEY;
+      const from = this.env.MAIL_FROM;
+      if (!key || !from) {
+        /* Loud, not silent: this is the difference between a shop that
+           can open an account and one that cannot. */
+        console.error('MAIL NOT SENT - set MAIL_KEY and MAIL_FROM on the Worker.',
+                      JSON.stringify({ to: msg.to, subject: msg.subject }));
+        continue;
+      }
       try {
-        await fetch(this.env.MAIL_ENDPOINT, {
+        const res = await fetch(this.env.MAIL_ENDPOINT || 'https://api.resend.com/emails', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json',
-                     Authorization: 'Bearer ' + (this.env.MAIL_KEY || '') },
-          body: JSON.stringify(msg)
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+          body: JSON.stringify({
+            from,
+            to: [msg.to],
+            subject: msg.subject,
+            html: msg.htmlBody || msg.body || '',
+            text: msg.body || ''
+          })
         });
-      } catch (err) { /* same */ }
+        if (!res.ok) {
+          console.error('MAIL REFUSED ' + res.status + ' ' + (await res.text()).slice(0, 300));
+        }
+      } catch (err) {
+        console.error('MAIL FAILED ' + (err && err.message));
+      }
     }
   }
 

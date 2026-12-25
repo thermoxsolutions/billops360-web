@@ -169,3 +169,21 @@ A shop doing 100 bills a day writes roughly 1,500 rows a day.
 Workers Paid includes 10M requests a month, and Durable Objects are
 unlimited in number at 10 GB each. Fifty shops sit inside the $5 plan
 with room to spare; the first real cost is storage, years out.
+
+## Sending the verification code
+
+A sign-up asks for a code by email, and until these are set nothing is
+sent: the message is written to a variable and dropped, so nobody can
+finish opening an account. The Worker logs `MAIL NOT SENT` for every one
+of them rather than failing quietly.
+
+    wrangler secret put MAIL_KEY     # the provider's API key
+    wrangler secret put MAIL_FROM    # e.g. BillOps360 <no-reply@yourdomain.in>
+
+The default provider is Resend, which is one POST and a free tier of
+3,000 messages a month. Any provider that takes the same JSON works by
+also setting `MAIL_ENDPOINT`.
+
+`MAIL_FROM` has to be a domain the provider has verified. A sender it
+does not know is refused, and the Worker logs `MAIL REFUSED` with the
+provider's own reason.
