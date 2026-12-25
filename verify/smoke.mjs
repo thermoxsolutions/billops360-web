@@ -1361,6 +1361,82 @@ console.log('\n=== 6k. a bill as characters, not as a picture ===');
   check('and an English one does not', et.billText(bill, '80mm', {}) !== null);
 }
 
+console.log('\n=== 6j. darkness, size, and one job at a time ===');
+{
+  const es = mods.escpos;
+  const et = mods['escpos-text'];
+  const bill = {
+    bill: { invoice_no: 'INV/1', bill_date: '2026-12-25', bill_time: '14:11:00',
+            net_amount: 100, taxable_amount: 100, paid_cash: 100 },
+    items: [{ name: 'Tea', qty: 1, rate: 100, line_total: 100 }],
+    print: { business: { name: 'Shop' } }
+  };
+
+  /* ESC 7 n1 n2 n3 sets how hard the head burns. Nothing is sent at the
+     printer's own default, so a shop that is happy today is untouched. */
+  check('normal darkness sends no command at all',
+        es.setDensity('normal').length === 0);
+  const dark = es.setDensity('darkest');
+  check('darkest sends ESC 7 with a long heating time',
+        dark[0] === 0x1b && dark[1] === 0x37 && dark[3] === 240,
+        Array.from(dark).join(','));
+  const inBill = Array.from(et.billText(bill, '80mm', { density: 'darkest' }));
+  check('and the bill carries it to the printer',
+        inBill.some((b, i) => b === 0x1b && inBill[i + 1] === 0x37 && inBill[i + 3] === 240));
+  check('a normal bill carries no darkness command',
+        !Array.from(et.billText(bill, '80mm', {}))
+          .some((b, i, a) => b === 0x1b && a[i + 1] === 0x37));
+
+  /* GS ! with the low nibble set is double height. The width is left
+     alone on purpose: doubling it would halve 48 columns to 24 and the
+     amounts would no longer line up. */
+  const bigBill = Array.from(et.billText(bill, '80mm', { scale: 1.5 }));
+  const sizeCmds = bigBill
+    .map((b, i) => (b === 0x1d && bigBill[i + 1] === 0x21 ? bigBill[i + 2] : null))
+    .filter((n) => n !== null);
+  check('a larger size reaches the printer as double height',
+        sizeCmds.includes(0x01), JSON.stringify(sizeCmds));
+  check('and never as double width, which would break the columns',
+        !sizeCmds.some((n) => (n & 0xf0) !== 0 && n !== 0x11), JSON.stringify(sizeCmds));
+  /* The total is set tall whatever the size choice - it is the figure
+     the customer looks for - so the item lines are what to count. */
+  const tallCount = (bytes) => Array.from(bytes)
+    .filter((b, i, a) => b === 0x1d && a[i + 1] === 0x21 && a[i + 2] === 0x01).length;
+  check('at normal size only the total is set tall',
+        tallCount(et.billText(bill, '80mm', { scale: 1 })) === 1,
+        String(tallCount(et.billText(bill, '80mm', { scale: 1 }))));
+  check('a larger size makes more of the bill tall',
+        tallCount(et.billText(bill, '80mm', { scale: 1.5 }))
+          > tallCount(et.billText(bill, '80mm', { scale: 1 })));
+
+  /* An order for the kitchen, the tandoor and the bar fires three prints
+     at once. Two writes to one Bluetooth characteristic fail outright,
+     and two jobs on one printer interleave into a shuffled ticket. */
+  const order = [];
+  let live = 0, overlapped = false;
+  const ticket = (tag) => async () => {
+    live += 1;
+    if (live > 1) overlapped = true;
+    await settle(15);
+    order.push(tag);
+    live -= 1;
+  };
+  const { queued } = mods.printer;
+  await Promise.all([queued(ticket('kitchen')), queued(ticket('tandoor')),
+                     queued(ticket('bar'))]);
+  check('three tickets never print on top of one another', !overlapped);
+  check('and they come out in the order they were sent',
+        order.join(',') === 'kitchen,tandoor,bar', order.join(','));
+
+  /* A printer that is off must not take the rest of the queue with it. */
+  const after = [];
+  const failed = queued(async () => { throw new Error('printer is off'); });
+  await failed.catch(() => {});
+  await queued(async () => { after.push('next ticket'); });
+  check('a failed ticket does not stop the one behind it',
+        after.join('') === 'next ticket', after.join(''));
+}
+
 console.log('\n=== 6o. the bytes that go down the wire ===');
 {
   const escpos = mods.escpos;

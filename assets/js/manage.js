@@ -793,11 +793,19 @@ async function renderSettings(mount, params, ctx) {
         { value: '80mm', label: tr('80 mm') }
       ], { value: p.width || '80mm' });
       const address = input({ value: p.address || '', placeholder: '192.168.1.50:9100' });
+      /* Steps big enough to see. 15 and 30 per cent were too small to
+         tell apart on paper, so the setting looked broken. */
       const scale = select([
         { value: '1', label: tr('Normal') },
-        { value: '1.15', label: tr('Large') },
-        { value: '1.3', label: tr('Extra large') }
+        { value: '1.25', label: tr('Large') },
+        { value: '1.5', label: tr('Extra large') }
       ], { value: String(p.text_scale || 1) });
+      const density = select([
+        { value: 'normal', label: tr('Normal') },
+        { value: 'dark', label: tr('Darker') },
+        { value: 'darker', label: tr('Darker still') },
+        { value: 'darkest', label: tr('Darkest') }
+      ], { value: p.density || 'normal' });
 
       const connectBtn = el('button', { class: 'btn btn--block' });
       let pendingLink = null;
@@ -865,7 +873,8 @@ async function renderSettings(mount, params, ctx) {
         connectField,
         addrField,
         el('div', { class: 'field-row mt-3' }, [
-          field(tr('Paper'), width), field(tr('Text size'), scale)
+          field(tr('Paper'), width), field(tr('Text size'), scale),
+          field(tr('Print darkness'), density)
         ])
       ]);
       sync();
@@ -880,7 +889,8 @@ async function renderSettings(mount, params, ctx) {
                 name: name.value.trim() || tr('Printer'),
                 route: route.value, width: width.value,
                 address: address.value.trim(),
-                text_scale: Number(scale.value) || 1
+                text_scale: Number(scale.value) || 1,
+                density: density.value
               };
               const saved = existing ? updatePrinter(existing.id, patch)
                                      : addPrinter(patch);

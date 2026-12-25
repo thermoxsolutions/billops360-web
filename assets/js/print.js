@@ -370,6 +370,8 @@ export async function openPrint(result, { size, drawer } = {}) {
       printer,
       makeText: () => billText(result, chosen, {
         cut: (printer || printerPrefs()).cut !== false,
+        density: (printer || printerPrefs()).density,
+        scale,
         drawer: drawer === undefined ? Number(result.bill.paid_cash) > 0 : drawer
       }) }
   );
@@ -390,8 +392,10 @@ export function printKot(kot) {
     () => kotCanvas(kot, chosen),
     () => printHtml(kotHtml(kot, chosen)),
     { drawer: false, printer,
-      makeText: () => kotText(kot, chosen,
-        { cut: (printer || printerPrefs()).cut !== false }) }
+      makeText: () => kotText(kot, chosen, {
+        cut: (printer || printerPrefs()).cut !== false,
+        density: (printer || printerPrefs()).density
+      }) }
   );
 }
 

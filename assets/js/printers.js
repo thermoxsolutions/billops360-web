@@ -103,7 +103,7 @@ export function routeLabel(route) {
 /**
  * Every printer this device knows about.
  *
- * Each one is { id, name, route, width, cut, text_scale, address }.
+ * Each one is { id, name, route, width, cut, text_scale, density, address }.
  * `address` is only used by the network route - RawBT needs the printer's
  * IP and port, because it is the one actually opening the socket.
  */
@@ -134,6 +134,7 @@ export function addPrinter(printer) {
     width: '80mm',
     cut: true,
     text_scale: 1,
+    density: 'normal',
     address: ''
   }, printer, { id });
   printers.push(next);

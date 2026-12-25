@@ -29,6 +29,27 @@ export function initPrinter() {
   return new Uint8Array([ESC, 0x40]);          /* ESC @ - reset */
 }
 
+/* How hard the head burns.
+ *
+ * A thermal printer's default heating time suits fresh, good paper. On
+ * cheap rolls, on a cold morning, or once the head has some age on it,
+ * that default comes out grey and hard to read across a counter - and
+ * nothing in the application could do anything about it.
+ *
+ * ESC 7 sets max heating dots, heating time and heating interval. The
+ * heating time is what darkens the print; the other two are left at the
+ * values these printers ship with. Normal sends nothing at all, so a
+ * shop that is happy today is not touched. */
+export const DENSITY = { normal: 0, dark: 120, darker: 180, darkest: 240 };
+
+export function setDensity(level) {
+  const time = DENSITY[level];
+  if (!time) return new Uint8Array(0);
+  /* ESC 7 n1 n2 n3 - 7 heating dots, n2 heating time, 2 heating interval.
+     A longer heating time burns a denser dot and costs a little speed. */
+  return new Uint8Array([ESC, 0x37, 0x07, time, 0x02]);
+}
+
 export function feed(lines = 4) {
   return new Uint8Array([ESC, 0x64, Math.max(0, Math.min(255, lines))]);
 }
@@ -121,8 +142,10 @@ export function concat(...parts) {
  * `drawer` pops the till, which a cash sale usually wants and a card
  * sale usually does not.
  */
-export function jobFromCanvas(canvas, { cut = true, drawer = false, feedLines = 4 } = {}) {
-  const parts = [initPrinter(), align('left'), rasterFromCanvas(canvas), feed(feedLines)];
+export function jobFromCanvas(canvas, { cut = true, drawer = false, feedLines = 4,
+                                        density = 'normal' } = {}) {
+  const parts = [initPrinter(), setDensity(density), align('left'),
+                 rasterFromCanvas(canvas), feed(feedLines)];
   if (cut) parts.push(cutPaper(true));
   if (drawer) parts.push(openDrawer(0));
   return concat(...parts);
@@ -140,6 +163,7 @@ export function chunk(bytes, size = 180) {
 }
 
 export default {
+  setDensity, DENSITY,
   PAPER, initPrinter, feed, cutPaper, openDrawer, align,
   rasterFromCanvas, concat, jobFromCanvas, chunk
 };

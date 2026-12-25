@@ -459,6 +459,27 @@ export function lastPrintInfo() { return lastPrint; }
  * same road as one built from a bitmap. Everything after the bytes exist
  * is identical; only the making of them differs.
  */
+/* One job at a time, whatever asks.
+ *
+ * An order for the kitchen, the tandoor and the bar fires three prints
+ * in the same breath, and nothing held them apart. Two writes to the
+ * same Bluetooth characteristic at once fail outright - the browser
+ * answers "GATT operation already in progress" - and two jobs sharing a
+ * printer interleave their bytes, so what comes off the roll is two
+ * tickets shuffled together. Both read, from the kitchen, as printing
+ * being slow and unreliable.
+ *
+ * Every job now waits for the one before it. A job that fails does not
+ * take the queue down with it; the next still runs. */
+let printChain = Promise.resolve();
+
+export function queued(job) {
+  const run = printChain.then(job, job);
+  /* The chain itself must never reject, or every later job inherits it. */
+  printChain = run.then(() => undefined, () => undefined);
+  return run;
+}
+
 export async function printBytes(bytes, { printer = null } = {}) {
   const prefs = printer || printerPrefs();
   const route = prefs.route || prefs.mode;
@@ -466,8 +487,14 @@ export async function printBytes(bytes, { printer = null } = {}) {
                 printer: prefs.name || '', text: true,
                 at: new Date().toISOString() };
 
-  if (route === 'bluetooth') { await writeBytes(bytes, prefs.id || null); return 'bluetooth'; }
-  if (route === 'usb') { await writeUsb(bytes, prefs.id || null); return 'usb'; }
+  if (route === 'bluetooth') {
+    await queued(() => writeBytes(bytes, prefs.id || null));
+    return 'bluetooth';
+  }
+  if (route === 'usb') {
+    await queued(() => writeUsb(bytes, prefs.id || null));
+    return 'usb';
+  }
   if (route === 'network') { sendToBuiltIn(bytes, prefs.address || ''); return 'network'; }
   if (route === 'builtin') { sendToBuiltIn(bytes, ''); return 'builtin'; }
   /* The dialog and the device's own printer take a page, not commands,
@@ -482,6 +509,7 @@ export async function printCanvas(canvas, { drawer = false, cut, onBrowser,
   const prefs = printer || printerPrefs();
   const bytes = jobFromCanvas(canvas, {
     cut: cut === undefined ? prefs.cut !== false : cut,
+    density: prefs.density,
     drawer
   });
   lastPrint = { dots: canvas.width, rows: canvas.height,
@@ -491,11 +519,11 @@ export async function printCanvas(canvas, { drawer = false, cut, onBrowser,
   const route = prefs.route || prefs.mode;
 
   if (route === 'bluetooth') {
-    await writeBytes(bytes, prefs.id || null);
+    await queued(() => writeBytes(bytes, prefs.id || null));
     return 'bluetooth';
   }
   if (route === 'usb') {
-    await writeUsb(bytes, prefs.id || null);
+    await queued(() => writeUsb(bytes, prefs.id || null));
     return 'usb';
   }
   if (route === 'network') {

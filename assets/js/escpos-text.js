@@ -21,6 +21,8 @@
  * question marks.
  *************************************************************************/
 
+import { setDensity } from './escpos.js';
+
 const ESC = 0x1b;
 const GS = 0x1d;
 
@@ -141,8 +143,19 @@ const CMD = {
  * @returns {Uint8Array|null} null when the printer's character set
  *   cannot carry this bill, which is the signal to draw it instead.
  */
+/* The size choice, as the printer understands it.
+ *
+ * Only the height is doubled, never the width: doubling the width would
+ * halve the line from 48 characters to 24 and the columns would collapse.
+ * Taller letters are what makes a line readable across a counter anyway. */
+function tallFor(scale) {
+  return Number(scale) > 1 ? CMD.sizeTallOnly : CMD.sizeNormal;
+}
+
 export function billText(result, size, opts = {}) {
   const cols = COLUMNS[size] === undefined ? COLUMNS['80mm'] : COLUMNS[size];
+  const tall = tallFor(opts.scale);
+  const big = Number(opts.scale) >= 1.5;
   const bill = (result && result.bill) || {};
   const info = (result && result.print) || {};
   const biz = info.business || {};
@@ -164,6 +177,9 @@ export function billText(result, size, opts = {}) {
 
   raw(CMD.init);
   raw(CMD.codepage);
+  /* How hard the head burns, where the shop asked for more than the
+     printer's own default. Nothing is sent for 'normal'. */
+  for (const b of setDensity(opts.density)) bytes.push(b);
 
   /* ---- who ---- */
   raw(CMD.center);
@@ -209,6 +225,8 @@ export function billText(result, size, opts = {}) {
   line(head);
   raw(CMD.boldOff);
 
+  /* The items are what a customer reads, so they carry the size. */
+  raw(tall);
   for (const it of items) {
     const name = String(it.name || '');
     const qty = String(it.qty === undefined ? '' : it.qty);
@@ -225,6 +243,7 @@ export function billText(result, size, opts = {}) {
     /* On 58 mm the rate has nowhere to go on the item's own line. */
     if (!wRate && Number(it.rate)) line('    @ ' + rate);
   }
+  raw(CMD.sizeNormal);
   ruleDash();
 
   /* ---- what it comes to ---- */
@@ -243,6 +262,7 @@ export function billText(result, size, opts = {}) {
   add('Cess', bill.cess_amount);
   add('Round off', bill.round_off);
   ruleDash();
+  if (big) raw(CMD.sizeTallOnly);
 
   raw(CMD.sizeTallOnly);
   raw(CMD.boldOn);
@@ -252,6 +272,7 @@ export function billText(result, size, opts = {}) {
   ruleDash();
 
   /* ---- how it was paid ---- */
+  if (big) raw(CMD.sizeNormal);
   const paid = [['Cash', bill.paid_cash], ['UPI', bill.paid_upi],
                 ['Card', bill.paid_card], ['Khata', bill.paid_credit]];
   for (const [label, value] of paid) if (Number(value)) line(pair(label, money(value), cols));
@@ -313,6 +334,7 @@ export function kotText(kot, size, opts = {}) {
 
   raw(CMD.init);
   raw(CMD.codepage);
+  for (const b of setDensity(opts.density)) bytes.push(b);
   raw(CMD.center);
   raw(CMD.sizeDouble);
   raw(CMD.boldOn);
