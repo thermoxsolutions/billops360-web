@@ -87,9 +87,33 @@ jobs:
             || { echo "THE HOME ADDRESS IS NOT IN THE BUILD"; exit 1; }
           echo "loads:          the live web app"
 
-          # Unsigned, it does not install - the phone just says so, with
-          # nothing to explain why.
-          "$tools/apksigner" verify --print-certs "$apk" | head -3
+          # Unsigned it does not install, and the phone says nothing about
+          # why. Both signature schemes have to be there: Android verifies
+          # the newer one, several OEM installers still look for the older.
+          "$tools/apksigner" verify --verbose "$apk" | grep -E "^Verified using v[12] scheme"
+          for v in 1 2; do
+            "$tools/apksigner" verify --verbose "$apk" \
+              | grep -q "^Verified using v$v scheme (.*): true" \
+              || { echo "NOT SIGNED WITH THE v$v SCHEME"; exit 1; }
+          done
+
+          # An app targeting SDK 30 or above must keep resources.arsc
+          # uncompressed and four-byte aligned, or the phone cannot parse
+          # the package - which surfaces as the installer stopping rather
+          # than as any message naming the file.
+          "$tools/zipalign" -c -P 16 -v 4 "$apk" > /dev/null \
+            && echo "aligned:        yes" \
+            || { echo "THE APK IS NOT ALIGNED"; exit 1; }
+
+          # The installer renders the icon on its own confirmation screen.
+          # A launcher icon that exists only as a vector, with no density
+          # anywhere, is where several OEM installers fall over.
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            unzip -l "$apk" | grep -q "res/mipmap-$d.*ic_launcher" \
+              || { echo "NO LAUNCHER ICON AT $d"; exit 1; }
+          done
+          echo "icons:          mdpi, hdpi, xhdpi, xxhdpi, xxxhdpi"
+
           echo
           "$tools/aapt" dump badging "$apk" \
             | grep -E "^(package|application-label|sdkVersion|targetSdkVersion|uses-permission)"

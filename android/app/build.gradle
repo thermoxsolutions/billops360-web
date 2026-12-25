@@ -12,8 +12,20 @@ android {
            the shop, and nothing sold today is below it. */
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName "1.0.0"
+        versionCode 2
+        versionName "1.0.1"
+    }
+
+    /* Sign the old way as well as the new. Android 7 and up verify the
+       signature inside the file (v2), but a number of OEM installers
+       still look for the older one in META-INF, and on those phones its
+       absence shows up as the installer stopping rather than as
+       anything that names a cause. It costs a few hundred bytes. */
+    signingConfigs {
+        debug {
+            v1SigningEnabled true
+            v2SigningEnabled true
+        }
     }
 
     buildTypes {
