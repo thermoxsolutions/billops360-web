@@ -25,9 +25,11 @@ import {
 } from './printer.js';
 import {
   listPrinters, addPrinter, updatePrinter, removePrinter,
-  routing, setRoute, JOB_KINDS, jobKindLabel, routeLabel, deviceCan, bestRoute
+  routing, setRoute, JOB_KINDS, jobKindLabel, routeLabel, deviceCan, bestRoute,
+  androidBridge
 } from './printers.js';
 import { icon } from './icons.js';
+import { CONFIG } from './config.js';
 import { STATE_OPTIONS, STATION_OPTIONS } from './consts.js';
 import { ROLE_LABEL, DENIABLE_SCREENS } from './routes.js';
 import { modulePicker } from './modules.js';
@@ -855,6 +857,23 @@ async function renderSettings(mount, params, ctx) {
       const connectField = el('div', { class: 'mt-3' }, [connectBtn, showAllBtn]);
       const note = el('p', { class: 'set-row__help' });
 
+      /* An Android phone in a browser is the one case where the right
+         answer is somewhere else entirely. Chrome reaches Low Energy
+         printers alone; a great many thermal printers speak Bluetooth
+         Classic, pair in Android's own settings, and then never appear
+         here at all - with nothing on screen to say why. So when the
+         phone is Android and this is not the app, say so, and give the
+         address rather than describing it. */
+      const needsTheApp = /Android/i.test(navigator.userAgent) && !androidBridge();
+      const appLink = el('p', { class: 'set-row__help' });
+      appLink.style.display = 'none';
+      appLink.appendChild(document.createTextNode(
+        tr('Many thermal printers speak Bluetooth Classic, which no browser can reach. They pair in Android and never appear here. The BillOps360 app for Android opens them: ')));
+      const a = el('a', { href: CONFIG.APK_URL });
+      a.textContent = tr('download it');
+      a.rel = 'noopener';
+      appLink.appendChild(a);
+
       const pairedField = field(tr('Printer'), paired, {
         hint: tr('Printers this phone is already paired with. Pair a new one in Android\u2019s Bluetooth settings - it needs the PIN printed on the printer.')
       });
@@ -881,6 +900,8 @@ async function renderSettings(mount, params, ctx) {
           : r === 'browser'
               ? tr('Works with every printer this device already has - USB, Wi-Fi, LAN, AirPrint - because it goes through the operating system\u2019s own driver. The only route an iPhone or iPad has, and the one to use when a USB printer says the driver is already using it. The page is sized to the roll, so a 58 mm or 80 mm receipt comes out at its real width.')
           : '';
+        appLink.style.display =
+          needsTheApp && (r === 'bluetooth' || r === 'browser') ? 'block' : 'none';
       };
       route.addEventListener('change', sync);
 
