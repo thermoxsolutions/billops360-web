@@ -23,6 +23,7 @@ import {
 import { icon } from './icons.js';
 import { printParkingTicket, openPrint } from './print.js';
 import { PARKING_CATEGORY_OPTIONS } from './consts.js';
+import { scanOnce, scanSupported } from './scan.js';
 
 function list(data, key) {
   if (!data) return [];
@@ -43,11 +44,11 @@ async function renderParking(mount, params, ctx) {
   const tabsRow = el('div', { class: 'tabs' });
 
   const TABS = [
-    ['gate', 'Gate (entry / exit)'],
-    ['live', 'Parked now'],
-    ['slots', 'Slot map'],
-    ['passes', 'Monthly pass'],
-    ['rates', 'Rates']
+    ['gate', tr('Gate')],
+    ['live', tr('Parked now')],
+    ['slots', tr('Slot map')],
+    ['passes', tr('Monthly pass')],
+    ['rates', tr('Rates')]
   ];
 
   function drawTabs() {
@@ -75,114 +76,193 @@ async function renderParking(mount, params, ctx) {
   }
 
   /* ---------------- Gate ---------------- */
+  /*
+   * One number, one button.
+   *
+   * This used to ask the operator to decide: Check in, or Check out? At a
+   * gate that is the wrong question to put to a person. They are holding
+   * a ticket or looking at a plate, and the system already knows whether
+   * that vehicle is inside - so it decides, and the operator presses the
+   * one button either way. Getting it wrong used to mean a duplicate
+   * ticket or a failed search; now there is nothing to get wrong.
+   */
   async function drawGate() {
     const vehicle = input({ class: 'input input--big vehicle-input',
                             placeholder: tr('RJ14AB1234'), maxlength: '13',
                             autocomplete: 'off', spellcheck: 'false' });
-    const category = select(PARKING_CATEGORY_OPTIONS);
     const mobile = input({ type: 'tel', placeholder: tr('Mobile (optional)') });
     const notes = input({ placeholder: tr('Note (optional)') });
     const result = el('div', { class: 'mt-4' });
+    const recent = el('div', { class: 'mt-3' });
 
+    /* A dropdown costs a tap, a scroll and a tap. At a gate in the rain,
+       on a handheld, the type of vehicle is better as one tap. */
     let rates = [];
+    let chosen = '';
+    const typeRow = el('div', { class: 'chips chips--pick' });
     const ratesData = await api.tryRequest('parking_rates_list', {});
     rates = list(ratesData, 'rates');
-    if (rates.length) {
-      clear(category);
-      for (const r of rates) {
-        category.appendChild(el('option', { value: r.category_code },
-          `${r.category_name || r.category_code}`));
+    const types = rates.length
+      ? rates.map((r) => ({ code: r.category_code,
+                            name: r.category_name || r.category_code }))
+      : PARKING_CATEGORY_OPTIONS.map((o) => ({ code: o.value, name: o.label }));
+    chosen = types.length ? types[0].code : '';
+
+    function drawTypes() {
+      clear(typeRow);
+      for (const t of types) {
+        typeRow.appendChild(el('button', {
+          class: `chip chip--pick${chosen === t.code ? ' is-on' : ''}`,
+          type: 'button', text: t.name,
+          onClick: () => { chosen = t.code; drawTypes(); vehicle.focus(); }
+        }));
       }
     }
+    drawTypes();
 
     vehicle.addEventListener('input', () => {
       vehicle.value = vehicle.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      action.textContent = tr('Check in or out (Enter)');
     });
 
-    async function doEntry() {
-      const v = vehicle.value.trim();
-      if (!isVehicleNo(v)) { toastErr(tr('That vehicle number does not look right.')); return; }
+    /*
+     * Ask the server what it knows, then do the only thing that makes
+     * sense. A vehicle that is inside leaves; one that is not, enters.
+     */
+    async function doGate(query) {
+      const v = (query || vehicle.value).trim();
+      if (!v) { toastErr(tr('Enter or scan a vehicle number.')); vehicle.focus(); return; }
+
+      clear(result).appendChild(spinner(tr('Checking\u2026')));
+      let inside = [];
+      try {
+        const data = await api.request('parking_lookup', { query: v });
+        inside = (data && data.tickets) || [];
+      } catch (err) {
+        /* Offline, the queue will carry an entry but cannot answer a
+           lookup. Letting the vehicle in is the safe half: a ticket can
+           be settled later, a barrier that will not open cannot. */
+        if (!(err instanceof ApiError && err.isQueued)) {
+          clear(result).appendChild(emptyState(tr('The search failed.'), err.message));
+          return;
+        }
+      }
+
+      if (inside.length) {
+        clear(result);
+        for (const hit of inside) result.appendChild(exitCard(hit, draw));
+        return;
+      }
+      await doEntry(v);
+    }
+
+    async function doEntry(v) {
+      if (!isVehicleNo(v)) {
+        clear(result).appendChild(emptyState(
+          tr('This vehicle is not inside, and that number does not look right.'),
+          tr('Check the number. A ticket number or the last four digits also work.')));
+        return;
+      }
+      if (!can('parking_entry') || !canWrite()) {
+        clear(result).appendChild(emptyState(tr('This vehicle is not inside.'),
+                                             whyNot('parking_entry')));
+        return;
+      }
       try {
         const data = await api.request('parking_entry', {
-          vehicle_no: v, category_code: category.value,
+          vehicle_no: v, category_code: chosen,
           mobile: normalizeMobile(mobile.value), notes: notes.value.trim()
         });
         const ticket = data.ticket || data;
         toastOk(tr('Ticket {no} created.', { no: ticket.ticket_no || '' }));
         showTicket(ticket);
         printParkingTicket(ticket);
+        noteRecent(ticket);
         vehicle.value = ''; mobile.value = ''; notes.value = '';
         vehicle.focus();
       } catch (err) {
         if (err instanceof ApiError && err.isQueued) {
-          toastWarn(err.message); vehicle.value = ''; vehicle.focus();
-        } else if (err instanceof ApiError && err.code === 'CONFLICT') {
-          toastErr(err.message);
-          doLookup();
+          toastWarn(err.message);
+          vehicle.value = ''; vehicle.focus();
         } else toastErr(err.message);
       }
     }
 
-    async function doLookup() {
-      const v = vehicle.value.trim();
-      if (!v) { toastErr(tr('Enter a vehicle number or ticket number.')); return; }
-      clear(result).appendChild(spinner(tr('Searching...')));
-      try {
-        const data = await api.request('parking_lookup', { query: v });
-        const hits = (data && data.tickets) || [];
-        clear(result);
-        if (!hits.length) {
-          result.appendChild(emptyState(tr('This vehicle was not found inside.'),
-            tr('Check the number, or check the vehicle in.')));
-          return;
-        }
-        for (const hit of hits) result.appendChild(exitCard(hit, draw));
-      } catch (err) {
-        clear(result).appendChild(emptyState(tr('The search failed.'), err.message));
-      }
+    /* What just went in, so a wrong plate can be caught in the next
+       few seconds rather than argued about at the exit. */
+    const recentList = [];
+    function noteRecent(ticket) {
+      recentList.unshift(ticket);
+      recentList.splice(4);
+      drawRecent();
+    }
+    function drawRecent() {
+      clear(recent);
+      if (!recentList.length) return;
+      recent.appendChild(el('p', { class: 'faint', text: tr('Just now') }));
+      recent.appendChild(el('div', { class: 'chips mt-2' }, recentList.map((t) =>
+        el('button', {
+          class: 'chip', type: 'button',
+          text: `${prettyVehicle(t.vehicle_no)} \u00b7 ${t.ticket_no || ''}`,
+          onClick: () => { vehicle.value = t.vehicle_no || ''; doGate(); }
+        }))));
     }
 
     function showTicket(ticket) {
       clear(result).appendChild(el('div', { class: 'card' }, [
         el('div', { class: 'row', style: 'justify-content:space-between' }, [
           el('h3', { text: prettyVehicle(ticket.vehicle_no) }),
-          badge('Andar', 'ok')
+          badge(tr('Inside'), 'ok')
         ]),
         el('div', { class: 'grid grid--stats mt-3' }, [
           tile(tr('Ticket'), ticket.ticket_no || '\u2014'),
-          tile(tr('Slot'), ticket.slot_no || 'Auto'),
+          tile(tr('Slot'), ticket.slot_no || tr('Auto')),
           tile(tr('Type'), ticket.category_code || '\u2014'),
           tile(tr('Entry'), fmtTime(ticket.entry_at))
         ]),
         el('div', { class: 'btn-row mt-3' }, [
           el('button', { class: 'btn btn--sm', onClick: () => printParkingTicket(ticket) },
-             [icon('print', 15), 'Ticket print'])
+             [icon('print', 15), tr('Print the ticket')])
         ])
       ]));
     }
 
+    async function doScan() {
+      const code = await scanOnce({ title: tr('Scan the ticket') });
+      if (code) { vehicle.value = ''; await doGate(code); }
+    }
+
     vehicle.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter') { ev.preventDefault(); doLookup(); }
+      if (ev.key === 'Enter') { ev.preventDefault(); doGate(); }
+    });
+
+    const action = el('button', {
+      class: 'btn btn--primary btn--lg', text: tr('Check in or out (Enter)'),
+      onClick: () => doGate()
     });
 
     shortcut('f2', () => vehicle.focus(), tr('Vehicle number'));
-    shortcut('f3', doEntry, 'Check in');
-    shortcut('f4', doLookup, 'Find for check out');
+    shortcut('f3', () => doGate(), tr('Check in or out'));
 
     appendAll(clear(body), [
       el('div', { class: 'card' }, [
-        el('div', { class: 'field-row' }, [
-          el('div', { style: 'flex:2 1 260px' }, [field(tr('Vehicle number'), vehicle)]),
-          field(tr('Type'), category)
+        field(tr('Vehicle or ticket number'), vehicle),
+        el('p', { class: 'faint',
+                  text: tr('Inside already? It checks out. Not inside? It checks in.') }),
+        el('div', { class: 'mt-3' }, [
+          el('p', { class: 'field__label', text: tr('Type') }), typeRow
         ]),
-        el('div', { class: 'field-row' }, [field(tr('Mobile'), mobile), field(tr('Note'), notes)]),
+        el('div', { class: 'field-row mt-3' }, [
+          field(tr('Mobile'), mobile), field(tr('Note'), notes)
+        ]),
         el('div', { class: 'btn-row mt-3' }, [
-          el('button', { class: 'btn btn--primary btn--lg', text: tr('Check in (F3)'),
-                         disabled: !can('parking_entry') || !canWrite(), onClick: doEntry }),
-          el('button', { class: 'btn btn--lg', text: tr('Check out / Exit (F4)'), onClick: doLookup })
-        ]),
-        !can('parking_entry') ? el('p', { class: 'faint mt-3', text: whyNot('parking_entry') }) : null
+          action,
+          scanSupported() ? el('button', {
+            class: 'btn btn--lg', onClick: doScan
+          }, [icon('camera', 16), tr('Scan')]) : null
+        ])
       ]),
+      recent,
       result
     ]);
     vehicle.focus();
@@ -204,16 +284,17 @@ async function renderParking(mount, params, ctx) {
     return el('div', { class: 'card' }, [
       el('div', { class: 'row', style: 'justify-content:space-between' }, [
         el('h3', { text: hit.vehicle_display || prettyVehicle(t.vehicle_no) }),
-        badge(t.status || 'PARKED', t.status === 'PARKED' ? 'warn' : 'ok')
+        badge(t.status === 'PARKED' || !t.status ? tr('Inside') : t.status,
+              t.status === 'PARKED' || !t.status ? 'warn' : 'ok')
       ]),
       el('div', { class: 'grid grid--stats mt-3' }, [
         tile(tr('Ticket'), t.ticket_no || '\u2014'),
         tile(tr('Slot'), t.slot_no || '\u2014'),
         tile(tr('Parked for'), humanDuration(mins)),
-        tile('Fare', money(quote.total_fare || 0))
+        tile(tr('Fare'), money(quote.total_fare || 0))
       ]),
       quote.free_reason ? el('p', { class: 'banner banner--ok mt-3',
-                                    text: `Free: ${quote.free_reason}` }) : null,
+                                    text: tr('Free: {why}', { why: quote.free_reason }) }) : null,
       hit.rate_note ? el('p', { class: 'faint mt-3', text: hit.rate_note }) : null,
       el('div', { class: 'btn-row mt-3' }, [
         can('parking_exit') ? el('button', {
@@ -232,9 +313,9 @@ async function renderParking(mount, params, ctx) {
     const rows = list(data, 'tickets');
     appendAll(clear(body), [
       el('div', { class: 'grid grid--stats mb-3' }, [
-        tile('Andar gaadiyan', rows.length),
+        tile(tr('Inside now'), rows.length),
         tile(tr('Today\'s check-ins'), (data && data.today_entries) || rows.length),
-        tile('Overstay', rows.filter((r) => (r.quote && r.quote.is_overstay)
+        tile(tr('Overstayed'), rows.filter((r) => (r.quote && r.quote.is_overstay)
                                          || r.is_overstay).length)
       ]),
       table([
@@ -395,7 +476,7 @@ async function exitDialog(ticket, initialQuote, onDone) {
         el('span', { text: tr('To collect') }),
         el('span', { text: money(quote.total_fare || 0) })
       ]),
-      quote.free_reason ? el('p', { class: 'faint mt-3', text: `Free: ${quote.free_reason}` }) : null
+      quote.free_reason ? el('p', { class: 'faint mt-3', text: tr('Free: {why}', { why: quote.free_reason }) }) : null
     ]);
   }
 
