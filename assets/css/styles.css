@@ -2459,3 +2459,54 @@ body::before {
   .seats { overflow-x: auto; padding-bottom: .4rem; }
   .seats__row { min-width: max-content; }
 }
+
+
+/* ----------------------------------------------------------------------
+ * Taking the money
+ *
+ * The figure both people are looking at goes first and large; the
+ * usual bill is one tap; the splitting is put away behind a line.
+ * Before this the screen opened with four number fields, which on a
+ * phone meant the keyboard covered the dialog and the amount to
+ * collect sat at the bottom under a note field.
+ * -------------------------------------------------------------------- */
+.pay__head { text-align: center; padding: .25rem 0 1rem; }
+.pay__label {
+  font-size: .78rem; text-transform: uppercase; letter-spacing: .07em;
+  color: var(--text-faint); margin: 0;
+}
+.pay__amount {
+  font-size: 2.6rem; font-weight: 700; line-height: 1.05; margin: .15rem 0 0;
+  font-variant-numeric: tabular-nums;
+}
+.pay__modes { display: flex; gap: .5rem; }
+.pay__mode {
+  flex: 1 1 0; min-height: 52px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius);
+  background: var(--bg-raised); color: var(--text);
+  font-size: 1rem; font-weight: 600; cursor: pointer;
+  touch-action: manipulation;
+}
+.pay__mode:hover { background: var(--bg-sunken); }
+.pay__mode.is-on {
+  background: var(--brand-600); color: #fff; border-color: transparent;
+}
+.pay__quick { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .75rem; }
+.pay__quick[hidden] { display: none; }
+.pay__split {
+  display: block; width: 100%; margin-top: 1rem; padding: .6rem;
+  background: none; border: 0; border-top: 1px solid var(--border);
+  color: var(--text-soft); font: inherit; font-size: .9rem; cursor: pointer;
+}
+.pay__split:hover { color: var(--text); }
+.pay__more[hidden] { display: none; }
+.pay__more { margin-top: .75rem; }
+.pay .ticket-box { margin-top: 1rem; }
+
+@media (max-width: 520px) {
+  /* Bigger still where it is a thumb rather than a cursor. */
+  .pay__amount { font-size: 2.2rem; }
+  .pay__mode { min-height: 56px; }
+  .qty-ctl button { width: 44px; height: 44px; font-size: 1.3rem; }
+  .qty-ctl input { width: 58px; height: 44px; font-size: 0.95rem; }
+}

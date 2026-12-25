@@ -804,22 +804,63 @@ function paymentDialog(totals, onDone, onRestore) {
 
   [cash, upi, card, credit].forEach((node) => node.addEventListener('input', recalc));
 
-  const quick = el('div', { class: 'btn-row' },
+  /* Notes a shopkeeper is actually handed, rounded up from the bill. */
+  const quick = el('div', { class: 'pay__quick' },
     [net, Math.ceil(net / 50) * 50, Math.ceil(net / 100) * 100, Math.ceil(net / 500) * 500]
       .filter((v, i, arr) => v > 0 && arr.indexOf(v) === i)
-      .map((v) => el('button', { class: 'btn btn--sm', text: money(v), type: 'button',
+      .map((v) => el('button', { class: 'chip chip--pick', text: money(v), type: 'button',
                                  onClick: () => { cash.value = String(v); recalc(); } })));
 
-  const body = el('div', {}, [
-    error,
-    field(tr('Cash'), cash),
-    quick,
-    el('div', { class: 'field-row mt-3' }, [
-      field(tr('UPI'), upi), field(tr('Card'), card),
-      field(tr('Credit (on account)'), credit, {
-        hint: cart.customer ? tr('Into {name}\'s account', { name: cart.customer.name }) : tr('A customer must be chosen')
-      })
+  /*
+   * One tap for the usual bill.
+   *
+   * Nearly every bill is paid one way. The screen used to open with
+   * four number fields and ask the shopkeeper to type into one of
+   * them, which on a phone means the keyboard covers the dialog and
+   * the figure everyone is looking at - what to collect - was at the
+   * very bottom, below a note field. So: the amount first and large,
+   * then three buttons that settle the whole bill in one tap, and the
+   * splitting put away behind a line nobody has to open.
+   */
+  const modes = el('div', { class: 'pay__modes' });
+  let mode = 'CASH';
+
+  function setMode(which) {
+    mode = which;
+    cash.value = which === 'CASH' ? String(net) : '';
+    upi.value = which === 'UPI' ? String(net) : '';
+    card.value = which === 'CARD' ? String(net) : '';
+    paintModes();
+    paintQuick();
+    recalc();
+  }
+
+  /* The notes row belongs to cash, and goes away once the split is
+     open - the amounts are being typed by then. Kept out of recalc(),
+     which runs before these exist. */
+  function paintQuick() {
+    quick.hidden = mode !== 'CASH' || !more.hidden;
+  }
+
+  function paintModes() {
+    clear(modes);
+    for (const [key, label] of [['CASH', tr('Cash')], ['UPI', tr('UPI')], ['CARD', tr('Card')]]) {
+      modes.appendChild(el('button', {
+        class: `pay__mode${mode === key ? ' is-on' : ''}`, type: 'button', text: label,
+        onClick: () => setMode(key)
+      }));
+    }
+  }
+  paintModes();
+
+  const more = el('div', { class: 'pay__more', hidden: 'hidden' }, [
+    el('div', { class: 'field-row' }, [
+      field(tr('Cash'), cash), field(tr('UPI'), upi), field(tr('Card'), card)
     ]),
+    field(tr('Credit (on account)'), credit, {
+      hint: cart.customer ? tr('Into {name}\'s account', { name: cart.customer.name })
+                          : tr('A customer must be chosen')
+    }),
     /* The customer scans what is still owed, not the whole bill, so a
        part-cash part-UPI split lands on the right figure. */
     qrButton({
@@ -834,8 +875,30 @@ function paymentDialog(totals, onDone, onRestore) {
         recalc();
       }
     }),
-    field(tr('Note'), notes),
-    summary
+    field(tr('Note'), notes)
+  ]);
+
+  const moreToggle = el('button', {
+    class: 'pay__split', type: 'button', text: tr('Split it, or pay on account'),
+    onClick: () => {
+      const open = !more.hidden;
+      more.hidden = open;
+      moreToggle.textContent = open ? tr('Split it, or pay on account') : tr('Hide the split');
+      paintQuick();
+    }
+  });
+
+  const body = el('div', { class: 'pay' }, [
+    el('div', { class: 'pay__head' }, [
+      el('p', { class: 'pay__label', text: tr('To collect') }),
+      el('p', { class: 'pay__amount', text: money(net) })
+    ]),
+    error,
+    modes,
+    quick,
+    summary,
+    moreToggle,
+    more
   ]);
 
   const dialog = modal({
@@ -923,8 +986,11 @@ function paymentDialog(totals, onDone, onRestore) {
     ]
   });
 
+  paintQuick();
   recalc();
-  setTimeout(() => { cash.focus(); cash.select(); }, 60);
+  /* The keyboard no longer opens by itself. On a phone it used to
+     cover the dialog the moment it appeared, and the usual bill is now
+     settled with one tap on Cash, which needs no typing at all. */
   void dialog;
 }
 

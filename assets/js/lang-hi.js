@@ -1745,6 +1745,8 @@ export const HI = {
   'Counted': 'गिनी गई',
   'Difference': 'अंतर',
   'Z report': 'Z रिपोर्ट',
+  'Split it, or pay on account': 'अलग-अलग बाँटें, या खाते में डालें',
+  'Hide the split': 'बँटवारा छिपाएँ',
 };
 
 export default HI;
