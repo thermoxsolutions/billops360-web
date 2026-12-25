@@ -7,7 +7,7 @@
  * jaati hain (api.js dekhiye), service worker mein nahi.
  *************************************************************************/
 
-const VERSION = 'billops360-v2.45.0';
+const VERSION = 'billops360-v2.46.0';
 const SHELL = [
   './',
   './index.html',

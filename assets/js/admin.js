@@ -33,10 +33,17 @@ function showErr(node, message) {
   node.style.display = message ? 'block' : 'none';
 }
 
-const MODULE_KEYS = ['retail', 'dining', 'parking', 'whatsapp_api', 'claude_reports'];
+/* Every module the backend knows about. Not only for the tick boxes:
+   saving rebuilds the whole modules object from this list, so a key
+   missing here is switched off for that shop on the next save, whatever
+   they had paid for. verify/check-modules.mjs holds it to the backend. */
+export const MODULE_KEYS = ['retail', 'dining', 'order_taking', 'parking', 'bus',
+                            'whatsapp_api', 'claude_reports'];
 const MODULE_LABEL = {
   retail: 'Retail POS', dining: 'Dining / KOT', parking: tr('Parking'),
-  whatsapp_api: 'WhatsApp Cloud API', claude_reports: 'Claude AI reports'
+  order_taking: tr('Order taking'), bus: tr('Bus ticketing'),
+  whatsapp_api: 'WhatsApp Cloud API',
+  claude_reports: 'Claude AI reports'
 };
 
 /* ======================================================================

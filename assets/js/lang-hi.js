@@ -1709,6 +1709,8 @@ export const HI = {
   'Child': 'बच्चा',
   'Senior': 'बुज़ुर्ग',
   'Student': 'छात्र',
+  'Bus ticketing': 'बस टिकटिंग',
+  'Order taking': 'ऑर्डर लेना',
 };
 
 export default HI;
