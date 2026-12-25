@@ -583,12 +583,22 @@ export function shortcutList() {
     .map(([combo, v]) => ({ combo, label: v.label }));
 }
 
+/* Not every keydown that reaches the document comes from a key. A
+   password manager filling a field, and the browser's own autofill,
+   both dispatch events with no `key` on them, and reading `.length`
+   off that threw on every single keystroke - loudly, in the console,
+   on the sign-up screen where people are typing the most. */
+function keyOf(ev) {
+  return typeof ev.key === 'string' ? ev.key.toLowerCase() : '';
+}
+
 function comboOf(ev) {
+  const key = keyOf(ev);
+  if (!key) return '';
   const parts = [];
   if (ev.ctrlKey) parts.push('ctrl');
   if (ev.altKey) parts.push('alt');
   if (ev.shiftKey) parts.push('shift');
-  const key = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key.toLowerCase();
   parts.push(key);
   return parts.join('+');
 }
@@ -609,8 +619,9 @@ function registerGlobalShortcuts() {
 
 document.addEventListener('keydown', (ev) => {
   const combo = comboOf(ev);
+  if (!combo) return;
   /* F-keys aur alt-combos typing ke beech bhi chalte hain */
-  const isFunctionKey = /^f\d{1,2}$/.test(ev.key.toLowerCase());
+  const isFunctionKey = /^f\d{1,2}$/.test(keyOf(ev));
   if (isTyping(ev.target) && !isFunctionKey && !ev.altKey && !ev.ctrlKey) return;
 
   const entry = shortcuts.get(combo);

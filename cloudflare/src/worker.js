@@ -657,6 +657,19 @@ export default {
     const issued = envelope && envelope.ok && envelope.data && envelope.data.session_token;
     if (issued) envelope.data.session_token = joinToken(tenantId, issued);
 
+    /* A sign-up step can hand back a fresh code id, and the step after
+       it - the code itself - carries nothing else to find the shop by.
+       Registering the id only where a shop is minted left two holes.
+       Press "Resend code" and a new id comes back that the directory
+       has never heard of. Start the sign-up a second time on an email
+       the directory already knows and the request goes to the shop it
+       knows instead of minting, so it never reaches the minting branch
+       either, and that new id is unknown too. Both ended the same way:
+       the code was typed, the request could not be placed, and the
+       screen said "Sign in again, or check the shop ID". */
+    const freshOtp = envelope && envelope.ok && envelope.data && envelope.data.otp_id;
+    if (freshOtp) await dir(env).put('otp', String(freshOtp), tenantId);
+
     /* The order at the gateway is made here rather than in the handler,
        because making it is a call out to the network and a handler
        cannot wait for one - outbound HTTP there is queued and answered

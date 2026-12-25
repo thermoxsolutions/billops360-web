@@ -243,6 +243,43 @@ console.log('\n=== work that belongs to no shop ===');
         !SHOPLESS.has('bills_list') && !SHOPLESS.has('login'), [...SHOPLESS]);
 }
 
+console.log('\n=== a new code id has to be findable, wherever it came from ===');
+{
+  /* There are two ways a sign-up hands back a fresh code id without a
+     shop being minted: pressing "Resend code", and starting the
+     sign-up again on an email the directory already knows. Neither
+     reaches the minting branch, which was the only place an id was
+     ever registered, so the code typed next could not be placed and
+     the screen said "Sign in again, or check the shop ID". */
+  const lookup = { 'email:owner@known.test': 'TNT-5', 'otp:otp-old': 'TNT-5' };
+  const { env } = makeEnv({ 'TNT-5': { ok: true, data: { otp_id: 'otp-new' } } }, lookup);
+
+  const again = await routeOf({ action: 'signup_start',
+                                payload: { email: 'owner@known.test' } }, env);
+  check('a second sign-up on a known email goes to that shop, not a new one',
+        placeRequest('signup_start', again).tenant === 'TNT-5');
+
+  check('a resend finds its shop by the id it was handed',
+        await routeOf({ action: 'signup_resend_otp',
+                        payload: { otp_id: 'otp-old' } }, env) === 'TNT-5');
+
+  check('before registration the new id places nowhere',
+        await routeOf({ action: 'signup_verify_otp',
+                        payload: { otp_id: 'otp-new' } }, env) === null);
+
+  await env.DIRECTORY.get().put('otp', 'otp-new', 'TNT-5');
+  check('once registered the code that follows places correctly',
+        await routeOf({ action: 'signup_verify_otp',
+                        payload: { otp_id: 'otp-new' } }, env) === 'TNT-5');
+
+  const wsrc = fs.readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
+  const reg = wsrc.indexOf("put('otp', String(freshOtp)");
+  const answered = wsrc.indexOf('.call(inner)');
+  check('the Worker registers an id a shop handed back', reg > -1);
+  check('and only once that shop has answered', reg > -1 && reg > answered,
+        { reg, answered });
+}
+
 console.log('\n=== the super-admin mark cannot come from outside ===');
 {
   /* A shop honours internal_super because the Worker only sets it after
