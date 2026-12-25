@@ -37,6 +37,39 @@ jobs:
         working-directory: android
         run: gradle --no-daemon assembleDebug
 
+      # An APK is a zip, so look inside the one that was just built. With
+      # no libraries at all it comes out around 10KB, which is small enough
+      # to look like a failure - this proves it is not. The classes have to
+      # be in the dex, and the package has to be the one the bridge expects,
+      # or the printing route silently does nothing on the phone.
+      - name: Check what was built
+        working-directory: android
+        run: |
+          apk=$(ls app/build/outputs/apk/debug/*.apk)
+          echo "APK: $apk  ($(stat -c%s "$apk") bytes)"
+          echo
+          unzip -l "$apk"
+          echo
+          dex=$(mktemp -d)/classes.dex
+          unzip -p "$apk" classes.dex > "$dex"
+          for cls in MainActivity BtBridge; do
+            if strings "$dex" | grep -q "com/thermoxsolutions/billops360/$cls"; then
+              echo "in the dex: $cls"
+            else
+              echo "MISSING FROM THE DEX: $cls"; exit 1
+            fi
+          done
+          for sym in devices print disconnect version; do
+            strings "$dex" | grep -qx "$sym" || { echo "bridge method missing: $sym"; exit 1; }
+          done
+          echo "bridge methods: devices print disconnect version"
+          strings "$dex" | grep -q "thermoxsolutions.github.io/billops360-web" \
+            && echo "loads: the live web app" \
+            || { echo "THE HOME URL IS NOT IN THE BUILD"; exit 1; }
+          "$ANDROID_HOME"/build-tools/3*/aapt dump badging "$apk" 2>/dev/null \
+            | grep -E "^(package|application-label|sdkVersion|targetSdkVersion|uses-permission)" \
+            || true
+
       # Debug-signed on purpose: this installs by hand on the shop's own
       # phones. A Play Store release needs a signing key, which belongs to
       # the shop and must never be committed here.
