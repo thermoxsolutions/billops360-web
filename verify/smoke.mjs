@@ -346,7 +346,7 @@ const mods = {};
 for (const f of ['config', 'core', 'api', 'store', 'routes', 'consts', 'icons',
                  'i18n', 'lang-hi', 'auth', 'app', 'print', 'charts', 'retail',
                  'catalog', 'dining', 'parking', 'reports', 'manage', 'admin',
-                 'escpos', 'receipt-canvas', 'printer', 'cache', 'modules', 'localdb', 'sync',
+                 'escpos', 'escpos-text', 'receipt-canvas', 'printer', 'cache', 'modules', 'localdb', 'sync',
                  'order-types','device','printers','qr','sync']) {
   try {
     mods[f] = await import(`${jsDir}/${f}.js`);
@@ -1294,6 +1294,71 @@ console.log('\n=== 6l. the receipt says the same thing on both rolls ===');
      at the threshold. */
   check('receipt text is drawn heavy enough to survive a thermal head',
         rc.billCanvas(bill, '80mm', {}).receiptText.length > 0);
+}
+
+console.log('\n=== 6k. a bill as characters, not as a picture ===');
+{
+  const et = mods['escpos-text'];
+  const rc = mods['receipt-canvas'];
+  const es = mods.escpos;
+  const bill = {
+    bill: { invoice_no: 'INV/26-27/0042', bill_date: '2026-12-25', bill_time: '14:11:02',
+            gross_amount: 1240, taxable_amount: 1180.95, cgst_amount: 29.52,
+            sgst_amount: 29.52, round_off: 0.01, net_amount: 1240, paid_cash: 1240 },
+    items: [{ name: 'Butter Chicken Half', qty: 2, rate: 360, line_total: 720 },
+            { name: 'Tandoori Roti', qty: 6, rate: 20, line_total: 120 }],
+    print: { business: { name: 'Demo Dhaba', gstin: '09AAACS1234A1ZV' },
+             amount_in_words: 'Rupees One Thousand Two Hundred Forty Only' }
+  };
+
+  const text = et.billText(bill, '80mm', { cut: true });
+  const image = es.jobFromCanvas(rc.billCanvas(bill, '80mm', {}), { cut: true });
+  /* Bluetooth carries twenty bytes a packet. Forty kilobytes of bitmap is
+     two thousand of them and a customer standing waiting; the same bill
+     as characters is under a hundred. */
+  check('a bill as characters is a fraction of the picture',
+        text.length * 10 < image.length,
+        `${text.length} vs ${image.length} bytes`);
+  check('and fits in well under 200 Bluetooth packets',
+        Math.ceil(text.length / 20) < 200, String(Math.ceil(text.length / 20)));
+
+  /* Drop the command bytes so what is left is what reaches the paper.
+     ESC a/E/t/d take one argument, GS ! takes one, GS V takes two. */
+  const paperOf = (b) => {
+    let out = '', i = 0;
+    while (i < b.length) {
+      if (b[i] === 0x1b) { i += [0x61, 0x45, 0x74, 0x64].includes(b[i + 1]) ? 3 : 2; continue; }
+      if (b[i] === 0x1d) { i += b[i + 1] === 0x56 ? 4 : 3; continue; }
+      out += String.fromCharCode(b[i]); i += 1;
+    }
+    return out;
+  };
+  const said = paperOf(text);
+  check('the invoice number is on it', said.includes('INV/26-27/0042'));
+  check('the date reads the way a bill reads', said.includes('25 Dec 2026'), said.slice(0, 120));
+  check('every item is on it',
+        said.includes('Butter Chicken Half') && said.includes('Tandoori Roti'));
+  check('the total is on it', said.includes('1,240.00'));
+  check('the rupee sign became Rs. rather than a box',
+        !said.includes('\u20b9'));
+
+  /* Columns are counted off the paper, so the amounts line up. */
+  const lines = said.split('\n');
+  const itemLine = lines.find((l) => l.includes('Butter Chicken Half'));
+  const totalLine = lines.find((l) => l.startsWith('TOTAL'));
+  check('an item line is exactly the paper width', itemLine.length === 48,
+        `${itemLine.length}: ${itemLine}`);
+  check('the total line is too', totalLine.length === 48, `${totalLine.length}`);
+  check('58 mm is laid out to 32 columns',
+        et.COLUMNS['58mm'] === 32 && et.COLUMNS['80mm'] === 48);
+
+  /* The printer has no Devanagari in ROM. A bill it cannot set must come
+     back as null so the picture is drawn instead of question marks. */
+  const hindi = JSON.parse(JSON.stringify(bill));
+  hindi.items[0].name = '\u092e\u0915\u094d\u0916\u0928 \u091a\u093f\u0915\u0928';
+  check('a Hindi item name falls back to the picture',
+        et.billText(hindi, '80mm', {}) === null);
+  check('and an English one does not', et.billText(bill, '80mm', {}) !== null);
 }
 
 console.log('\n=== 6o. the bytes that go down the wire ===');

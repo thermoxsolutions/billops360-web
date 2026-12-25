@@ -14,8 +14,9 @@ import {
 import { t as tr } from './i18n.js';
 import { prefs, setPref } from './store.js';
 import { CONFIG } from './config.js';
-import { printCanvas, printerPrefs, ensurePrinterSetup } from './printer.js';
+import { printCanvas, printBytes, printerPrefs, ensurePrinterSetup } from './printer.js';
 import { printerFor, kindForStation, hasPrinters } from './printers.js';
+import { billText, kotText } from './escpos-text.js';
 import { billCanvas, kotCanvas, parkingCanvas } from './receipt-canvas.js';
 
 /* ======================================================================
@@ -295,8 +296,39 @@ function paperSize(size, result) {
     || ((result && result.print && result.print.default_size) === '58MM' ? '58mm' : '80mm');
 }
 
+/**
+ * Whether this job is going to a thermal printer that speaks ESC/POS.
+ *
+ * The print dialog and the device's own printer take a picture, not
+ * printer commands, so text mode is only worth reaching for on the
+ * routes that drive the printer directly.
+ */
+function goesToThermal(printer) {
+  const route = (printer && printer.route) || printerPrefs().route;
+  return route === 'bluetooth' || route === 'usb' || route === 'network';
+}
+
 async function sendCanvas(makeCanvas, htmlFallback, opts = {}) {
   try {
+    /* Characters first, a picture only when they will not do.
+     *
+     * A bill drawn as a bitmap is about 40 kB; over Bluetooth, which
+     * carries twenty bytes a packet, that is two thousand packets and a
+     * customer waiting two and a half seconds. The same bill as text is
+     * around 1.5 kB, printed with the font in the printer's own ROM, and
+     * the head starts on the first line while the rest is still
+     * arriving. makeText returns null when the printer's character set
+     * cannot carry the bill - a Hindi item name, most often - and then
+     * the picture is drawn instead, correct and slower, rather than a
+     * receipt full of question marks. */
+    if (opts.makeText && goesToThermal(opts.printer)) {
+      const text = opts.makeText();
+      if (text) {
+        const how = await printBytes(text, opts);
+        if (how !== 'browser') toastOk(tr('Sent to the printer.'));
+        return how;
+      }
+    }
     const canvas = makeCanvas();
     const how = await printCanvas(canvas, opts);
     if (how !== 'browser') toastOk(tr('Sent to the printer.'));
@@ -335,7 +367,11 @@ export async function openPrint(result, { size, drawer } = {}) {
     () => billCanvas(result, chosen, { scale }),
     () => printHtml(receiptHtml(result, chosen)),
     { drawer: drawer === undefined ? Number(result.bill.paid_cash) > 0 : drawer,
-      printer }
+      printer,
+      makeText: () => billText(result, chosen, {
+        cut: (printer || printerPrefs()).cut !== false,
+        drawer: drawer === undefined ? Number(result.bill.paid_cash) > 0 : drawer
+      }) }
   );
 }
 
@@ -353,7 +389,9 @@ export function printKot(kot) {
   return sendCanvas(
     () => kotCanvas(kot, chosen),
     () => printHtml(kotHtml(kot, chosen)),
-    { drawer: false, printer }
+    { drawer: false, printer,
+      makeText: () => kotText(kot, chosen,
+        { cut: (printer || printerPrefs()).cut !== false }) }
   );
 }
 

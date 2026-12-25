@@ -1516,6 +1516,7 @@ export const HI = {
   'Printing {n} dots wide': '{n} डॉट चौड़ा छप रहा है',
   'This device': 'यही डिवाइस',
   'Receipt': 'रसीद',
+  'This connection cannot take printer commands.': 'यह कनेक्शन प्रिंटर कमांड नहीं ले सकता।',
   'Share': 'भेजें',
   'This device cannot share the receipt.': 'यह डिवाइस रसीद भेज नहीं सकता।',
   'This device can print over Bluetooth, over USB, and through any printer it already has.': 'यह डिवाइस ब्लूटूथ से, USB से, और अपने पहले से मौजूद किसी भी प्रिंटर से छाप सकता है।',

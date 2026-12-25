@@ -1,0 +1,355 @@
+/*************************************************************************
+ * BillOps360 - escpos-text.js
+ * -----------------------------------------------------------------------
+ * Bill ko tasveer ki jagah akshar bana kar bhejna.
+ *
+ * A receipt drawn as a bitmap is about 40 kB at 80 mm. Over Bluetooth
+ * Low Energy, which carries twenty bytes a packet, that is two thousand
+ * packets and roughly two and a half seconds of a customer standing
+ * there waiting. The same bill as characters is around 1.5 kB - the
+ * printer draws it with the font burned into its own ROM - which is
+ * seventy-odd packets and a fifth of a second. The head also starts
+ * printing the first line while the rest is still arriving, so it reads
+ * as instant rather than as a pause.
+ *
+ * The catch is the printer's character set. It has a few codepages in
+ * ROM and nothing else: no Devanagari, and on most models no rupee sign.
+ * So this returns null the moment it meets something it cannot set, and
+ * the caller falls back to the bitmap, which can draw anything. A shop
+ * billing in English gets the fast path; a shop billing in Hindi gets
+ * the picture, correct and slower, instead of a receipt full of
+ * question marks.
+ *************************************************************************/
+
+const ESC = 0x1b;
+const GS = 0x1d;
+
+/* Characters per line in Font A: the printable width divided by a
+   12-dot character cell. These are the numbers the printer itself
+   works to, so columns laid out against them line up exactly. */
+export const COLUMNS = { '58mm': 32, '80mm': 48 };
+
+/* What the printer can be asked to print, beyond plain ASCII.
+   CP437 is the default codepage on essentially every ESC/POS printer,
+   so only the handful of its characters a receipt actually needs are
+   mapped. Anything outside this set means the bitmap. */
+const CP437_EXTRA = {
+  '\u00a3': 0x9c, '\u00a5': 0x9d, '\u00bd': 0xab, '\u00bc': 0xac,
+  '\u00b0': 0xf8, '\u00b7': 0xfa, '\u00b1': 0xf1, '\u00f7': 0xf6,
+  '\u2219': 0xf9, '\u221a': 0xfb, '\u00ab': 0xae, '\u00bb': 0xaf
+};
+
+/* The rupee sign is not in any codepage a thermal printer carries, and
+   a printer asked for one prints a box or nothing at all. Indian
+   receipts have written it this way since long before the sign existed. */
+const RUPEE = 'Rs.';
+
+/**
+ * Text to bytes, or null if this printer could not say it.
+ *
+ * Returning null rather than dropping the character matters: a bill with
+ * the customer's name silently missing is worse than a bill that took a
+ * second longer to print.
+ */
+export function encodeLine(text) {
+  const out = [];
+  for (const ch of String(text)) {
+    const code = ch.codePointAt(0);
+    if (code === 0x20b9) {                       /* rupee sign */
+      for (const c of RUPEE) out.push(c.charCodeAt(0));
+      continue;
+    }
+    if (code >= 0x20 && code <= 0x7e) { out.push(code); continue; }
+    if (ch === '\u2019' || ch === '\u2018') { out.push(0x27); continue; }
+    if (ch === '\u201c' || ch === '\u201d') { out.push(0x22); continue; }
+    if (ch === '\u2013' || ch === '\u2014') { out.push(0x2d); continue; }
+    if (ch === '\u2026') { out.push(0x2e, 0x2e, 0x2e); continue; }
+    if (CP437_EXTRA[ch] !== undefined) { out.push(CP437_EXTRA[ch]); continue; }
+    if (code === 0x0a) { out.push(0x0a); continue; }
+    return null;                                  /* the bitmap can draw it */
+  }
+  return out;
+}
+
+/** 1240 -> "1,240.00", in the grouping an Indian reader expects. */
+export function money(value, withSign = false) {
+  const n = Number(value) || 0;
+  const neg = n < 0;
+  const fixed = Math.abs(n).toFixed(2);
+  const [whole, paise] = fixed.split('.');
+  let grouped;
+  if (whole.length <= 3) grouped = whole;
+  else {
+    const last3 = whole.slice(-3);
+    const rest = whole.slice(0, -3);
+    grouped = rest.replace(/\B(?=(\d{2})+(?!\d))/g, ',') + ',' + last3;
+  }
+  return (neg ? '-' : '') + (withSign ? RUPEE + ' ' : '') + grouped + '.' + paise;
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+                'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** 2026-12-25 -> "25 Dec 2026", the way a bill is read here. */
+function fmtDate(ymd) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(ymd || ''));
+  if (!m) return String(ymd || '');
+  return `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}`;
+}
+
+/** Label left, value hard right, padded to the paper's width. */
+function pair(left, right, cols) {
+  const l = String(left), r = String(right);
+  const space = cols - l.length - r.length;
+  if (space < 1) return l.slice(0, Math.max(0, cols - r.length - 1)) + ' ' + r;
+  return l + ' '.repeat(space) + r;
+}
+
+/** Wrap at the paper's width, breaking on spaces where it can. */
+function wrap(text, cols) {
+  const words = String(text).split(/\s+/).filter(Boolean);
+  const lines = [];
+  let line = '';
+  for (const word of words) {
+    if (!line) { line = word; }
+    else if ((line + ' ' + word).length <= cols) { line += ' ' + word; }
+    else { lines.push(line); line = word; }
+    while (line.length > cols) { lines.push(line.slice(0, cols)); line = line.slice(cols); }
+  }
+  if (line) lines.push(line);
+  return lines.length ? lines : [''];
+}
+
+/* ---- the command bytes ---- */
+const CMD = {
+  init: [ESC, 0x40],
+  codepage: [ESC, 0x74, 0x00],              /* CP437 */
+  left: [ESC, 0x61, 0x00],
+  center: [ESC, 0x61, 0x01],
+  boldOn: [ESC, 0x45, 0x01],
+  boldOff: [ESC, 0x45, 0x00],
+  /* GS ! n, where the high nibble is width and the low nibble height,
+     each as (multiplier - 1). */
+  sizeNormal: [GS, 0x21, 0x00],
+  sizeDouble: [GS, 0x21, 0x11],
+  sizeTallOnly: [GS, 0x21, 0x01]
+};
+
+/**
+ * Build the receipt as characters.
+ *
+ * @returns {Uint8Array|null} null when the printer's character set
+ *   cannot carry this bill, which is the signal to draw it instead.
+ */
+export function billText(result, size, opts = {}) {
+  const cols = COLUMNS[size] === undefined ? COLUMNS['80mm'] : COLUMNS[size];
+  const bill = (result && result.bill) || {};
+  const info = (result && result.print) || {};
+  const biz = info.business || {};
+  const items = (result && result.items) || [];
+
+  const bytes = [];
+  let failed = false;
+
+  const raw = (arr) => { for (const b of arr) bytes.push(b); };
+  const line = (text = '') => {
+    if (failed) return;
+    const enc = encodeLine(text);
+    if (enc === null) { failed = true; return; }
+    raw(enc);
+    bytes.push(0x0a);
+  };
+  const ruleSolid = () => line('='.repeat(cols));
+  const ruleDash = () => line('-'.repeat(cols));
+
+  raw(CMD.init);
+  raw(CMD.codepage);
+
+  /* ---- who ---- */
+  raw(CMD.center);
+  raw(CMD.sizeDouble);
+  raw(CMD.boldOn);
+  line(biz.name || '');
+  raw(CMD.boldOff);
+  raw(CMD.sizeNormal);
+  if (biz.address) for (const l of wrap(biz.address, cols)) line(l);
+  if (biz.phone) line(biz.phone);
+  if (biz.gstin) line('GSTIN ' + biz.gstin);
+  if (info.doc_title) { raw(CMD.boldOn); line(info.doc_title); raw(CMD.boldOff); }
+  raw(CMD.left);
+  ruleSolid();
+
+  /* ---- which bill ---- */
+  const billNo = String(bill.invoice_no || bill.bill_no || bill.bill_id || '');
+  const when = `${fmtDate(bill.bill_date)} ${String(bill.bill_time || '').slice(0, 5)}`.trim();
+  raw(CMD.boldOn);
+  line(billNo);
+  raw(CMD.boldOff);
+  if (when) line(when);
+  const meta = [];
+  if (bill.table_name) meta.push('Table ' + bill.table_name);
+  if (bill.user_name) meta.push(String(bill.user_name));
+  if (bill.customer_name) meta.push(String(bill.customer_name));
+  if (meta.length) line(meta.join('  '));
+  ruleDash();
+
+  /* ---- what was sold ----
+     Column widths are counted off the paper rather than guessed, so the
+     amounts sit under one another whatever the roll. */
+  const wAmt = 10;
+  const wQty = 4;
+  const wRate = cols >= 48 ? 9 : 0;             /* 58 mm has no room for it */
+  const wName = cols - wQty - wRate - wAmt;
+
+  const head = 'Item'.padEnd(wName)
+    + 'Qty'.padStart(wQty)
+    + (wRate ? 'Rate'.padStart(wRate) : '')
+    + 'Amount'.padStart(wAmt);
+  raw(CMD.boldOn);
+  line(head);
+  raw(CMD.boldOff);
+
+  for (const it of items) {
+    const name = String(it.name || '');
+    const qty = String(it.qty === undefined ? '' : it.qty);
+    const rate = money(it.rate);
+    const amount = money(it.line_total === undefined ? it.amount : it.line_total);
+    const nameLines = wrap(name, wName - 1);
+    line(nameLines[0].padEnd(wName)
+      + qty.padStart(wQty)
+      + (wRate ? rate.padStart(wRate) : '')
+      + amount.padStart(wAmt));
+    /* A long name runs on underneath rather than being cut: the item is
+       what the customer checks first. */
+    for (const extra of nameLines.slice(1)) line('  ' + extra);
+    /* On 58 mm the rate has nowhere to go on the item's own line. */
+    if (!wRate && Number(it.rate)) line('    @ ' + rate);
+  }
+  ruleDash();
+
+  /* ---- what it comes to ---- */
+  const add = (label, value) => {
+    if (value === undefined || value === null) return;
+    if (!Number(value)) return;
+    line(pair(label, money(value), cols));
+  };
+  add('Gross', bill.gross_amount);
+  add('Discount', bill.item_discount_total);
+  add('Taxable', bill.taxable_amount);
+  const cgst = Number(bill.cgst_amount) || 0;
+  const sgst = Number(bill.sgst_amount) || 0;
+  if (cgst || sgst) add('CGST + SGST', cgst + sgst);
+  add('IGST', bill.igst_amount);
+  add('Cess', bill.cess_amount);
+  add('Round off', bill.round_off);
+  ruleDash();
+
+  raw(CMD.sizeTallOnly);
+  raw(CMD.boldOn);
+  line(pair('TOTAL', money(bill.net_amount), cols));
+  raw(CMD.boldOff);
+  raw(CMD.sizeNormal);
+  ruleDash();
+
+  /* ---- how it was paid ---- */
+  const paid = [['Cash', bill.paid_cash], ['UPI', bill.paid_upi],
+                ['Card', bill.paid_card], ['Khata', bill.paid_credit]];
+  for (const [label, value] of paid) if (Number(value)) line(pair(label, money(value), cols));
+  if (Number(bill.change_due)) line(pair('Change', money(bill.change_due), cols));
+  if (info.amount_in_words) for (const l of wrap(info.amount_in_words, cols)) line(l);
+
+  /* ---- the GST breakup, where the paper is wide enough to hold it ---- */
+  const hsn = info.hsn_summary || [];
+  if (hsn.length && cols >= 48) {
+    ruleDash();
+    raw(CMD.boldOn);
+    line('HSN'.padEnd(12) + 'Rate'.padStart(7) + 'Taxable'.padStart(14) + 'Tax'.padStart(15));
+    raw(CMD.boldOff);
+    for (const h of hsn) {
+      const tax = Number(h.cgst_amount || 0) + Number(h.sgst_amount || 0)
+                + Number(h.igst_amount || 0) + Number(h.cess_amount || 0);
+      line(String(h.hsn_code || '-').slice(0, 11).padEnd(12)
+        + (String(Number(h.gst_rate) || 0) + '%').padStart(7)
+        + money(h.taxable_value).padStart(14)
+        + money(tax).padStart(15));
+    }
+  }
+
+  /* ---- goodbye ---- */
+  line();
+  raw(CMD.center);
+  line(info.footer_note || 'Thank you');
+  raw(CMD.left);
+
+  if (failed) return null;
+
+  /* Feed the bill clear of the head, then cut. */
+  raw([ESC, 0x64, opts.feedLines === undefined ? 4 : opts.feedLines]);
+  if (opts.cut !== false) raw([GS, 0x56, 0x42, 0x00]);
+  if (opts.drawer) raw([ESC, 0x70, 0x00, 0x19, 0xfa]);
+
+  return new Uint8Array(bytes);
+}
+
+/**
+ * The kitchen ticket as characters.
+ *
+ * The kitchen prints more often than the till does - every round of
+ * every table - and nobody is waiting more impatiently than a cook with
+ * a pan on. Big, plain, and sent in a fifth of a second.
+ */
+export function kotText(kot, size, opts = {}) {
+  const cols = COLUMNS[size] === undefined ? COLUMNS['80mm'] : COLUMNS[size];
+  const bytes = [];
+  let failed = false;
+  const raw = (arr) => { for (const b of arr) bytes.push(b); };
+  const line = (text = '') => {
+    if (failed) return;
+    const enc = encodeLine(text);
+    if (enc === null) { failed = true; return; }
+    raw(enc);
+    bytes.push(0x0a);
+  };
+
+  raw(CMD.init);
+  raw(CMD.codepage);
+  raw(CMD.center);
+  raw(CMD.sizeDouble);
+  raw(CMD.boldOn);
+  line(kot.station || 'KITCHEN');
+  raw(CMD.boldOff);
+  raw(CMD.sizeNormal);
+  raw(CMD.left);
+  line('='.repeat(cols));
+
+  raw(CMD.boldOn);
+  line(String(kot.kot_no || ''));
+  raw(CMD.boldOff);
+  const where = [];
+  if (kot.table_name) where.push('Table ' + kot.table_name);
+  if (kot.order_type) where.push(String(kot.order_type).replace(/_/g, ' '));
+  if (kot.kot_round) where.push('Round ' + kot.kot_round);
+  if (where.length) line(where.join('  '));
+  if (kot.at) line(String(kot.at));
+  line('-'.repeat(cols));
+
+  /* The quantity is what a cook reads first, so it leads the line and is
+     set double height - readable from across a hot kitchen. */
+  raw(CMD.sizeTallOnly);
+  for (const it of (kot.items || [])) {
+    const qty = String(it.qty === undefined ? '' : it.qty);
+    const head = qty.padStart(2) + ' x ' + String(it.name || '');
+    for (const l of wrap(head, cols)) line(l);
+    if (it.note) for (const l of wrap('    ! ' + it.note, cols)) line(l);
+  }
+  raw(CMD.sizeNormal);
+
+  if (kot.note) { line('-'.repeat(cols)); for (const l of wrap(kot.note, cols)) line(l); }
+
+  if (failed) return null;
+  raw([ESC, 0x64, opts.feedLines === undefined ? 4 : opts.feedLines]);
+  if (opts.cut !== false) raw([GS, 0x56, 0x42, 0x00]);
+  return new Uint8Array(bytes);
+}
+
+export default { billText, kotText, encodeLine, money, COLUMNS };

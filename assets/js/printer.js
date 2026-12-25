@@ -452,6 +452,29 @@ function sendToBuiltIn(bytes, address) {
 let lastPrint = null;
 export function lastPrintInfo() { return lastPrint; }
 
+/**
+ * Send a finished ESC/POS job down whichever wire this printer uses.
+ *
+ * Split out of printCanvas so a job built as characters can take the
+ * same road as one built from a bitmap. Everything after the bytes exist
+ * is identical; only the making of them differs.
+ */
+export async function printBytes(bytes, { printer = null } = {}) {
+  const prefs = printer || printerPrefs();
+  const route = prefs.route || prefs.mode;
+  lastPrint = { bytes: bytes.length, mode: route, paper: prefs.width,
+                printer: prefs.name || '', text: true,
+                at: new Date().toISOString() };
+
+  if (route === 'bluetooth') { await writeBytes(bytes, prefs.id || null); return 'bluetooth'; }
+  if (route === 'usb') { await writeUsb(bytes, prefs.id || null); return 'usb'; }
+  if (route === 'network') { sendToBuiltIn(bytes, prefs.address || ''); return 'network'; }
+  if (route === 'builtin') { sendToBuiltIn(bytes, ''); return 'builtin'; }
+  /* The dialog and the device's own printer take a page, not commands,
+     so a text job has nowhere to go on those routes. */
+  throw new Error(tr('This connection cannot take printer commands.'));
+}
+
 export async function printCanvas(canvas, { drawer = false, cut, onBrowser,
                                             printer = null } = {}) {
   /* A named printer wins; otherwise this device's single setup, which is
