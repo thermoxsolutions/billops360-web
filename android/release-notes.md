@@ -1,0 +1,37 @@
+### Download
+
+**[BillOps360.apk](https://github.com/thermoxsolutions/billops360-web/releases/latest/download/BillOps360.apk)** — open this on the phone itself.
+
+Android will ask whether to allow installing from the browser, because this
+does not come from the Play Store. Allow it for that browser once.
+
+### What it is for
+
+A great many thermal printers speak Bluetooth **Classic**, not Low Energy.
+The Woosim WSP-R241 is one of them — its own status slip prints a baud rate,
+which is a serial port's idea and not a Low Energy one. A browser cannot open
+that kind of connection, however it is set up, so such a printer pairs in
+Android and is then invisible to every browser. This app opens it natively.
+That is the only thing it adds.
+
+Everything else is the web application you already use, loaded from where it
+already lives: the same account, the same bills. A change made on the web
+reaches this app the next time it is opened — there is no second version to
+keep up to date and no new file to install.
+
+### Setting up the printer
+
+1. Android Settings → Bluetooth → pair the printer. The PIN is printed on the
+   printer's own status slip; on the WSP-R241 it is 12345.
+2. In the app: Settings → Printers → Add a printer
+3. Route → **Bluetooth (paired in Android)**, then pick it from the list
+4. Test
+
+If the print comes out faint, the printer's own menu has a density setting.
+Turn it to HIGH.
+
+### Installing on a shop's phones
+
+The same file installs on as many phones as the shop has. Each phone pairs
+its own printer; nothing else needs setting up, because the account and the
+bills come from the web.
