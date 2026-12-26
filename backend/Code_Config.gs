@@ -191,6 +191,7 @@ var TT = {
   STOCK: 'Stock_Ledger',
   SUPPLIERS: 'Suppliers',
   PAYMENTS: 'Party_Payments',
+  PHOTOS: 'Product_Photos',
   CUSTOMERS: 'Customers_Khata',
   BILLS: 'Retail_Bills',
   BILL_ITEMS: 'Bill_Items',
@@ -304,6 +305,18 @@ TENANT_SCHEMA[TT.PAYMENTS] = [
   'payment_id', 'at', 'party_type', 'party_id', 'party_name', 'party_mobile',
   'direction', 'amount', 'mode', 'ref_no', 'balance_before', 'balance_after',
   'bill_id', 'received_by', 'notes'
+];
+
+/* A picture of each item, kept small on purpose.
+   The phone shrinks it to a thumbnail before it is ever sent, so a row
+   here is tens of kilobytes rather than the two or three megabytes a
+   phone camera produces. A shop with five hundred items comes to a few
+   megabytes in total.
+   It sits in a table of its own and is never joined to anything: the
+   product list has to stay cheap to read, and nothing but the picture
+   screen should ever carry this weight. */
+TENANT_SCHEMA[TT.PHOTOS] = [
+  'product_id', 'hash', 'mime', 'bytes', 'data', 'updated_at', 'updated_by'
 ];
 TENANT_SCHEMA[TT.BILLS] = [
   'bill_id', 'invoice_no', 'fy_code', 'source', 'bill_date', 'bill_time',
@@ -2116,6 +2129,10 @@ function ROUTES_() {
     'supplier_save':          { auth: 'session', module: 'retail', roles: MGMT, write: true, fn: api_supplierSave_ },
     'supplier_payment':       { auth: 'session', module: 'retail', roles: MGMT, write: true, fn: api_supplierPayment_ },
     'supplier_statement':     { auth: 'session', module: 'retail', roles: BOOKS, fn: api_supplierStatement_ },
+    'photo_save':             { auth: 'session', module: 'retail', roles: MGMT, write: true, fn: api_photoSave_ },
+    'photo_delete':           { auth: 'session', module: 'retail', roles: MGMT, write: true, fn: api_photoDelete_ },
+    'photo_index':            { auth: 'session', module: 'retail', roles: ALL, fn: api_photoIndex_ },
+    'photo_fetch':            { auth: 'session', module: 'retail', roles: ALL, fn: api_photoFetch_ },
     'customers_list':         { auth: 'session', roles: ALL, fn: api_customersList_ },
     'customer_save':          { auth: 'session', roles: BILLING, write: true, fn: api_customerSave_ },
     'khata_payment':          { auth: 'session', roles: BILLING, write: true, fn: api_khataPayment_ },

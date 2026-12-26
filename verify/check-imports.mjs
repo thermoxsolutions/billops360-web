@@ -42,7 +42,10 @@ for (const file of files) {
       }
     }
     const defaultImport = clause.replace(/\{[^}]*\}/, '').replace(/,/g, '').trim();
-    if (defaultImport) named.push('default');
+    /* `import * as thing from ...` takes the whole module and asks for no
+       named export at all. Reading it as a default import made every such
+       line look like it wanted an export the file does not have. */
+    if (defaultImport && !/^\*\s+as\s+/.test(defaultImport)) named.push('default');
     imps.push({ target, named });
   }
   importsOf.set(file, imps);

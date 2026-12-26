@@ -2672,3 +2672,40 @@ body::before {
 @media (max-width: 420px) {
   .update-bar { font-size: 0.82rem; padding-left: 13px; }
 }
+
+
+/* Item pictures ---------------------------------------------------------
+   A thumbnail in the list, and the picker inside the product dialog. */
+.cell-thumb {
+  width: 38px; height: 38px; border-radius: var(--radius-sm);
+  object-fit: cover; display: block; background: var(--bg-sunken);
+}
+.cell-thumb--none { border: 1px dashed var(--border); }
+
+.photo-pick {
+  display: flex; gap: var(--sp-3); align-items: flex-start;
+  margin-top: var(--sp-3); padding-top: var(--sp-3);
+  border-top: 1px solid var(--border);
+}
+.photo-pick__frame {
+  flex: 0 0 auto; width: 104px; height: 104px;
+  border-radius: var(--radius-md); overflow: hidden;
+  background: var(--bg-sunken); border: 1px solid var(--border);
+}
+.photo-pick__img { width: 100%; height: 100%; object-fit: cover; display: none; }
+.photo-pick__empty {
+  width: 100%; height: 100%;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--text-faint);
+}
+.photo-pick__side { flex: 1 1 auto; min-width: 0; }
+.photo-pick__title { margin: 0 0 2px; font-weight: 700; font-size: 0.92rem; }
+.photo-pick__help {
+  margin: 0 0 var(--sp-3); font-size: 0.78rem; line-height: 1.45;
+  color: var(--text-faint);
+}
+.photo-pick__note { margin: var(--sp-2) 0 0; font-size: 0.76rem; color: var(--text-faint); }
+@media (max-width: 480px) {
+  .photo-pick { flex-direction: column; }
+  .photo-pick__frame { width: 100%; height: 160px; }
+}

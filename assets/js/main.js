@@ -5,6 +5,7 @@
  *************************************************************************/
 
 import { start } from './app.js';
+import { t as tr } from './i18n.js';
 import { install as installRetail } from './retail.js';
 import { install as installCatalog } from './catalog.js';
 import { install as installDining } from './dining.js';
@@ -49,17 +50,17 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
       const bar = document.createElement('div');
       bar.className = 'update-bar';
       const text = document.createElement('span');
-      text.textContent = 'A new version of TX360 is ready.';
+      text.textContent = tr('A new version of TX360 is ready.');
       const go = document.createElement('button');
       go.className = 'update-bar__go';
-      go.textContent = 'Refresh';
+      go.textContent = tr('Refresh');
       /* Not automatic: somebody may be halfway through a bill, and taking
          the screen out from under them would lose it. */
       go.addEventListener('click', () => { location.reload(); });
       const later = document.createElement('button');
       later.className = 'update-bar__later';
-      later.textContent = 'Later';
-      later.setAttribute('aria-label', 'Dismiss');
+      later.textContent = tr('Later');
+      later.setAttribute('aria-label', tr('Dismiss'));
       later.addEventListener('click', () => { bar.remove(); });
       bar.append(text, go, later);
       document.body.appendChild(bar);

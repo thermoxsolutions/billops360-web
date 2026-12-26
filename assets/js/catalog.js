@@ -5,6 +5,7 @@
  *************************************************************************/
 
 import { api, onApi } from './api.js';
+import * as photos from './photos.js';
 import { t as tr } from './i18n.js';
 import * as localdb from './localdb.js';
 import { refresh as syncRefresh } from './sync.js';
@@ -122,6 +123,11 @@ async function renderProducts(mount, params, ctx) {
   function drawProducts() {
     loadProducts();
     clear(body).appendChild(table([
+      { label: '', get: (p) => {
+          const src = photos.photoFor(p.product_id);
+          return src ? el('img', { class: 'cell-thumb', src, alt: '', loading: 'lazy' })
+                     : el('span', { class: 'cell-thumb cell-thumb--none' });
+        } },
       { label: tr('Name'), key: 'name', class: 'is-strong' },
       { label: tr('SKU'), get: (p) => p.sku || '\u2014' },
       { label: tr('Category'), get: (p) => p.category || '\u2014' },
@@ -401,11 +407,81 @@ function productDialog(existing, onSave) {
         if (res && res.product) {
           try { await localdb.upsert('products', res.product, 'product_id'); } catch (e) { /* the pull will carry it */ }
         }
+        const savedId = (res && res.product && res.product.product_id) || p.product_id;
+        if (savedId && (pendingPhoto || photoCleared)) {
+          try {
+            if (pendingPhoto) {
+              await api.request('photo_save', { product_id: savedId,
+                                                data: pendingPhoto.data, mime: pendingPhoto.mime });
+              await photos.adopt(savedId, pendingPhoto);
+            } else {
+              await photos.remove(savedId);
+            }
+          } catch (err) {
+            /* The product itself is saved; say what did not happen rather
+               than letting a failed picture look like a failed save. */
+            toastErr(tr('Saved, but the picture did not: {why}', { why: err.message }));
+          }
+        }
         toastOk(existing ? tr('Product updated.') : tr('Product added.'));
         close(true); onSave();
       } catch (err) { showErr(error, err.message); }
     }
   });
+
+  /* The picture. Chosen here, shrunk on this device, and only then sent -
+     a camera photo is two or three megabytes and has no business
+     travelling or being stored at that size. For a product that does not
+     exist yet the file is held until the save has given it an id. */
+  let pendingPhoto = null;
+  let photoCleared = false;
+  const picker = el('input', { type: 'file', accept: 'image/*', style: 'display:none' });
+  const shot = el('img', { class: 'photo-pick__img', alt: '' });
+  const empty = el('div', { class: 'photo-pick__empty' }, [icon('image', 22)]);
+  const sizeNote = el('p', { class: 'photo-pick__note' });
+
+  function showPhoto(src, note) {
+    if (src) { shot.src = src; shot.style.display = 'block'; empty.style.display = 'none'; }
+    else { shot.removeAttribute('src'); shot.style.display = 'none'; empty.style.display = 'flex'; }
+    sizeNote.textContent = note || '';
+    removeBtn.style.display = src ? '' : 'none';
+    pickBtn.textContent = src ? tr('Change picture') : tr('Add a picture');
+  }
+
+  const pickBtn = el('button', { class: 'btn btn--sm', type: 'button',
+                                 onClick: () => picker.click() });
+  const removeBtn = el('button', {
+    class: 'btn btn--sm btn--ghost', type: 'button', text: tr('Remove'),
+    onClick: () => { pendingPhoto = null; photoCleared = true; showPhoto(null); }
+  });
+
+  picker.addEventListener('change', async () => {
+    const file = picker.files && picker.files[0];
+    picker.value = '';
+    if (!file) return;
+    try {
+      const small = await photos.shrink(file);
+      pendingPhoto = small;
+      photoCleared = false;
+      showPhoto('data:' + small.mime + ';base64,' + small.data,
+                tr('{kb} KB after shrinking', { kb: Math.max(1, Math.round(small.bytes / 1024)) }));
+    } catch (err) { toastErr(err.message); }
+  });
+
+  appendAll(body, [
+    el('div', { class: 'photo-pick' }, [
+      el('div', { class: 'photo-pick__frame' }, [shot, empty]),
+      el('div', { class: 'photo-pick__side' }, [
+        el('p', { class: 'photo-pick__title', text: tr('Picture') }),
+        el('p', { class: 'photo-pick__help',
+                  text: tr('Helps anyone find this on the billing screen. Shrunk on this phone before it is sent.') }),
+        el('div', { class: 'btn-row' }, [pickBtn, removeBtn]),
+        sizeNote, picker
+      ])
+    ])
+  ]);
+
+  showPhoto(existing ? photos.photoFor(p.product_id) : null);
 
   modal({ title: existing ? 'Product edit' : tr('New product'), body, width: '680px', actions });
 }

@@ -5180,3 +5180,159 @@ function runSelfTest() {
   console.log(failures.length ? ('FAILED:\n' + failures.join('\n')) : 'ALL SELF-TESTS PASSED');
   return result;
 }
+
+/* =========================================================================
+ * Item pictures
+ * -------------------------------------------------------------------------
+ * A picture of the item is the fastest way for somebody who cannot read
+ * the list quickly to find the right row, and on a crowded counter it is
+ * faster than any amount of searching.
+ *
+ * The weight is the whole problem. A phone camera makes two or three
+ * megabytes, which is far too much to hold for every item of every shop,
+ * and far too much to send down to a phone on a shop's connection. So the
+ * phone shrinks it to a thumbnail before it is ever sent, and the server
+ * refuses anything that arrives larger: a picture that would be expensive
+ * never reaches storage in the first place.
+ *
+ * Devices ask for the index - the product ids and a hash each - which is a
+ * few bytes a row, and then fetch only the pictures whose hash they do not
+ * already hold. Opening the catalogue on a phone that is up to date costs
+ * one small request and no pictures at all.
+ * ===================================================================== */
+
+/**
+ * A short fingerprint of the picture, used only to tell one version from
+ * another. Nothing secret depends on it, so a cheap rolling hash is the
+ * right tool: hashSecret_ is deliberately slow and would turn a sync of
+ * five hundred pictures into a stall.
+ */
+function photoHash_(text) {
+  var h1 = 0x811c9dc5, h2 = 0x01000193;
+  for (var i = 0; i < text.length; i++) {
+    var c = text.charCodeAt(i);
+    h1 = (h1 ^ c) >>> 0;
+    h1 = (h1 * 16777619) >>> 0;
+    h2 = (h2 + c * (i + 1)) >>> 0;
+  }
+  return ('00000000' + h1.toString(16)).slice(-8)
+       + ('00000000' + h2.toString(16)).slice(-8)
+       + '-' + text.length;
+}
+
+/** The most a stored thumbnail may weigh, before base64 expands it. */
+var PHOTO_MAX_BYTES = 60 * 1024;
+
+/** How many pictures one fetch may carry, so a reply stays a sane size. */
+var PHOTO_FETCH_MAX = 24;
+
+/** ACTION photo_save - keep a thumbnail against a product. */
+function api_photoSave_(payload, ctx) {
+  requireFields_(payload, ['product_id', 'data']);
+  var repo = ctx.repo;
+  var productId = str_(payload.product_id);
+  if (!repo.findRow(TT.PRODUCTS, 'product_id', productId)) {
+    throw appError_(CODE.VALIDATION_ERROR, 'Product not found.');
+  }
+
+  var data = str_(payload.data);
+  /* Accept a data URL or the bare base64, because both are easy to send
+     by accident and neither is wrong. */
+  var comma = data.indexOf(',');
+  if (data.slice(0, 5) === 'data:' && comma > -1) data = data.slice(comma + 1);
+  data = data.replace(/\s/g, '');
+  if (!data) throw appError_(CODE.VALIDATION_ERROR, 'The picture is empty.');
+  if (!/^[A-Za-z0-9+/=]+$/.test(data)) {
+    throw appError_(CODE.VALIDATION_ERROR, 'The picture is not in a format the server can read.');
+  }
+
+  /* base64 carries three bytes in every four characters. */
+  var bytes = Math.floor(data.length * 3 / 4);
+  if (bytes > PHOTO_MAX_BYTES) {
+    throw appError_(CODE.VALIDATION_ERROR,
+      'That picture is ' + Math.round(bytes / 1024) + ' KB. The limit is '
+      + Math.round(PHOTO_MAX_BYTES / 1024) + ' KB - the app shrinks pictures before sending, '
+      + 'so this one looks like it was sent whole.');
+  }
+
+  /* oneOf_ upper-cases, which is right for CASH and UPI and wrong for a
+     MIME type, so this checks the list itself. */
+  var mime = str_(payload.mime || 'image/jpeg').toLowerCase();
+  if (['image/jpeg', 'image/png', 'image/webp'].indexOf(mime) === -1) {
+    throw appError_(CODE.VALIDATION_ERROR,
+      'The picture must be a JPEG, PNG or WebP.');
+  }
+  var row = {
+    product_id: productId,
+    hash: photoHash_(data),
+    mime: mime,
+    bytes: bytes,
+    data: data,
+    updated_at: nowIso_(ctx.now),
+    updated_by: str_(ctx.session && ctx.session.full_name)
+  };
+  var at = repo.findRow(TT.PHOTOS, 'product_id', productId);
+  if (at) repo.updateRow(TT.PHOTOS, at, row);
+  else repo.append(TT.PHOTOS, row);
+
+  invalidateTenantCache_(ctx.tenant_id, 'products');
+  tenantAudit_(ctx, { module: 'INVENTORY', action: 'PHOTO_SAVE', entity: 'PRODUCT',
+                      entity_id: productId, new_value: Math.round(bytes / 1024) + ' KB' });
+  return ok_({ product_id: productId, hash: row.hash, bytes: bytes }, {}, 'Picture saved.');
+}
+
+/** ACTION photo_delete - take the picture off a product. */
+function api_photoDelete_(payload, ctx) {
+  requireFields_(payload, ['product_id']);
+  var repo = ctx.repo;
+  var productId = str_(payload.product_id);
+  if (!repo.findRow(TT.PHOTOS, 'product_id', productId)) {
+    return ok_({ product_id: productId }, {}, 'There was no picture to remove.');
+  }
+  repo.deleteWhere(TT.PHOTOS, 'product_id', productId);
+  invalidateTenantCache_(ctx.tenant_id, 'products');
+  tenantAudit_(ctx, { module: 'INVENTORY', action: 'PHOTO_DELETE', entity: 'PRODUCT',
+                      entity_id: productId });
+  return ok_({ product_id: productId }, {}, 'Picture removed.');
+}
+
+/**
+ * ACTION photo_index - which products have a picture, and which version.
+ * Ids and hashes only. This is what a device asks on every sync, so it
+ * has to stay small enough that asking costs nothing.
+ */
+function api_photoIndex_(payload, ctx) {
+  var rows = ctx.repo.readAll(TT.PHOTOS);
+  var out = [];
+  var total = 0;
+  for (var i = 0; i < rows.length; i++) {
+    out.push({ product_id: str_(rows[i].product_id), hash: str_(rows[i].hash),
+               bytes: num_(rows[i].bytes) });
+    total += num_(rows[i].bytes);
+  }
+  return ok_({ photos: out, count: out.length, total_bytes: total });
+}
+
+/**
+ * ACTION photo_fetch - the pictures a device says it does not have.
+ * Capped per call so one reply cannot grow to something a phone on a
+ * shop's connection will struggle to receive.
+ */
+function api_photoFetch_(payload, ctx) {
+  var ids = payload && payload.product_ids;
+  if (!Array.isArray(ids) || !ids.length) {
+    throw appError_(CODE.VALIDATION_ERROR, 'Ask for at least one product.');
+  }
+  if (ids.length > PHOTO_FETCH_MAX) ids = ids.slice(0, PHOTO_FETCH_MAX);
+
+  var repo = ctx.repo;
+  var out = [];
+  for (var i = 0; i < ids.length; i++) {
+    var row = repo.findOne(TT.PHOTOS, 'product_id', str_(ids[i]));
+    if (!row) continue;
+    out.push({ product_id: str_(row.product_id), hash: str_(row.hash),
+               mime: str_(row.mime) || 'image/jpeg', bytes: num_(row.bytes),
+               data: str_(row.data) });
+  }
+  return ok_({ photos: out, count: out.length, more: ids.length >= PHOTO_FETCH_MAX });
+}

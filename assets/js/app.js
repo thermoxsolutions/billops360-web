@@ -18,6 +18,7 @@ import {
 } from './core.js';
 import { icon } from './icons.js';
 import * as localdb from './localdb.js';
+import * as photos from './photos.js';
 import { configureSync, syncNow, startAutoSync, syncState, refresh as syncRefresh } from './sync.js';
 import { renderLogin, initAuth, logout, forceChangePassword } from './auth.js';
 import { renderStaffPicker, pinUsedHere } from './device.js';
@@ -772,11 +773,19 @@ async function warmCache() {
     }
   });
   await localdb.hydrate();
+  /* The pictures this device already holds, so a catalogue opens with
+     them in place rather than filling in afterwards. */
+  await photos.hydrate().catch(() => {});
 
   /* Whatever the device already holds is used immediately; the refresh
      happens behind the screen the person is already looking at. */
   const held = localdb.whole('settings');
   if (held && held.settings) setSettings(held.settings);
+
+  /* Pictures come down behind everything else and never hold anything up.
+     Only what this device is missing is asked for, so on an up-to-date
+     phone this is one small request and nothing else. */
+  photos.sync().catch(() => {});
 
   syncNow({ manual: false }).then(() => {
     const fresh = localdb.whole('settings');
