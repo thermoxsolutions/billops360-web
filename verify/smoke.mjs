@@ -255,7 +255,7 @@ const RESPONSES = {
                         { user_id: 'U2', full_name: 'Pooja Singh', role: 'CASHIER' }] },
   /* The same shape a password sign-in returns. Without the tenant the app
      has no modules, no business name and no Dining in the sidebar. */
-  pin_sign_in: { session_token: 'WAITERTOK',
+  device_sign_in: { session_token: 'WAITERTOK',
                  user: { user_id: 'U1', full_name: 'Ravi Kumar', role: 'WAITER' },
                  tenant: TENANT, access: ACCESS, landing: 'DINING',
                  must_reset: false, is_super_admin: false },
@@ -412,7 +412,7 @@ check('the routes map was generated and is not empty',
       Object.keys(mods.routes.ROUTES).length > 100,
       String(Object.keys(mods.routes.ROUTES).length));
 for (const action of ['login', 'bill_create', 'kot_create', 'tables_list',
-                      'settings_get', 'pin_sign_in', 'shop_staff', 'delivery_list']) {
+                      'settings_get', 'device_sign_in', 'shop_staff', 'delivery_list']) {
   check(`the UI knows who may call ${action}`,
         !!mods.routes.ROUTES[action], 'missing from routes.js');
 }
