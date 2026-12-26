@@ -56,9 +56,26 @@ jobs:
             echo "::error::described in android/README.md and run this again."
             exit 1
           fi
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/release.jks"
           test -s "$RUNNER_TEMP/release.jks" \
             || { echo "::error::The keystore secret did not decode to a file."; exit 1; }
+
+          # Which of the two secrets is wrong is worth knowing before
+          # anything else, because they fail in the same way: a keystore
+          # pasted short decodes into a file that no password will open,
+          # and that reads exactly like a mistyped password. The expected
+          # fingerprint is the file's own, not a secret - the key inside
+          # is encrypted by its password regardless.
+          got=$(sha256sum "$RUNNER_TEMP/release.jks" | cut -d' ' -f1)
+          want=6f7b3797afb0c2e4793d26c0848270348fa3964e25a9b4d153694ae70c2e3d08
+          echo "keystore: $(stat -c%s "$RUNNER_TEMP/release.jks") bytes, sha256 $got"
+          if [ "$got" != "$want" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 is not the keystore this build expects."
+            echo "::error::It should decode to 4464 bytes. Copy the whole single line"
+            echo "::error::from the setup file again - it is long and easily cut short."
+            exit 1
+          fi
+          echo "keystore: matches the one this build was set up with"
 
       - name: Build
         working-directory: android
