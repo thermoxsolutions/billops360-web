@@ -1,0 +1,145 @@
+<style>
+.txc-wrap{background:#0d0d0d;color:#efe9e0;font-family:Manrope,"Odoo Unicode Support Noto",system-ui,sans-serif;padding:72px 20px;position:relative;z-index:1}
+.txc-wrap *{box-sizing:border-box}
+.txc-inner{max-width:1180px;margin:0 auto}
+.txc-head{text-align:center;max-width:720px;margin:0 auto 42px}
+.txc-eyebrow{display:inline-block;font-size:12px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:#e33a07;border:1px solid rgba(227,58,7,.45);border-radius:999px;padding:6px 16px;margin-bottom:18px}
+.txc-h2{font-size:clamp(28px,4vw,42px);line-height:1.15;font-weight:800;margin:0 0 14px;color:#fff;letter-spacing:-.02em}
+.txc-sub{font-size:16px;line-height:1.65;margin:0;color:rgba(239,233,224,.72)}
+.txc-sub strong{color:#fff;font-weight:700}
+
+.txc-label{font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:rgba(239,233,224,.5);margin-bottom:18px}
+.txc-label-center{text-align:center}
+.txc-label-gap{margin-top:46px}
+
+.txc-prints{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.txc-print{display:flex;flex-direction:column;border:1px solid rgba(255,255,255,.12);border-radius:20px;background:rgba(255,255,255,.035);overflow:hidden;text-decoration:none;color:inherit;transition:border-color .18s,background .18s,transform .18s}
+.txc-print:hover{border-color:#e33a07;background:rgba(227,58,7,.07);transform:translateY(-3px);color:inherit;text-decoration:none}
+.txc-shot{display:flex;align-items:center;justify-content:center;background:#fff;padding:22px;min-height:230px}
+.txc-shot img{max-width:100%;max-height:200px;height:auto;width:auto;display:block;object-fit:contain}
+.txc-pbody{display:flex;flex-direction:column;flex:1;padding:20px 22px 22px}
+.txc-ptitle{display:block;font-size:21px;font-weight:800;color:#fff;margin-bottom:6px}
+.txc-dim{font-weight:600;color:rgba(239,233,224,.55);font-size:16px}
+.txc-dim2{font-weight:700;color:rgba(239,233,224,.65);font-size:15px}
+.txc-pdesc{display:block;font-size:14px;line-height:1.5;color:rgba(239,233,224,.62);margin-bottom:18px}
+.txc-pfoot{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:auto}
+.txc-price{font-size:24px;font-weight:800;color:#e33a07;white-space:nowrap}
+.txc-go{font-size:11.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#fff;background:#e33a07;border-radius:999px;padding:8px 16px;white-space:nowrap}
+.txc-note{text-align:center;font-size:13.5px;color:rgba(239,233,224,.5);margin:18px 0 0;line-height:1.6}
+
+.txc-plans{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.txc-plan{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;padding:30px 18px 22px;border:1px solid rgba(255,255,255,.12);border-radius:18px;background:rgba(255,255,255,.03);text-decoration:none;color:inherit;transition:border-color .18s,background .18s,transform .18s}
+.txc-plan:hover{border-color:#e33a07;background:rgba(227,58,7,.07);transform:translateY(-3px);color:inherit;text-decoration:none}
+.txc-plan-best{border-color:rgba(227,58,7,.6);background:rgba(227,58,7,.1)}
+.txc-tag{position:absolute;top:-11px;left:50%;transform:translateX(-50%);font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;padding:5px 12px;border-radius:999px;white-space:nowrap}
+.txc-tag-save{background:#74bcc5;color:#0d0d0d}
+.txc-tag-best{background:#e33a07;color:#fff}
+.txc-planname{display:block;font-size:15px;font-weight:700;color:rgba(239,233,224,.78);margin-bottom:8px}
+.txc-planprice{display:block;font-size:34px;font-weight:800;color:#fff;line-height:1;letter-spacing:-.02em}
+.txc-planper{display:block;font-size:13px;color:rgba(239,233,224,.55);margin:8px 0 20px}
+.txc-planbtn{display:block;width:100%;margin-top:auto;font-size:12.5px;font-weight:800;padding:11px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.25);color:#fff}
+.txc-planbtn-best{background:#e33a07;border-color:#e33a07}
+
+.txc-foot{text-align:center;font-size:14px;line-height:1.75;color:rgba(239,233,224,.6);margin:34px auto 0;max-width:740px}
+.txc-foot a{color:#e33a07;font-weight:700;text-decoration:none;white-space:nowrap}
+.txc-foot a:hover{text-decoration:underline}
+
+@media(max-width:991px){
+ .txc-plans{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+}
+@media(max-width:575px){
+ .txc-wrap{padding:52px 16px}
+ .txc-prints{grid-template-columns:1fr}
+ .txc-plans{grid-template-columns:1fr}
+ .txc-shot{min-height:190px}
+ .txc-planprice{font-size:30px}
+}
+</style>
+<section class="txc-wrap">
+  <div class="txc-inner">
+
+    <div class="txc-head">
+      <span class="txc-eyebrow">Printer&nbsp;+&nbsp;Software</span>
+      <h2 class="txc-h2">Your complete billing setup, from one place</h2>
+      <p class="txc-sub">A thermal printer and <strong>BillOps360</strong> billing software together &mdash; GST invoices, stock, daily reports and bills sent on WhatsApp. Works on mobile, tablet and computer.</p>
+    </div>
+
+    <div class="txc-label txc-label-center">Step 1 &middot; Choose your printer</div>
+
+    <div class="txc-prints">
+
+      <a class="txc-print" target="_blank" rel="noopener"
+         href="https://wa.me/917070372411?text=Hi%20ThermoX%2C%20I%20want%20details%20about%20the%202%20Inch%20(58mm)%20thermal%20printer%20%E2%80%93%20%E2%82%B92%2C999.">
+        <span class="txc-shot"><img src="https://thermoxsolutions.github.io/billops360-web/assets/img/printer-2inch.jpg" alt="2 inch 58mm thermal receipt printer" loading="lazy"></span>
+        <span class="txc-pbody">
+          <span class="txc-ptitle">2 Inch <span class="txc-dim">&middot; 58&nbsp;mm</span></span>
+          <span class="txc-pdesc">Kirana stores, chai shops, pharmacies and small counters</span>
+          <span class="txc-pfoot">
+            <span class="txc-price">&#8377;2,999</span>
+            <span class="txc-go">Enquire</span>
+          </span>
+        </span>
+      </a>
+
+      <a class="txc-print" target="_blank" rel="noopener"
+         href="https://wa.me/917070372411?text=Hi%20ThermoX%2C%20I%20want%20details%20about%20the%203%20Inch%20(80mm)%20thermal%20printer.">
+        <span class="txc-shot"><img src="https://www.thermoxsolutions.in/web/image/product.template/2/image_512/Thermal%20Printer" alt="3 inch 80mm thermal receipt printer" loading="lazy"></span>
+        <span class="txc-pbody">
+          <span class="txc-ptitle">3 Inch <span class="txc-dim">&middot; 80&nbsp;mm</span></span>
+          <span class="txc-pdesc">Restaurants, supermarkets and high-volume billing counters</span>
+          <span class="txc-pfoot">
+            <span class="txc-price">&#8377;3,999<span class="txc-dim2">&nbsp;&ndash;&nbsp;&#8377;8,999</span></span>
+            <span class="txc-go">Enquire</span>
+          </span>
+        </span>
+      </a>
+
+    </div>
+
+    <p class="txc-note">Printing up to 300&nbsp;mm/sec &middot; No ink or toner, ever &middot; USB &amp; Bluetooth &middot; Works with the BillOps360 Android app</p>
+
+    <div class="txc-label txc-label-center txc-label-gap">Step 2 &middot; Choose your BillOps360 plan</div>
+
+    <div class="txc-plans">
+
+      <a class="txc-plan" target="_blank" rel="noopener"
+         href="https://wa.me/917070372411?text=Hi%20ThermoX%2C%20I%20want%20the%20BillOps360%201%20Month%20plan%20%E2%80%93%20%E2%82%B9499.">
+        <span class="txc-planname">1 Month</span>
+        <span class="txc-planprice">&#8377;499</span>
+        <span class="txc-planper">Try it out first</span>
+        <span class="txc-planbtn">Enquire on WhatsApp</span>
+      </a>
+
+      <a class="txc-plan" target="_blank" rel="noopener"
+         href="https://wa.me/917070372411?text=Hi%20ThermoX%2C%20I%20want%20the%20BillOps360%201%20Year%20plan%20%E2%80%93%20%E2%82%B91%2C999.">
+        <span class="txc-planname">1 Year</span>
+        <span class="txc-planprice">&#8377;1,999</span>
+        <span class="txc-planper">&#8377;167 per month</span>
+        <span class="txc-planbtn">Enquire on WhatsApp</span>
+      </a>
+
+      <a class="txc-plan" target="_blank" rel="noopener"
+         href="https://wa.me/917070372411?text=Hi%20ThermoX%2C%20I%20want%20the%20BillOps360%202%20Year%20plan%20%E2%80%93%20%E2%82%B93%2C499.">
+        <span class="txc-tag txc-tag-save">Save &#8377;499</span>
+        <span class="txc-planname">2 Years</span>
+        <span class="txc-planprice">&#8377;3,499</span>
+        <span class="txc-planper">&#8377;146 per month</span>
+        <span class="txc-planbtn">Enquire on WhatsApp</span>
+      </a>
+
+      <a class="txc-plan txc-plan-best" target="_blank" rel="noopener"
+         href="https://wa.me/917070372411?text=Hi%20ThermoX%2C%20I%20want%20the%20BillOps360%20Lifetime%20plan%20%E2%80%93%20%E2%82%B94%2C999.">
+        <span class="txc-tag txc-tag-best">Most popular</span>
+        <span class="txc-planname">Lifetime</span>
+        <span class="txc-planprice">&#8377;4,999</span>
+        <span class="txc-planper">Pay once, use forever</span>
+        <span class="txc-planbtn txc-planbtn-best">Enquire on WhatsApp</span>
+      </a>
+
+    </div>
+
+    <p class="txc-foot">Every plan includes GST invoicing, stock &amp; expiry tracking, daily sales reports and sending bills on WhatsApp.<br>
+      Not sure what suits your shop? WhatsApp <a href="https://wa.me/917070372411?text=Hi%20ThermoX%2C%20please%20help%20me%20choose%20a%20printer%20and%20plan%20for%20my%20shop." target="_blank" rel="noopener">+91&nbsp;70703&nbsp;72411</a> or call <a href="tel:+919934408002">+91&nbsp;99344&nbsp;08002</a>.</p>
+
+  </div>
+</section>
