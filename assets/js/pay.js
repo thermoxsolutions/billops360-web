@@ -1,5 +1,5 @@
 /*************************************************************************
- * BillOps360 - pay.js
+ * TX360 - pay.js
  * -----------------------------------------------------------------------
  * Paying for a plan.
  *
@@ -70,7 +70,7 @@ export async function buyPlan(plan, { shop, onDone } = {}) {
       /* Paise, which is the only unit the gateway accepts. */
       amount: Math.round(Number(order.amount_inr || 0) * 100),
       currency: 'INR',
-      name: (shop && shop.business_name) || 'BillOps360',
+      name: (shop && shop.business_name) || 'TX360',
       description: order.plan_name || plan.plan_name || plan.plan_code,
       order_id: order.gateway_order_id,
       prefill: {

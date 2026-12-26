@@ -1,6 +1,6 @@
 ### Download
 
-**[BillOps360.apk](https://github.com/thermoxsolutions/billops360-web/releases/latest/download/BillOps360.apk)** — open this on the phone itself.
+**[TX360.apk](https://github.com/thermoxsolutions/billops360-web/releases/latest/download/TX360.apk)** — open this on the phone itself.
 
 Android will ask whether to allow installing from the browser, because this
 does not come from the Play Store. Allow it for that browser once.
@@ -10,7 +10,7 @@ your phone's.** It was built as a debug version, signed with
 the test key that ships inside the Android SDK. Realme, Poco and anything
 else running ColorOS or HyperOS refuse such a file, and report it as the
 package installer crashing rather than as anything about the file. From
-1.0.2 it is a proper release, signed with BillOps360's own key.
+1.0.2 it is a proper release, signed with TX360's own key.
 
 1.0.2 still would not install, for a second and quite separate reason: the
 key was 4096 bits, which makes the signing tool choose SHA-512 for the v2

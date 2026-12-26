@@ -1,5 +1,5 @@
 /*******************************************************************************
- * BillOps360 — Code_Master.gs
+ * TX360 — Code_Master.gs
  * -----------------------------------------------------------------------------
  * Platform layer. Everything that lives in MASTER_REGISTRY_SHEET.
  *

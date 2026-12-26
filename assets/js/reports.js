@@ -1,5 +1,5 @@
 /*************************************************************************
- * BillOps360 - reports.js
+ * TX360 - reports.js
  * -----------------------------------------------------------------------
  * Dashboard, GST summary, shift X/Z report, exports aur Claude report pack.
  *
@@ -916,7 +916,7 @@ async function renderReports(mount, params, ctx) {
                 /* There is no Drive folder behind this, so the copy
                    travels back with the answer and is saved here. */
                 if (data && data.export) {
-                  download(data.file_name || `billops360-backup-${todayStr()}.json`,
+                  download(data.file_name || `tx360-backup-${todayStr()}.json`,
                            JSON.stringify(data.export, null, 2), 'application/json');
                   toastOk(tr('Backup saved to this device.'));
                   return;
@@ -954,7 +954,7 @@ async function renderReports(mount, params, ctx) {
         toastErr(tr('The export could not be prepared.'));
         return;
       }
-      download(data.filename || `billops360-export-${todayStr()}.json`,
+      download(data.filename || `tx360-export-${todayStr()}.json`,
                JSON.stringify(data.export, null, 2), 'application/json');
       toastOk(tr('Export downloaded.'));
     } catch (err) { toastErr(err.message); }

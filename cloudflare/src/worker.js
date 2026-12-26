@@ -1,5 +1,5 @@
 /**
- * BillOps360 on Cloudflare Workers.
+ * TX360 on Cloudflare Workers.
  *
  * One Durable Object per shop. Each one owns a SQLite database holding
  * that shop's own tables and its rows of the master tables, so a

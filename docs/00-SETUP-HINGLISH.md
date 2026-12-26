@@ -31,7 +31,7 @@ Poore setup mein aapko **sirf 2 lines edit** karni hain aur **ek hi function Run
    *(Jis account se login karenge, saari tenant sheets usi ke Drive mein banengi. Baad mein
    badalna mushkil hai — isliye shuru mein hi sahi account chuniye.)*
 3. Left side mein **+ New project** par click kariye.
-4. Upar `Untitled project` likha hai — uspar click karke naam rakhiye: **`BillOps360 Backend`** → Rename.
+4. Upar `Untitled project` likha hai — uspar click karke naam rakhiye: **`TX360 Backend`** → Rename.
 
 ---
 
@@ -129,7 +129,7 @@ access maang rahi hai.
 > ke public app store mein verify nahi karwaya — jiski zaroorat hi nahi hai.
 
 - Neeche-baayein **Advanced** par click kariye
-- Phir **Go to BillOps360 Backend (unsafe)** par click kariye
+- Phir **Go to TX360 Backend (unsafe)** par click kariye
 - Apna account chuniye → **Allow**
 
 Script ye 5 cheezein maangegi (saari zaroori hain):
@@ -278,7 +278,7 @@ https://script.google.com/macros/s/AKfycbx.../exec?action=health
 Ye dikhna chahiye:
 
 ```json
-{"ok":true,"code":"OK","message":"","data":{"app":"BillOps360","version":"1.0.0",
+{"ok":true,"code":"OK","message":"","data":{"app":"TX360","version":"1.0.0",
 "server_time":"2026-12-22T18:54:41","tz":"Asia/Kolkata","configured":true},"meta":{}}
 ```
 
@@ -394,7 +394,7 @@ Phase 2 mein sirf ek file mein ye URL daalna hoga:
 window.APP_CONFIG = {
   API_BASE_URL: 'https://script.google.com/macros/s/AKfycbx.../exec',
   APP_ENV: 'prod',
-  APP_NAME: 'BillOps360'
+  APP_NAME: 'TX360'
 };
 ```
 

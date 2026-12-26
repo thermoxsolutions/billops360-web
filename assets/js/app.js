@@ -1,5 +1,5 @@
 /*************************************************************************
- * BillOps360 - app.js
+ * TX360 - app.js
  * -----------------------------------------------------------------------
  * App ka shell: boot, routing, nav, access banners aur keyboard shortcuts.
  * Har module sirf ek `render(mount)` function export karta hai.
@@ -223,7 +223,7 @@ function cycleLang() {
 function paintStaticText() {
   const pill = $('#offline-pill');
   if (pill) pill.textContent = tr('No internet - entries are being saved');
-  document.title = tr('BillOps360 - Billing & Operations');
+  document.title = tr('TX360 - Billing & Operations');
 }
 
 export function rerenderForLanguage() {

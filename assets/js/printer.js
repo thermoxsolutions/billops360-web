@@ -516,7 +516,7 @@ export function queued(job) {
 async function writeAndroid(bytes, address) {
   const bridge = androidBridge();
   if (!bridge) {
-    throw new Error(tr('This printer needs the BillOps360 Android app.'));
+    throw new Error(tr('This printer needs the TX360 Android app.'));
   }
   if (!address) {
     throw new Error(tr('That printer has no address. Open Settings \u203A Printers and choose it again.'));

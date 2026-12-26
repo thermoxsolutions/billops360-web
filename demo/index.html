@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BillOps360 — try the billing screen</title>
+<title>TX360 — try the billing screen</title>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box}
@@ -111,13 +111,13 @@ body{font-family:Manrope,system-ui,sans-serif;color:#eafff7;-webkit-font-smoothi
 <div class="d-app">
   <div class="d-top">
     <div class="d-dots"><i></i><i></i><i></i></div>
-    <span class="d-ttl">BillOps360 &middot; Billing</span>
+    <span class="d-ttl">TX360 &middot; Billing</span>
     <span class="d-live"><b></b>Live demo</span>
   </div>
 
   <div class="d-body">
     <div class="d-side">
-      <div class="d-brand"><div class="d-logo">B</div><div><div class="d-bn">BillOps360</div><div class="d-bs">Billing &amp; Operations</div></div></div>
+      <div class="d-brand"><div class="d-logo">B</div><div><div class="d-bn">TX360</div><div class="d-bs">Billing &amp; Operations</div></div></div>
       <ul class="d-nav">
         <li class="on"><s></s>New Bill</li><li><s></s>Dashboard</li><li><s></s>Dine-in</li>
         <li><s></s>Takeaway</li><li><s></s>Delivery</li><li><s></s>Parking</li><li><s></s>Reports</li>
@@ -260,7 +260,7 @@ body{font-family:Manrope,system-ui,sans-serif;color:#eafff7;-webkit-font-smoothi
       + '<div class="d-f"><label>City</label><input id="fCity" type="text" placeholder="Optional"></div>'
       + '<button class="d-go" id="fGo" type="button"><svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38a9.9 9.9 0 004.79 1.22h.01c5.46 0 9.9-4.45 9.9-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0012.04 2zm0 18.15c-1.48 0-2.93-.4-4.2-1.15l-.3-.18-3.12.82.83-3.04-.2-.31a8.2 8.2 0 01-1.26-4.38c0-4.54 3.7-8.23 8.25-8.23 2.2 0 4.27.86 5.83 2.42a8.19 8.19 0 012.41 5.82c0 4.54-3.7 8.23-8.24 8.23z"/></svg>Send on WhatsApp</button>'
       + '<button class="d-back" id="fBack" type="button">Back to the demo</button>'
-      + '<p class="d-note">We will only use your number to contact you about BillOps360.</p>';
+      + '<p class="d-note">We will only use your number to contact you about TX360.</p>';
     $('sheet').classList.add('on');
     setTimeout(function(){ try { $('fName').focus(); } catch(e){} }, 60);
     $('fBack').onclick = function(){ $('sheet').classList.remove('on'); };
@@ -281,7 +281,7 @@ body{font-family:Manrope,system-ui,sans-serif;color:#eafff7;-webkit-font-smoothi
     if (!ok) { sendH(); return; }
 
     var shop = $('fShop').value.trim(), city = $('fCity').value.trim();
-    var msg = 'Hi ThermoX, I tried the BillOps360 demo on your website and I am interested.'
+    var msg = 'Hi ThermoX, I tried the TX360 demo on your website and I am interested.'
       + '\n\nName: ' + nm
       + '\nMobile: ' + ph
       + (shop ? '\nShop: ' + shop : '')

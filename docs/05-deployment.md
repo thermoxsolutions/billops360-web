@@ -7,7 +7,7 @@ Everything here is free. Total time: about 15 minutes.
 ## A. Create the Apps Script project
 
 1. Go to **https://script.google.com** → **New project**.
-2. Rename it `BillOps360 Backend`.
+2. Rename it `TX360 Backend`.
 3. **Project Settings** (gear icon) → tick **"Show appsscript.json manifest file in editor"**.
 4. In the editor, create these four files and paste the matching repo file into each:
 
@@ -45,7 +45,7 @@ table, is in **`docs/00-SETUP-HINGLISH.md`**.
 ### Manual route — the same four steps, run individually
 
 In the editor's function dropdown, pick the function, press **Run**, and approve the OAuth
-consent screen the first time (choose **Advanced → Go to BillOps360 Backend (unsafe)** — this
+consent screen the first time (choose **Advanced → Go to TX360 Backend (unsafe)** — this
 is your own script asking for access to your own Drive).
 
 ### 1. `setupMasterPlatform()`
@@ -149,7 +149,7 @@ You should see `{"ok":true,"code":"OK",...,"configured":true}`.
 window.APP_CONFIG = {
   API_BASE_URL: 'https://script.google.com/macros/s/AKfy…/exec',
   APP_ENV: 'prod',
-  APP_NAME: 'BillOps360'
+  APP_NAME: 'TX360'
 };
 ```
 

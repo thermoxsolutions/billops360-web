@@ -1,5 +1,5 @@
 /*************************************************************************
- * BillOps360 - consts.js  (AUTO-GENERATED - do not edit by hand)
+ * TX360 - consts.js  (AUTO-GENERATED - do not edit by hand)
  * -----------------------------------------------------------------------
  * Backend ke Code_Config.gs se nikale gaye constants, taaki dropdowns aur
  * validation dono taraf bilkul same rahein.

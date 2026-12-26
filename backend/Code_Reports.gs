@@ -1,5 +1,5 @@
 /*************************************************************************
- * BillOps360 - Code_Reports.gs
+ * TX360 - Code_Reports.gs
  * -----------------------------------------------------------------------
  * The reporting layer. Everything a shopkeeper, an accountant or a CA
  * actually asks for, built on the same repository reads as the rest of the

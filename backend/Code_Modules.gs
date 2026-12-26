@@ -1,5 +1,5 @@
 /*******************************************************************************
- * BillOps360 — Code_Modules.gs
+ * TX360 — Code_Modules.gs
  * -----------------------------------------------------------------------------
  * Business layer. Everything that lives inside a TENANT's own spreadsheet.
  *

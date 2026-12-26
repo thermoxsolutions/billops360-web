@@ -1,4 +1,4 @@
-# BillOps360 on Cloudflare Workers
+# TX360 on Cloudflare Workers
 
 The same backend, moved off Apps Script. Nothing in the 159 handlers
 changed; what changed is what sits under them.
@@ -178,7 +178,7 @@ finish opening an account. The Worker logs `MAIL NOT SENT` for every one
 of them rather than failing quietly.
 
     wrangler secret put MAIL_KEY     # the provider's API key
-    wrangler secret put MAIL_FROM    # e.g. BillOps360 <no-reply@yourdomain.in>
+    wrangler secret put MAIL_FROM    # e.g. TX360 <no-reply@yourdomain.in>
 
 The default provider is Resend, which is one POST and a free tier of
 3,000 messages a month. Any provider that takes the same JSON works by

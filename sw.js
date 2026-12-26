@@ -1,5 +1,5 @@
 /*************************************************************************
- * BillOps360 - sw.js (service worker)
+ * TX360 - sw.js (service worker)
  * -----------------------------------------------------------------------
  * Sirf app ka shell cache hota hai (HTML, CSS, JS) taaki net na hone par
  * bhi app khul jaye. API call kabhi cache nahi hoti - paise aur stock ka
@@ -7,7 +7,7 @@
  * jaati hain (api.js dekhiye), service worker mein nahi.
  *************************************************************************/
 
-const VERSION = 'billops360-v2.62.0';
+const VERSION = 'tx360-v2.63.0';
 const SHELL = [
   './',
   './index.html',

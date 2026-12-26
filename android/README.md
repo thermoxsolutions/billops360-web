@@ -1,4 +1,4 @@
-# BillOps360 for Android
+# TX360 for Android
 
 A shell around the live web application, for the one thing a browser
 cannot do.
@@ -29,7 +29,7 @@ changes, which is why the workflow watches `android/**`.
 
 Nothing to install: push to `main` and GitHub Actions builds it, because
 its runners already carry the Android SDK. The APK is attached to the
-run under **BillOps360-apk**.
+run under **TX360-apk**.
 
 To build on a machine that has the SDK:
 

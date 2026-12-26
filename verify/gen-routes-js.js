@@ -21,7 +21,7 @@ for (const action of Object.keys(routes)) {
   map[action] = entry;
 }
 const header = `/*************************************************************************
- * BillOps360 - routes.js  (AUTO-GENERATED - do not edit by hand)
+ * TX360 - routes.js  (AUTO-GENERATED - do not edit by hand)
  * -----------------------------------------------------------------------
  * Ye file backend ke ROUTES_() se banti hai, taaki UI bilkul wahi cheezein
  * dikhaye jo server actually allow karta hai.
@@ -80,7 +80,7 @@ console.log('routes.js written:', Object.keys(map).length, 'actions,', out.lengt
 
 /* ---- consts.js ---- */
 const consts = `/*************************************************************************
- * BillOps360 - consts.js  (AUTO-GENERATED - do not edit by hand)
+ * TX360 - consts.js  (AUTO-GENERATED - do not edit by hand)
  * -----------------------------------------------------------------------
  * Backend ke Code_Config.gs se nikale gaye constants, taaki dropdowns aur
  * validation dono taraf bilkul same rahein.

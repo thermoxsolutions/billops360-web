@@ -384,7 +384,7 @@ export function billCanvas(result, size = '80mm', opts = {}) {
   }
 
   /* ---- who ---- */
-  p.text(biz.name || 'BillOps360', { size: S.title, weight: 'bold', align: 'center' });
+  p.text(biz.name || 'TX360', { size: S.title, weight: 'bold', align: 'center' });
   const where = [biz.address, biz.city].filter(Boolean).join(', ');
   if (where) p.text(where, { size: S.small, align: 'center' });
   const reach = [biz.mobile, biz.email].filter(Boolean).join('  |  ');

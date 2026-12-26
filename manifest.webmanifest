@@ -1,6 +1,6 @@
 {
-  "name": "BillOps360 - Billing & Operations",
-  "short_name": "BillOps360",
+  "name": "TX360 - Billing & Operations",
+  "short_name": "TX360",
   "description": "Billing, GST, dining, parking and reports in one place.",
   "start_url": "./",
   "scope": "./",

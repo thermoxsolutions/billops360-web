@@ -1,5 +1,5 @@
 /*************************************************************************
- * BillOps360 - config.js
+ * TX360 - config.js
  * -----------------------------------------------------------------------
  * Yahi ek file hai jisme deployment ke hisaab se badlav karna hota hai.
  * Backend dobara deploy karein to API_BASE_URL update kar dijiye.
@@ -9,13 +9,13 @@ export const CONFIG = {
   /* Cloudflare Worker. Backend dobara deploy ho to yahi line badlein. */
   API_BASE_URL: 'https://billops360.thermoxsolutions.workers.dev/',
 
-  APP_NAME: 'BillOps360',
-  APP_VERSION: '2.62.0',
+  APP_NAME: 'TX360',
+  APP_VERSION: '2.63.0',
 
   /* The Android app, for printers that speak Bluetooth Classic and so
      cannot be reached from any browser. The address does not change
      between versions: it always resolves to the newest build. */
-  APK_URL: 'https://github.com/thermoxsolutions/billops360-web/releases/latest/download/BillOps360.apk',
+  APK_URL: 'https://github.com/thermoxsolutions/billops360-web/releases/latest/download/TX360.apk',
 
   /* Indian defaults */
   CURRENCY: 'INR',

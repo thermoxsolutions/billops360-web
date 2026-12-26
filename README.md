@@ -1,4 +1,4 @@
-# BillOps360
+# TX360
 
 All-in-one billing and operations software for Indian businesses — retail POS, restaurant
 KOT/KDS, smart parking, GST reports and WhatsApp, in one app.

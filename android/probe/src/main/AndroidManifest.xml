@@ -4,9 +4,9 @@
   phone install anything at all that was signed with our key?
 
   No permissions, no icon of our own, no theme of our own, no WebView,
-  nothing. If this installs and BillOps360 does not, the fault is in
-  BillOps360. If this does not install either, the fault is in the key
-  or in what the phone will accept, and BillOps360 is a red herring.
+  nothing. If this installs and TX360 does not, the fault is in
+  TX360. If this does not install either, the fault is in the key
+  or in what the phone will accept, and TX360 is a red herring.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application android:label="Install probe" android:allowBackup="false">

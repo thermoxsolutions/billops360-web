@@ -1,5 +1,5 @@
 /*************************************************************************
- * BillOps360 - Code_Settings.gs
+ * TX360 - Code_Settings.gs
  * -----------------------------------------------------------------------
  * The settings registry: the single place that says what a business can
  * configure for itself.

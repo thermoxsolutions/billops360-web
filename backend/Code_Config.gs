@@ -1,5 +1,5 @@
 /*******************************************************************************
- * BillOps360 — Code_Config.gs
+ * TX360 — Code_Config.gs
  * -----------------------------------------------------------------------------
  * Layer 0 of the backend. Nothing in this file talks to a module; every other
  * file talks THROUGH this one.
@@ -28,7 +28,7 @@
  * ========================================================================== */
 
 var APP = {
-  NAME: 'BillOps360',
+  NAME: 'TX360',
   VERSION: '1.0.0',
   TZ: 'Asia/Kolkata',
   LOCALE: 'en-IN',

@@ -1,5 +1,5 @@
 /*************************************************************************
- * BillOps360 - dining.js
+ * TX360 - dining.js
  * -----------------------------------------------------------------------
  * Restaurant: table map, order lena, KOT bhejhna, KDS board aur settle.
  *

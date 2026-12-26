@@ -1,5 +1,5 @@
 /*************************************************************************
- * BillOps360 - manage.js
+ * TX360 - manage.js
  * -----------------------------------------------------------------------
  * Staff, Settings (business/tax/POS/invoice/dining/parking/WhatsApp),
  * billing & token redeem, support tickets, aur WhatsApp console.
@@ -306,7 +306,7 @@ async function renderSettings(mount, params, ctx) {
     { key: 'printing', name: 'Printers', icon: 'print',
       blurb: 'Every printer this device prints on, and what goes to each.' },
     { key: 'getapp', name: 'Get the app', icon: 'download',
-      blurb: 'Put BillOps360 on a phone or tablet, Android or iPhone.' },
+      blurb: 'Put TX360 on a phone or tablet, Android or iPhone.' },
     { key: 'look', name: 'Look & feel', icon: 'sun',
       blurb: 'Pick a look that suits your trade, and light or dark.' },
     { key: 'data', name: 'Data & backup', icon: 'download',
@@ -957,7 +957,7 @@ async function renderSettings(mount, params, ctx) {
       const appLink = el('p', { class: 'set-row__help' });
       appLink.style.display = 'none';
       appLink.appendChild(document.createTextNode(
-        tr('Many thermal printers speak Bluetooth Classic, which no browser can reach. They pair in Android and never appear here. The BillOps360 app for Android opens them: ')));
+        tr('Many thermal printers speak Bluetooth Classic, which no browser can reach. They pair in Android and never appear here. The TX360 app for Android opens them: ')));
       const a = el('a', { href: CONFIG.APK_URL });
       a.textContent = tr('download it');
       a.rel = 'noopener';
@@ -1694,7 +1694,7 @@ if (typeof window !== 'undefined') {
 }
 
 /**
- * Putting BillOps360 on a phone.
+ * Putting TX360 on a phone.
  *
  * The address to the Android app was one line of help text inside the
  * dialog for adding a printer, three screens deep, and there was
@@ -1729,7 +1729,7 @@ function drawGetApp() {
 
   /* ---- any device: the address itself ---- */
   const open = el('a', { class: 'btn btn--primary', href: appUrl });
-  open.textContent = tr('Open BillOps360');
+  open.textContent = tr('Open TX360');
   open.rel = 'noopener';
 
   /* One page to hand to a member of staff or a customer, with every

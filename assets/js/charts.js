@@ -1,5 +1,5 @@
 /*************************************************************************
- * BillOps360 - charts.js
+ * TX360 - charts.js
  * -----------------------------------------------------------------------
  * Chart.js ko sirf tab load karte hain jab chart actually chahiye.
  * Net na ho (ya CDN block ho) to chart ki jagah ek saaf table dikha dete

@@ -1,5 +1,5 @@
 /*************************************************************************
- * BillOps360 - auth.js
+ * TX360 - auth.js
  * -----------------------------------------------------------------------
  * Login, signup (email OTP ke saath), forgot password, aur pehli baar
  * login par forced password change.

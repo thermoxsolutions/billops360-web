@@ -1,5 +1,5 @@
 /*************************************************************************
- * BillOps360 - Code_OrderTypes.gs
+ * TX360 - Code_OrderTypes.gs
  * -----------------------------------------------------------------------
  * One place that knows what each way of selling actually means.
  *

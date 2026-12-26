@@ -1,5 +1,5 @@
 /*************************************************************************
- * BillOps360 - admin.js
+ * TX360 - admin.js
  * -----------------------------------------------------------------------
  * Super Admin console: tenants, plans, tokens, ledger, tickets, audit,
  * aur read-only Support View.

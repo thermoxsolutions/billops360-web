@@ -1,5 +1,5 @@
 /*************************************************************************
- * BillOps360 - Code_Bus.gs
+ * TX360 - Code_Bus.gs
  * -----------------------------------------------------------------------
  * Bus ticketing, in the two shapes an Indian operator actually works in.
  *

@@ -1,5 +1,5 @@
 /*************************************************************************
- * BillOps360 - core.js
+ * TX360 - core.js
  * -----------------------------------------------------------------------
  * DOM helpers, Indian formatting, toast/modal, IndexedDB wrapper.
  * Isme koi API call nahi hoti - ye poore app ka neev hai.

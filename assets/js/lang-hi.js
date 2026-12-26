@@ -1,5 +1,5 @@
 /*************************************************************************
- * BillOps360 - lang-hi.js  (Hindi dictionary)
+ * TX360 - lang-hi.js  (Hindi dictionary)
  * -----------------------------------------------------------------------
  * Key English text hai, value Hindi. Koi key missing ho to app English
  * dikha deta hai - kabhi khali nahi.
@@ -107,7 +107,7 @@ export const HI = {
   'Bill put on hold.': 'बिल होल्ड कर दिया गया।',
   'Bill receipt': 'बिल रसीद',
   'Bill voided.': 'बिल रद्द हो गया।',
-  'BillOps360 - Billing & Operations': 'BillOps360 - बिलिंग और ऑपरेशंस',
+  'TX360 - Billing & Operations': 'TX360 - बिलिंग और ऑपरेशंस',
   'Billing & Operations': 'बिलिंग और ऑपरेशंस',
   'Billing (POS)': 'बिलिंग (POS)',
   'Billing / payment': 'बिलिंग / पेमेंट',
@@ -263,11 +263,11 @@ export const HI = {
   'Expense (cash out)': 'खर्च (कैश बाहर)',
   'Expense / cash entry': 'खर्च / कैश एंट्री',
   'Get the app': 'ऐप लें',
-  'Put BillOps360 on a phone or tablet, Android or iPhone.':
-    'BillOps360 को फ़ोन या टैबलेट पर डालें — Android हो या iPhone।',
+  'Put TX360 on a phone or tablet, Android or iPhone.':
+    'TX360 को फ़ोन या टैबलेट पर डालें — Android हो या iPhone।',
   'Works on any phone, tablet or computer. Point a camera at the code to open it there.':
     'किसी भी फ़ोन, टैबलेट या कंप्यूटर पर चलता है। कोड पर कैमरा ले जाकर वहीं खोल लें।',
-  'Open BillOps360': 'BillOps360 खोलें',
+  'Open TX360': 'TX360 खोलें',
   'Page to share': 'भेजने वाला पेज',
   'Any phone - scan and use': 'कोई भी फ़ोन — स्कैन करें और चलाएँ',
   'No download needed. It opens in the browser and works offline once it has loaded.':
@@ -1570,7 +1570,7 @@ export const HI = {
   'No printer is paired yet. Pair it in Android’s Bluetooth settings first.': 'अभी कोई प्रिंटर पेयर नहीं है। पहले Android की ब्लूटूथ सेटिंग में पेयर कीजिए।',
   'Printers this phone is already paired with. Pair a new one in Android’s Bluetooth settings - it needs the PIN printed on the printer.': 'इस फ़ोन से पहले से पेयर किए हुए प्रिंटर। नया पेयर करने के लिए Android की ब्लूटूथ सेटिंग में जाइए — वहाँ प्रिंटर पर छपा PIN लगेगा.',
   'Goes straight to the printer through this app, which can open a Bluetooth Classic connection that no browser can. This is the route for a printer that pairs in Android but never appears in the browser.': 'इस ऐप के ज़रिये सीधा प्रिंटर तक जाता है, जो Bluetooth Classic कनेक्शन खोल सकता है — कोई ब्राउज़र नहीं खोल सकता। जो प्रिंटर Android में पेयर हो जाता है पर ब्राउज़र में कभी नहीं दिखता, उसके लिए यही रास्ता है।',
-  'This printer needs the BillOps360 Android app.': 'इस प्रिंटर के लिए BillOps360 का Android ऐप चाहिए।',
+  'This printer needs the TX360 Android app.': 'इस प्रिंटर के लिए TX360 का Android ऐप चाहिए।',
   'That printer has no address. Open Settings › Printers and choose it again.': 'उस प्रिंटर का कोई पता नहीं है। Settings › Printers खोल कर दोबारा चुनिए।',
   'Could not read the paired printers.': 'पेयर किए हुए प्रिंटर पढ़े नहीं जा सके।',
   'No printer was chosen. If yours was not listed, tap \u201cMy printer is not listed\u201d.': 'कोई प्रिंटर नहीं चुना गया। अगर आपका सूची में नहीं था, तो “मेरा प्रिंटर सूची में नहीं है” दबाइए।',
@@ -1601,7 +1601,7 @@ export const HI = {
   'Windows is already using this printer through its own driver, so the browser is not allowed to open it directly. Choose "Any printer, through this device" as the connection instead - that goes through the same driver and works with every printer this computer has.': 'विंडोज़ अपने ड्राइवर से इस प्रिंटर को पहले ही इस्तेमाल कर रहा है, इसलिए ब्राउज़र को सीधे खोलने की अनुमति नहीं है। कनेक्शन में "कोई भी प्रिंटर, इस डिवाइस के ज़रिये" चुनिए — वह उसी ड्राइवर से जाता है और इस कंप्यूटर के हर प्रिंटर पर काम करता है।',
   'That USB device has nothing to print to. Pick the printer itself, not a hub or an adapter.': 'उस USB डिवाइस पर छापने को कुछ नहीं है। हब या अडैप्टर नहीं, प्रिंटर खुद चुनिए।',
   'Works with every printer this device already has - USB, Wi-Fi, LAN, AirPrint - because it goes through the operating system’s own driver. The only route an iPhone or iPad has, and the one to use when a USB printer says the driver is already using it. The page is sized to the roll, so a 58 mm or 80 mm receipt comes out at its real width.': 'इस डिवाइस में पहले से मौजूद हर प्रिंटर पर काम करता है — USB, वाई-फ़ाई, LAN, AirPrint — क्योंकि यह ऑपरेटिंग सिस्टम के अपने ड्राइवर से जाता है। आईफ़ोन या आईपैड पर यही एक रास्ता है, और जब USB प्रिंटर कहे कि ड्राइवर पहले से इस्तेमाल कर रहा है तब भी यही। पेज रोल के नाप का होता है, इसलिए 58 मिमी या 80 मिमी की रसीद अपनी असली चौड़ाई में निकलती है।',
-  'Many thermal printers speak Bluetooth Classic, which no browser can reach. They pair in Android and never appear here. The BillOps360 app for Android opens them: ': 'बहुत सारे थर्मल प्रिंटर Bluetooth Classic पर चलते हैं, जिस तक कोई ब्राउज़र नहीं पहुँच सकता। वे Android में पेयर हो जाते हैं पर यहाँ कभी नहीं दिखते। Android का BillOps360 ऐप उन्हें खोल लेता है: ',
+  'Many thermal printers speak Bluetooth Classic, which no browser can reach. They pair in Android and never appear here. The TX360 app for Android opens them: ': 'बहुत सारे थर्मल प्रिंटर Bluetooth Classic पर चलते हैं, जिस तक कोई ब्राउज़र नहीं पहुँच सकता। वे Android में पेयर हो जाते हैं पर यहाँ कभी नहीं दिखते। Android का TX360 ऐप उन्हें खोल लेता है: ',
   'download it': 'डाउनलोड करें',
   'Gate': 'गेट',
   'Slot map': 'स्लॉट नक़्शा',
