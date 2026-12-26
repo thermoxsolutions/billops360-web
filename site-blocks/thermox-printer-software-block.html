@@ -70,6 +70,39 @@
 
 @media(max-width:991px){.txc-mods{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:575px){.txc-mods{grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}.txc-mod{padding:16px 13px}.txc-ico{width:34px;height:34px;margin-bottom:10px}.txc-ico svg{width:18px;height:18px}.txc-modname{font-size:14px}.txc-moddesc{font-size:12px}}
+
+/* --- buy buttons --- */
+.txc-print{cursor:default}
+.txc-shot{text-decoration:none}
+.txc-ptitle{text-decoration:none;color:#fff;transition:color .15s}
+.txc-ptitle:hover{color:#e33a07;text-decoration:none}
+.txc-pfoot{flex-wrap:wrap;row-gap:12px}
+.txc-taxnote{font-size:11px;font-weight:700;color:rgba(239,233,224,.45);letter-spacing:.02em;white-space:nowrap}
+.txc-btns{display:flex;align-items:center;gap:9px;flex-shrink:0}
+.txc-buy{font-size:12.5px;font-weight:800;letter-spacing:.03em;color:#fff;background:#e33a07;border:1px solid #e33a07;border-radius:999px;padding:10px 20px;text-decoration:none;white-space:nowrap;transition:filter .15s}
+.txc-buy:hover{filter:brightness(1.12);color:#fff;text-decoration:none}
+.txc-ask{font-size:12.5px;font-weight:800;letter-spacing:.03em;color:#efe9e0;border:1px solid rgba(255,255,255,.28);border-radius:999px;padding:10px 17px;text-decoration:none;white-space:nowrap;transition:border-color .15s,background .15s}
+.txc-ask:hover{border-color:#e33a07;background:rgba(227,58,7,.12);color:#fff;text-decoration:none}
+.txc-note a{color:#e33a07;font-weight:700;text-decoration:none}
+.txc-note a:hover{text-decoration:underline}
+
+.txc-plan{cursor:default}
+.txc-planname{text-decoration:none;transition:color .15s}
+.txc-planname:hover{color:#fff;text-decoration:none}
+.txc-planper{margin:8px 0 2px}
+.txc-taxnote-plan{display:block;margin-bottom:18px}
+.txc-planbuy{display:block;width:100%;margin-top:auto;font-size:13px;font-weight:800;padding:12px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.28);color:#fff;text-decoration:none;transition:border-color .15s,background .15s}
+.txc-planbuy:hover{border-color:#e33a07;background:rgba(227,58,7,.14);color:#fff;text-decoration:none}
+.txc-planbuy-best{background:#e33a07;border-color:#e33a07}
+.txc-planbuy-best:hover{background:#e33a07;filter:brightness(1.12)}
+.txc-planask{display:block;margin-top:11px;font-size:11.5px;font-weight:700;color:rgba(239,233,224,.52);text-decoration:none}
+.txc-planask:hover{color:#e33a07;text-decoration:underline}
+
+@media(max-width:575px){
+ .txc-pfoot{flex-direction:column;align-items:flex-start;gap:14px}
+ .txc-btns{width:100%}
+ .txc-buy,.txc-ask{flex:1;text-align:center;padding:12px 10px}
+}
 </style>
 <section class="txc-wrap">
   <div class="txc-inner">
@@ -231,78 +264,86 @@
 
     <div class="txc-prints">
 
-      <a class="txc-print" target="_blank" rel="noopener"
-         href="https://wa.me/917070372411?text=Hi%20ThermoX%2C%20I%20want%20details%20about%20the%202%20Inch%20(58mm)%20thermal%20printer%20%E2%80%93%20%E2%82%B92%2C999.">
-        <span class="txc-shot"><img src="https://thermoxsolutions.github.io/billops360-web/assets/img/printer-2inch.jpg" alt="2 inch 58mm thermal receipt printer" loading="lazy"></span>
-        <span class="txc-pbody">
-          <span class="txc-ptitle">2 Inch <span class="txc-dim">&middot; 58&nbsp;mm</span></span>
+      <div class="txc-print">
+        <a class="txc-shot" href="/shop/thermal-printer-2-inch-58mm-84"><img src="https://thermoxsolutions.github.io/billops360-web/assets/img/printer-2inch.jpg" alt="2 inch 58mm thermal receipt printer" loading="lazy"></a>
+        <div class="txc-pbody">
+          <a class="txc-ptitle" href="/shop/thermal-printer-2-inch-58mm-84">2 Inch <span class="txc-dim">&middot; 58&nbsp;mm</span></a>
           <span class="txc-pdesc">Kirana stores, chai shops, pharmacies and small counters</span>
-          <span class="txc-pfoot">
-            <span class="txc-price">&#8377;2,999</span>
-            <span class="txc-go">Enquire</span>
-          </span>
-        </span>
-      </a>
+          <div class="txc-pfoot">
+            <span class="txc-price">&#8377;2,999 <span class="txc-taxnote">incl. GST</span></span>
+            <div class="txc-btns">
+              <a class="txc-buy" href="/shop/thermal-printer-2-inch-58mm-84">Buy now</a>
+              <a class="txc-ask" target="_blank" rel="noopener" href="https://wa.me/917070372411?text=Hi%20ThermoX%2C%20I%20want%20details%20about%20the%202%20Inch%20(58mm)%20thermal%20printer%20%E2%80%93%20%E2%82%B92%2C999.">WhatsApp</a>
+            </div>
+          </div>
+        </div>
+      </div>
 
-      <a class="txc-print" target="_blank" rel="noopener"
-         href="https://wa.me/917070372411?text=Hi%20ThermoX%2C%20I%20want%20details%20about%20the%203%20Inch%20(80mm)%20thermal%20printer.">
-        <span class="txc-shot"><img src="https://www.thermoxsolutions.in/web/image/product.template/2/image_512/Thermal%20Printer" alt="3 inch 80mm thermal receipt printer" loading="lazy"></span>
-        <span class="txc-pbody">
-          <span class="txc-ptitle">3 Inch <span class="txc-dim">&middot; 80&nbsp;mm</span></span>
+      <div class="txc-print">
+        <a class="txc-shot" href="/shop/thermal-printer-2"><img src="https://www.thermoxsolutions.in/web/image/product.template/2/image_512/Thermal%20Printer" alt="3 inch 80mm thermal receipt printer" loading="lazy"></a>
+        <div class="txc-pbody">
+          <a class="txc-ptitle" href="/shop/thermal-printer-2">3 Inch <span class="txc-dim">&middot; 80&nbsp;mm</span></a>
           <span class="txc-pdesc">Restaurants, supermarkets and high-volume billing counters</span>
-          <span class="txc-pfoot">
-            <span class="txc-price">&#8377;3,999<span class="txc-dim2">&nbsp;&ndash;&nbsp;&#8377;8,999</span></span>
-            <span class="txc-go">Enquire</span>
-          </span>
-        </span>
-      </a>
+          <div class="txc-pfoot">
+            <span class="txc-price">&#8377;8,999 <span class="txc-taxnote">incl. GST</span></span>
+            <div class="txc-btns">
+              <a class="txc-buy" href="/shop/thermal-printer-2">Buy now</a>
+              <a class="txc-ask" target="_blank" rel="noopener" href="https://wa.me/917070372411?text=Hi%20ThermoX%2C%20I%20want%20details%20about%20your%203%20Inch%20(80mm)%20thermal%20printers.">WhatsApp</a>
+            </div>
+          </div>
+        </div>
+      </div>
 
     </div>
 
-    <p class="txc-note">Printing up to 300&nbsp;mm/sec &middot; No ink or toner, ever &middot; USB &amp; Bluetooth &middot; Works with the BillOps360 Android app</p>
+    <p class="txc-note">No ink or toner, ever &mdash; only thermal paper rolls &middot; Works with the BillOps360 Android app for Bluetooth printing &middot; Other 3&nbsp;inch models from &#8377;3,999 &mdash; <a href="https://wa.me/917070372411?text=Hi%20ThermoX%2C%20please%20tell%20me%20about%20your%203%20inch%20printer%20options." target="_blank" rel="noopener">ask on WhatsApp</a></p>
 
     <div class="txc-label txc-label-center txc-label-gap">Step 2 &middot; Choose your BillOps360 plan</div>
 
     <div class="txc-plans">
 
-      <a class="txc-plan" target="_blank" rel="noopener"
-         href="https://wa.me/917070372411?text=Hi%20ThermoX%2C%20I%20want%20the%20BillOps360%201%20Month%20plan%20%E2%80%93%20%E2%82%B9499.">
-        <span class="txc-planname">1 Month</span>
+      <div class="txc-plan">
+        <a class="txc-planname" href="/shop/billops360-billing-software-1-month-80">1 Month</a>
         <span class="txc-planprice">&#8377;499</span>
         <span class="txc-planper">Try it out first</span>
-        <span class="txc-planbtn">Enquire on WhatsApp</span>
-      </a>
+        <span class="txc-taxnote txc-taxnote-plan">incl. GST</span>
+        <a class="txc-planbuy" href="/shop/billops360-billing-software-1-month-80">Buy now</a>
+        <a class="txc-planask" target="_blank" rel="noopener" href="https://wa.me/917070372411?text=Hi%20ThermoX%2C%20I%20have%20a%20question%20about%20the%20BillOps360%201%20Month%20plan.">or ask on WhatsApp</a>
+      </div>
 
-      <a class="txc-plan" target="_blank" rel="noopener"
-         href="https://wa.me/917070372411?text=Hi%20ThermoX%2C%20I%20want%20the%20BillOps360%201%20Year%20plan%20%E2%80%93%20%E2%82%B91%2C999.">
-        <span class="txc-planname">1 Year</span>
+      <div class="txc-plan">
+        <a class="txc-planname" href="/shop/billops360-billing-software-1-year-81">1 Year</a>
         <span class="txc-planprice">&#8377;1,999</span>
         <span class="txc-planper">&#8377;167 per month</span>
-        <span class="txc-planbtn">Enquire on WhatsApp</span>
-      </a>
+        <span class="txc-taxnote txc-taxnote-plan">incl. GST</span>
+        <a class="txc-planbuy" href="/shop/billops360-billing-software-1-year-81">Buy now</a>
+        <a class="txc-planask" target="_blank" rel="noopener" href="https://wa.me/917070372411?text=Hi%20ThermoX%2C%20I%20have%20a%20question%20about%20the%20BillOps360%201%20Year%20plan.">or ask on WhatsApp</a>
+      </div>
 
-      <a class="txc-plan" target="_blank" rel="noopener"
-         href="https://wa.me/917070372411?text=Hi%20ThermoX%2C%20I%20want%20the%20BillOps360%202%20Year%20plan%20%E2%80%93%20%E2%82%B93%2C499.">
+      <div class="txc-plan">
         <span class="txc-tag txc-tag-save">Save &#8377;499</span>
-        <span class="txc-planname">2 Years</span>
+        <a class="txc-planname" href="/shop/billops360-billing-software-2-years-82">2 Years</a>
         <span class="txc-planprice">&#8377;3,499</span>
         <span class="txc-planper">&#8377;146 per month</span>
-        <span class="txc-planbtn">Enquire on WhatsApp</span>
-      </a>
+        <span class="txc-taxnote txc-taxnote-plan">incl. GST</span>
+        <a class="txc-planbuy" href="/shop/billops360-billing-software-2-years-82">Buy now</a>
+        <a class="txc-planask" target="_blank" rel="noopener" href="https://wa.me/917070372411?text=Hi%20ThermoX%2C%20I%20have%20a%20question%20about%20the%20BillOps360%202%20Year%20plan.">or ask on WhatsApp</a>
+      </div>
 
-      <a class="txc-plan txc-plan-best" target="_blank" rel="noopener"
-         href="https://wa.me/917070372411?text=Hi%20ThermoX%2C%20I%20want%20the%20BillOps360%20Lifetime%20plan%20%E2%80%93%20%E2%82%B94%2C999.">
+      <div class="txc-plan txc-plan-best">
         <span class="txc-tag txc-tag-best">Most popular</span>
-        <span class="txc-planname">Lifetime</span>
+        <a class="txc-planname" href="/shop/billops360-billing-software-lifetime-83">Lifetime</a>
         <span class="txc-planprice">&#8377;4,999</span>
         <span class="txc-planper">Pay once, use forever</span>
-        <span class="txc-planbtn txc-planbtn-best">Enquire on WhatsApp</span>
-      </a>
+        <span class="txc-taxnote txc-taxnote-plan">incl. GST</span>
+        <a class="txc-planbuy txc-planbuy-best" href="/shop/billops360-billing-software-lifetime-83">Buy now</a>
+        <a class="txc-planask" target="_blank" rel="noopener" href="https://wa.me/917070372411?text=Hi%20ThermoX%2C%20I%20have%20a%20question%20about%20the%20BillOps360%20Lifetime%20plan.">or ask on WhatsApp</a>
+      </div>
 
     </div>
 
     <p class="txc-foot">Every plan includes GST invoicing, stock &amp; expiry tracking, daily sales reports and sending bills on WhatsApp.<br>
-      Not sure what suits your shop? WhatsApp <a href="https://wa.me/917070372411?text=Hi%20ThermoX%2C%20please%20help%20me%20choose%20a%20printer%20and%20plan%20for%20my%20shop." target="_blank" rel="noopener">+91&nbsp;70703&nbsp;72411</a> or call <a href="tel:+919934408002">+91&nbsp;99344&nbsp;08002</a>.</p>
+      Pay securely by UPI, card or netbanking at checkout. Questions? WhatsApp <a href="https://wa.me/917070372411?text=Hi%20ThermoX%2C%20please%20help%20me%20choose%20a%20printer%20and%20plan%20for%20my%20shop." target="_blank" rel="noopener">+91&nbsp;70703&nbsp;72411</a> or call <a href="tel:+919934408002">+91&nbsp;99344&nbsp;08002</a>.</p>
 
   </div>
 </section>
