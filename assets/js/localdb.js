@@ -52,6 +52,43 @@ export const DATASETS = {
   bills_today:     { action: 'bills_list',          payload: todayRange,     pick: 'bills' }
 };
 
+/**
+ * Which stored dataset a write makes out of date.
+ *
+ * The screens read from this device copy, not from the server, so clearing
+ * the HTTP cache after a write changed nothing they could see: a product
+ * saved fine, the server had it, and the list went on showing what the
+ * device held until the page was reloaded. That reads as the save being
+ * slow, and the usual response is to press Save again.
+ */
+export const WRITE_TOUCHES = {
+  product_save:        ['products'],
+  product_set_status:  ['products'],
+  stock_in:            ['products', 'suppliers'],
+  stock_adjust:        ['products'],
+  bill_create:         ['products', 'customers', 'bills_today'],
+  bill_void:           ['products', 'customers', 'bills_today'],
+  sales_return_create: ['products', 'bills_today'],
+  customer_save:       ['customers'],
+  khata_payment:       ['customers'],
+  supplier_save:       ['suppliers'],
+  supplier_payment:    ['suppliers'],
+  menu_item_save:      ['menu'],
+  menu_set_sold_out:   ['menu'],
+  table_save:          ['tables'],
+  table_set_status:    ['tables'],
+  table_merge:         ['tables'],
+  table_transfer:      ['tables'],
+  dining_settle:       ['tables', 'bills_today', 'customers'],
+  parking_exit:        ['bills_today'],
+  parking_rate_save:   ['parking_rates'],
+  staff_create:        ['staff'],
+  staff_update:        ['staff'],
+  staff_set_status:    ['staff'],
+  settings_update:     ['settings'],
+  order_type_save:     ['order_types']
+};
+
 /** Rebuilt on each pull so a till left open overnight moves to the new day. */
 function todayRange() {
   const d = new Date();

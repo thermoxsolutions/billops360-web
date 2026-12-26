@@ -349,7 +349,13 @@ function productDialog(existing, onSave) {
       };
       if (!existing) payload.opening_stock = Number(opening.value) || 0;
       try {
-        await api.request('product_save', payload);
+        const res = await api.request('product_save', payload);
+        /* Put the row on the device before the screen redraws, so it is
+           simply there. Waiting for the catch-up pull to come back is what
+           made adding a product feel like it had not worked. */
+        if (res && res.product) {
+          try { await localdb.upsert('products', res.product, 'product_id'); } catch (e) { /* the pull will carry it */ }
+        }
         toastOk(existing ? tr('Product updated.') : tr('Product added.'));
         close(true); onSave();
       } catch (err) { showErr(error, err.message); }
@@ -502,7 +508,7 @@ function supplierDialog(existing, onSave) {
           const mob = normalizeMobile(mobile.value);
           if (!mob) { showErr(error, tr('That mobile does not look right.')); mobile.focus(); return; }
           try {
-            await api.request('supplier_save', {
+            const sres = await api.request('supplier_save', {
               supplier_id: s.supplier_id || '',
               name: name.value.trim(), mobile: mob, email: email.value.trim(),
               gstin: gstin.value.trim().toUpperCase(), state_code: stateCode.value,
@@ -510,6 +516,9 @@ function supplierDialog(existing, onSave) {
               opening_balance: existing ? undefined : (Number(opening.value) || 0),
               is_active: true
             });
+            if (sres && sres.supplier) {
+              try { await localdb.upsert('suppliers', sres.supplier, 'supplier_id'); } catch (e) { /* the pull will carry it */ }
+            }
             toastOk(tr('Supplier saved.'));
             close(true); onSave();
           } catch (err) { showErr(error, err.message); }

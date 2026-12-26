@@ -18,7 +18,7 @@ import {
 } from './core.js';
 import { icon } from './icons.js';
 import * as localdb from './localdb.js';
-import { configureSync, syncNow, startAutoSync, syncState } from './sync.js';
+import { configureSync, syncNow, startAutoSync, syncState, refresh as syncRefresh } from './sync.js';
 import { renderLogin, initAuth, logout, forceChangePassword } from './auth.js';
 import { renderStaffPicker, pinUsedHere } from './device.js';
 import { ROLE_LABEL } from './routes.js';
@@ -757,6 +757,20 @@ async function refreshSession() {
  */
 async function warmCache() {
   configureSync({ apiModule: api, can });
+
+  /* A write changes what the server holds; the screens read what this
+     device holds. Without this the two only met again on a page reload,
+     so a saved product simply did not appear and the save looked slow. */
+  onApi('wrote', (ev) => {
+    const names = localdb.WRITE_TOUCHES[ev && ev.action];
+    if (!names) return;
+    for (const name of names) {
+      /* Not awaited: the screen has already been told to redraw, and the
+         row it needs is put in place by whoever made the write. This is
+         the quiet catch-up behind it. */
+      syncRefresh(name).catch(() => {});
+    }
+  });
   await localdb.hydrate();
 
   /* Whatever the device already holds is used immediately; the refresh
