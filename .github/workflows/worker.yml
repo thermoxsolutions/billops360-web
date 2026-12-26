@@ -1,0 +1,90 @@
+name: Deploy the Worker
+
+# The backend runs on Cloudflare Workers, and until now it only reached
+# there from somebody's laptop with wrangler signed in. That meant the
+# frontend - which deploys itself from GitHub Pages on every push - could
+# go live asking the server for something the server did not yet have.
+#
+# This closes that gap: the two halves ship together, from the same push.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'cloudflare/src/**'
+      - 'cloudflare/tools/**'
+      - 'cloudflare/wrangler.toml'
+      - '.github/workflows/worker.yml'
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install what the build needs
+        working-directory: cloudflare
+        run: npm ci || npm install
+
+      - name: Rebuild the bundle from the backend source
+        working-directory: cloudflare
+        run: |
+          # The bundle in the repo is generated. Building it here rather
+          # than trusting the committed copy means a backend change can
+          # never ship with a stale bundle beside it.
+          npm run build
+          if ! git diff --quiet -- src/backend-bundle.js; then
+            echo "::warning::the committed bundle was not up to date; the freshly built one is being deployed"
+          fi
+
+      - name: Run the backend tests before anything is deployed
+        working-directory: cloudflare
+        run: |
+          node tools/t-hash.mjs
+          node tools/t-routing.mjs
+          node tools/t-bundle.mjs
+          node tools/t-signup.mjs
+          node tools/t-parties.mjs
+
+      - name: Check the token is there before wrangler asks for it
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$CF_TOKEN" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN is not set on this repository."
+            echo "Add it under Settings -> Secrets and variables -> Actions."
+            echo "Make the token in the Cloudflare dashboard with the"
+            echo "'Edit Cloudflare Workers' template, scoped to this account."
+            exit 1
+          fi
+
+      - name: Deploy
+        working-directory: cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy
+
+      - name: Prove the deployed Worker answers
+        run: |
+          for i in 1 2 3 4 5; do
+            code=$(curl -s -o /tmp/body -w '%{http_code}' \
+              -X POST 'https://billops360.thermoxsolutions.workers.dev/' \
+              -H 'Content-Type: application/json' \
+              --data '{"action":"health","payload":{}}' || true)
+            echo "attempt $i -> HTTP $code"
+            if [ "$code" = "200" ]; then
+              head -c 300 /tmp/body; echo
+              exit 0
+            fi
+            sleep 6
+          done
+          echo "::error::the Worker did not answer after deploying"
+          head -c 500 /tmp/body || true
+          exit 1
