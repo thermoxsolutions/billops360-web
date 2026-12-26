@@ -2641,3 +2641,34 @@ body::before {
   .qty-ctl button { width: 44px; height: 44px; font-size: 1.3rem; }
   .qty-ctl input { width: 58px; height: 44px; font-size: 0.95rem; }
 }
+
+
+/* A new version is ready ------------------------------------------------
+   Sits above everything, out of the way of the billing keypad at the
+   bottom of the screen. */
+.update-bar {
+  position: fixed; z-index: 9999;
+  left: 50%; transform: translateX(-50%);
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  display: flex; align-items: center; gap: 10px;
+  max-width: calc(100vw - 24px);
+  padding: 10px 10px 10px 16px;
+  border-radius: 999px;
+  background: var(--bg-raised, #16211c);
+  border: 1px solid var(--accent, #10b981);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  font-size: 0.88rem; color: var(--text, #eafff7);
+}
+.update-bar__go {
+  flex: 0 0 auto; font: inherit; font-weight: 700; cursor: pointer;
+  padding: 7px 16px; border-radius: 999px; border: 0;
+  background: var(--accent, #10b981); color: #04281d;
+}
+.update-bar__later {
+  flex: 0 0 auto; font: inherit; cursor: pointer;
+  padding: 7px 10px; border: 0; background: transparent;
+  color: var(--text-faint, #7fa294);
+}
+@media (max-width: 420px) {
+  .update-bar { font-size: 0.82rem; padding-left: 13px; }
+}
