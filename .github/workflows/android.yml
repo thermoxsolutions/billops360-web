@@ -242,12 +242,16 @@ jobs:
           fi
           echo "https://github.com/thermoxsolutions/billops360-web/releases/latest/download/BillOps360.apk"
 
-      # Debug-signed on purpose: this installs by hand on the shop's own
-      # phones. A Play Store release needs a signing key, which belongs to
-      # the shop and must never be committed here.
+      # This used to say "debug-signed on purpose: this installs by hand
+      # on the shop's own phones", and that reasoning is what shipped an
+      # APK no phone would take. Installing by hand is precisely the case
+      # that needs a real key: ColorOS and HyperOS refuse a debug-signed
+      # package from a browser download, and Play Protect blocks it too.
+      # The key belongs to the shop and lives in this repository's
+      # secrets - never in the tree.
       - name: The APK
         uses: actions/upload-artifact@v4
         with:
           name: BillOps360-apk
-          path: android/app/build/outputs/apk/debug/*.apk
+          path: android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error

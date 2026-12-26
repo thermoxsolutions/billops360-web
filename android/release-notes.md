@@ -5,6 +5,14 @@
 Android will ask whether to allow installing from the browser, because this
 does not come from the Play Store. Allow it for that browser once.
 
+**If you tried version 1.0.1 and it would not install, that was this file's
+fault and not your phone's.** It was built as a debug version, signed with
+the test key that ships inside the Android SDK. Realme, Poco and anything
+else running ColorOS or HyperOS refuse such a file, and report it as the
+package installer crashing rather than as anything about the file. From
+1.0.2 it is a proper release, signed with BillOps360's own key, and installs
+normally.
+
 ### What it is for
 
 A great many thermal printers speak Bluetooth **Classic**, not Low Energy.
