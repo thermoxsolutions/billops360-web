@@ -170,7 +170,14 @@ export async function routeOf(body, env) {
      typed on the screen before and is not sent again - so the id is
      registered alongside the email when the shop is minted, and the
      OTP and the resend both find their way home by it. */
+  /* A phone asking to be let on names the shop as 'tenant_id', which was
+     not on this list, so the request never reached the shop at all and
+     came back 'Please sign in again'. These are lookup keys and nothing
+     more - what a shop is, and who may do what inside it, is settled
+     from the session once there is one, and from the shop's own data
+     when there is not. */
   for (const [kind, value] of [['shop', p.shop_id], ['shop', p.tenant_code],
+                               ['shop', p.tenant_id],
                                ['email', p.email], ['email', p.owner_email],
                                ['otp', p.otp_id]]) {
     if (!value) continue;
@@ -185,7 +192,8 @@ export async function routeOf(body, env) {
      per shop and sign-in goes straight through afterwards. Only a
      well-formed id gets this far, and the list is capped, so a wrong
      id cannot be used to make the server work. */
-  const typed = String(p.shop_id || p.tenant_code || '').trim().toUpperCase();
+  const typed = String(p.shop_id || p.tenant_code || p.tenant_id || '')
+    .trim().toUpperCase();
   if (/^TNT-[A-Z0-9]{4,16}$/.test(typed)) {
     let ids = [];
     try { ids = await d.tenants(); } catch (err) { ids = []; }

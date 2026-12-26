@@ -118,6 +118,14 @@ console.log('\n  Which shops the directory admits to knowing');
         /d\.put\('tenant', fresh, fresh\)/.test(src));
 }
 
+{
+  const w = makeWorld();
+  const got = await routeOf({ action: 'device_request_code',
+                              payload: { tenant_id: 'TNT-10001' } }, w.env);
+  check('a phone asking to be let on reaches the shop it names',
+        got === 'TNT-9F2A1B0C4D5E', got);
+}
+
 console.log('\n  Asked about an address nobody has');
 
 {
