@@ -202,17 +202,32 @@ async function renderProducts(mount, params, ctx) {
 
   async function drawSuppliers() {
     const data = await api.request('suppliers_list', {});
-    clear(body).appendChild(table([
-      { label: tr('Name'), key: 'name', class: 'is-strong' },
-      { label: tr('Mobile'), get: (s) => prettyMobile(s.mobile) },
-      { label: tr('City'), get: (s) => s.city || '\u2014' },
-      { label: tr('GSTIN'), get: (s) => s.gstin || '\u2014' },
-      { label: tr('Balance'), get: (s) => money(s.balance_due || s.opening_balance),
-        align: 'right' }
-    ], list(data, 'suppliers'), {
-      empty: tr('No suppliers.'),
-      rowClick: (s) => supplierDialog(s, draw)
-    }));
+    appendAll(clear(body), [
+      el('div', { class: 'grid grid--stats mb-3' }, [
+        el('div', { class: 'stat' }, [
+          el('p', { class: 'stat__label', text: tr('Owed to suppliers') }),
+          el('p', { class: 'stat__value', text: money(data && data.total_payable) })
+        ]),
+        el('div', { class: 'stat' }, [
+          el('p', { class: 'stat__label', text: tr('Suppliers') }),
+          el('p', { class: 'stat__value', text: String((data && data.count) || 0) })
+        ])
+      ]),
+      table([
+        { label: tr('Name'), key: 'name', class: 'is-strong' },
+        { label: tr('Mobile'), get: (s) => prettyMobile(s.mobile) },
+        { label: tr('City'), get: (s) => s.city || '\u2014' },
+        { label: tr('GSTIN'), get: (s) => s.gstin || '\u2014' },
+        /* This read balance_due, which belongs to a customer. A supplier
+           keeps theirs in current_balance, so the column every purchase
+           was supposed to move sat at zero forever. */
+        { label: tr('Still owed'), get: (s) => money(s.current_balance),
+          align: 'right', class: 'is-strong' }
+      ], list(data, 'suppliers'), {
+        empty: tr('No suppliers.'),
+        rowClick: (s) => supplierSheet(s, draw)
+      })
+    ]);
   }
 
   search.addEventListener('input', debounce(() => { if (tab === 'products') draw(); }, 280));
@@ -592,7 +607,11 @@ async function customerSheet(customer, onChange) {
 
   try {
     const data = await api.request('khata_statement', { customer_id: customer.customer_id });
-    const entries = list(data, 'entries');
+    /* This asked for 'entries'. The server has never sent a field by that
+       name, so the statement under every customer was blank from the day
+       it shipped - which is also why nobody could see that payments were
+       not being recorded at all. */
+    const entries = list(data, 'ledger');
     const due = Number((data && data.balance_due) !== undefined
       ? data.balance_due : customer.balance_due) || 0;
 
@@ -628,19 +647,111 @@ async function customerSheet(customer, onChange) {
           onClick: () => { dialog.close(null); customerDialog(customer, onChange); }
         }) : null
       ]),
-      table([
-        { label: tr('Date'), get: (e) => fmtDateTime(e.created_at) },
-        { label: tr('Type'), get: (e) => badge(e.entry_type || e.type || '',
-            /PAYMENT|CREDIT_NOTE/i.test(e.entry_type || e.type || '') ? 'ok' : 'warn') },
-        { label: tr('Ref'), get: (e) => e.ref_id || '\u2014' },
-        { label: tr('Debit'), get: (e) => Number(e.debit) ? money(e.debit) : '', align: 'right' },
-        { label: tr('Credit'), get: (e) => Number(e.credit) ? money(e.credit) : '', align: 'right' },
-        { label: tr('Balance'), get: (e) => money(e.balance_after), align: 'right', class: 'is-strong' }
-      ], entries, { empty: tr('No credit entries.') })
+      ledgerTable(entries)
     ]);
   } catch (err) {
     clear(body).appendChild(emptyState(tr('Could not load the statement.'), err.message));
   }
+}
+
+/* A running account reads the same whichever way the money went: what was
+   taken on, what was handed over, and what is left after each line. */
+function ledgerTable(entries) {
+  return table([
+    { label: tr('Date'), get: (e) => fmtDateTime(e.at) },
+    { label: tr('Type'), get: (e) => badge(
+        e.kind === 'PAYMENT' ? tr('Payment') : (e.kind === 'PURCHASE' ? tr('Purchase') : tr('Bill')),
+        e.kind === 'PAYMENT' ? 'ok' : 'warn') },
+    { label: tr('Ref'), get: (e) => e.ref || '\u2014' },
+    { label: tr('Note'), get: (e) => e.note || '' },
+    { label: tr('Owed'), get: (e) => e.kind === 'PAYMENT' ? '' : money(e.amount), align: 'right' },
+    { label: tr('Paid'), get: (e) => e.kind === 'PAYMENT' ? money(e.amount) : '', align: 'right' },
+    { label: tr('Balance'), get: (e) => money(e.balance), align: 'right', class: 'is-strong' }
+  ], entries, { empty: tr('Nothing on this account yet.') });
+}
+
+/* What a supplier has sent, what has been paid, and what is still owed.
+   Until this existed the balance only ever grew: there was no screen, and
+   no action on the server, for paying any of it off. */
+async function supplierSheet(supplier, onChange) {
+  const body = el('div', {}, [spinner()]);
+  const dialog = modal({ title: supplier.name, body, width: '760px' });
+  try {
+    const data = await api.request('supplier_statement', { supplier_id: supplier.supplier_id });
+    const due = Number(data && data.balance_due) || 0;
+    appendAll(clear(body), [
+      el('div', { class: 'grid grid--stats mb-3' }, [
+        el('div', { class: 'stat' }, [
+          el('p', { class: 'stat__label', text: tr('Still owed') }),
+          el('p', { class: 'stat__value', text: money(due) })
+        ]),
+        el('div', { class: 'stat' }, [
+          el('p', { class: 'stat__label', text: tr('Bought from them') }),
+          el('p', { class: 'stat__value', text: money(data && data.total_purchases) })
+        ]),
+        el('div', { class: 'stat' }, [
+          el('p', { class: 'stat__label', text: tr('Opening balance') }),
+          el('p', { class: 'stat__value', text: money(data && data.opening_balance) })
+        ])
+      ]),
+      el('div', { class: 'btn-row mb-3' }, [
+        can('supplier_payment') && due > 0 ? el('button', {
+          class: 'btn btn--primary btn--sm', text: tr('Pay this supplier'),
+          onClick: () => supplierPaymentDialog(supplier, due,
+            () => { dialog.close(true); onChange(); })
+        }) : null,
+        el('button', {
+          class: 'btn btn--sm',
+          onClick: () => printNode(dialog.content,
+            tr('Statement \u00b7 {name}', { name: supplier.name }))
+        }, [icon('print', 15), tr('Print the statement')]),
+        can('supplier_save') ? el('button', {
+          class: 'btn btn--sm', text: tr('Edit'),
+          onClick: () => { dialog.close(null); supplierDialog(supplier, onChange); }
+        }) : null
+      ]),
+      ledgerTable(list(data, 'ledger'))
+    ]);
+  } catch (err) {
+    clear(body).appendChild(el('div', { class: 'banner banner--err', text: err.message }));
+  }
+}
+
+function supplierPaymentDialog(supplier, due, onDone) {
+  const amount = input({ type: 'number', step: '0.01', class: 'input input--num input--big',
+                         value: String(due) });
+  const mode = select([
+    { value: 'CASH', label: tr('Cash') },
+    { value: 'UPI', label: tr('UPI') },
+    { value: 'BANK', label: tr('Bank transfer') },
+    { value: 'CARD', label: tr('Card') }
+  ]);
+  const notes = input({ value: '' });
+  const error = el('div', { class: 'banner banner--err', style: 'display:none' });
+
+  modal({
+    title: tr('Pay \u00b7 {name}', { name: supplier.name }), width: '420px',
+    body: el('div', {}, [
+      error,
+      el('p', { class: 'modal__text', text: tr('Still owed: {amount}', { amount: money(due) }) }),
+      field(tr('Amount'), amount), field(tr('Mode'), mode), field(tr('Note'), notes)
+    ]),
+    actions: [
+      { label: tr('Cancel'), class: 'btn--ghost' },
+      { label: tr('Save payment'), class: 'btn--primary', onClick: async (close) => {
+          const amt = Number(amount.value);
+          if (!Number.isFinite(amt) || amt <= 0) { showErr(error, tr('Enter an amount.')); return; }
+          try {
+            await api.request('supplier_payment', {
+              supplier_id: supplier.supplier_id, amount: round2(amt),
+              mode: mode.value, notes: notes.value.trim()
+            });
+            toastOk(tr('Payment saved.'));
+            close(true); onDone();
+          } catch (err) { showErr(error, err.message); }
+        } }
+    ]
+  });
 }
 
 function paymentDialog(customer, due, onDone) {

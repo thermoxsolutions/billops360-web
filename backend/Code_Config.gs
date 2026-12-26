@@ -190,6 +190,7 @@ var TT = {
   PRODUCTS: 'Products_Inventory',
   STOCK: 'Stock_Ledger',
   SUPPLIERS: 'Suppliers',
+  PAYMENTS: 'Party_Payments',
   CUSTOMERS: 'Customers_Khata',
   BILLS: 'Retail_Bills',
   BILL_ITEMS: 'Bill_Items',
@@ -291,6 +292,18 @@ TENANT_SCHEMA[TT.CUSTOMERS] = [
   'customer_id', 'name', 'mobile', 'email', 'gstin', 'address', 'state_code',
   'credit_limit', 'balance_due', 'loyalty_points', 'total_business',
   'last_bill_at', 'is_active', 'created_at', 'updated_at', 'notes'
+];
+
+/* Every rupee that moves against a customer or a supplier, one row each.
+   Until this existed a khata payment only moved the balance and the receipt
+   it printed vanished with the screen, so neither side could answer the
+   only question that ever gets asked about an account: when did I pay you,
+   and how much. A supplier balance could only ever grow, because there was
+   nowhere to record paying one. */
+TENANT_SCHEMA[TT.PAYMENTS] = [
+  'payment_id', 'at', 'party_type', 'party_id', 'party_name', 'party_mobile',
+  'direction', 'amount', 'mode', 'ref_no', 'balance_before', 'balance_after',
+  'bill_id', 'received_by', 'notes'
 ];
 TENANT_SCHEMA[TT.BILLS] = [
   'bill_id', 'invoice_no', 'fy_code', 'source', 'bill_date', 'bill_time',
@@ -2101,6 +2114,8 @@ function ROUTES_() {
     'barcode_labels':         { auth: 'session', module: 'retail', roles: MGMT, fn: api_barcodeLabels_ },
     'suppliers_list':         { auth: 'session', module: 'retail', roles: BOOKS, fn: api_suppliersList_ },
     'supplier_save':          { auth: 'session', module: 'retail', roles: MGMT, write: true, fn: api_supplierSave_ },
+    'supplier_payment':       { auth: 'session', module: 'retail', roles: MGMT, write: true, fn: api_supplierPayment_ },
+    'supplier_statement':     { auth: 'session', module: 'retail', roles: BOOKS, fn: api_supplierStatement_ },
     'customers_list':         { auth: 'session', roles: ALL, fn: api_customersList_ },
     'customer_save':          { auth: 'session', roles: BILLING, write: true, fn: api_customerSave_ },
     'khata_payment':          { auth: 'session', roles: BILLING, write: true, fn: api_khataPayment_ },

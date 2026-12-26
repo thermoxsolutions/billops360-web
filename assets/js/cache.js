@@ -40,6 +40,7 @@ const INVALIDATES = {
   stock_in: ['products_list', 'low_stock_list', 'stock_ledger_list', 'suppliers_list'],
   stock_adjust: ['products_list', 'low_stock_list', 'stock_ledger_list'],
   supplier_save: ['suppliers_list'],
+  supplier_payment: ['suppliers_list', 'supplier_statement'],
   customer_save: ['customers_list'],
   khata_payment: ['customers_list', 'khata_statement', 'dashboard_summary', 'shift_current'],
   table_save: ['tables_list'],
