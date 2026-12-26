@@ -16,7 +16,7 @@ import { installShims } from './appsscript-shims.js';
 import * as backend from './backend-bundle.js';
 import {
   ADMIN_TENANT, JSON_HEADERS, ADMIN_PREFIX, dir, routeOf, placeRequest, adminRoute, reply,
-  splitToken, joinToken
+  splitToken, joinToken, ANSWERED_ANYWAY
 } from './routing.js';
 
 /* The handlers expect Apps Script's globals, and so do the few helpers
@@ -670,6 +670,11 @@ export default {
        being asked, and that is decided after the session is resolved. */
     if (action.indexOf(ADMIN_PREFIX) === 0) {
       return adminRoute(action, stripped, env, tenantId);
+    }
+
+    if (!tenantId && ANSWERED_ANYWAY.has(action)) {
+      return reply(await env.TENANT.get(env.TENANT.idFromName(ADMIN_TENANT), HOME)
+                     .call(stripped));
     }
 
     if (!tenantId) {

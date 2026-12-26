@@ -118,6 +118,21 @@ export function placeRequest(action, tenantId) {
   return null;
 }
 
+/* Asked by somebody with no session, about an email or a shop that the
+   directory does not know.
+ *
+ * There is no shop to send these to, but "we don't know that address"
+ * is not a thing this server is willing to say - a stranger could read
+ * off which addresses have accounts - and an authentication error is
+ * not an answer to any of them. The handlers already word their replies
+ * so that a known and an unknown address are indistinguishable; they
+ * just need somewhere to run. The admin object is always there and
+ * holds no shop's users, so the handler finds nothing and gives exactly
+ * the answer it gives a stranger. */
+export const ANSWERED_ANYWAY = new Set([
+  'login', 'forgot_password_start', 'forgot_password_verify'
+]);
+
 export const TOKEN_SEP = '~';
 
 export function splitToken(raw) {

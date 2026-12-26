@@ -118,6 +118,19 @@ console.log('\n  Which shops the directory admits to knowing');
         /d\.put\('tenant', fresh, fresh\)/.test(src));
 }
 
+console.log('\n  Asked about an address nobody has');
+
+{
+  const src = fs.readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
+  check('a forgotten password still reaches the handler that answers it',
+        /ANSWERED_ANYWAY\.has\(action\)/.test(src));
+  const { ANSWERED_ANYWAY } = await import('../src/routing.js');
+  check('signing in and resetting a password are both on that list',
+        ANSWERED_ANYWAY.has('login') && ANSWERED_ANYWAY.has('forgot_password_start'));
+  check('and nothing that touches a shop\'s data is',
+        !ANSWERED_ANYWAY.has('bill_create') && !ANSWERED_ANYWAY.has('products_list'));
+}
+
 console.log('\n  How long a sign-in lasts');
 
 check('a session left alone lasts a fortnight, not half a day',
