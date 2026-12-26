@@ -59,8 +59,13 @@
 .txc-swtop{text-align:center;max-width:680px;margin:0 auto 26px}
 .txc-h3{font-size:clamp(22px,2.8vw,30px);font-weight:800;color:#fff;margin:0 0 10px;letter-spacing:-.015em;line-height:1.2}
 .txc-swsub{font-size:15px;line-height:1.65;color:rgba(239,233,224,.68);margin:0}
-.txc-mock{max-width:840px;margin:0 auto 30px;border-radius:18px;overflow:hidden;border:1px solid rgba(255,255,255,.12);box-shadow:0 24px 60px rgba(0,0,0,.55);background:#0a120f}
-.txc-mockimg{display:block;width:100%;height:auto}
+.txc-mock{max-width:1140px;margin:0 auto 10px}
+.txc-mockimg{display:block;width:100%;height:auto;border-radius:18px;border:1px solid rgba(255,255,255,.12)}
+.txc-demo{display:block;width:100%;border:0;background:transparent;height:580px}
+.txc-demohint{text-align:center;font-size:13px;color:rgba(239,233,224,.55);margin:0 0 28px}
+.txc-demohint b{color:#10b981;font-weight:800}
+@media(max-width:959px){.txc-demo{height:1050px}}
+@media(max-width:600px){.txc-demo{height:1290px}}
 .txc-mods{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
 .txc-mod{display:flex;flex-direction:column;padding:20px 18px;border:1px solid rgba(255,255,255,.1);border-radius:16px;background:rgba(255,255,255,.028)}
 .txc-ico{display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:11px;background:rgba(227,58,7,.14);color:#e33a07;margin-bottom:13px}
@@ -119,100 +124,12 @@
         <p class="txc-swsub">BillOps360 is not just billing. Retail, restaurant, delivery, bus tickets and parking &mdash; switch on only what your business needs.</p>
       </div>
 
-      <div class="txc-mock"><svg class="txc-mockimg" viewBox="0 0 980 612" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="BillOps360 billing screen with items and running total">
-  <defs>
-    <linearGradient id="txg1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#10b981"/><stop offset="1" stop-color="#059669"/></linearGradient>
-    <clipPath id="txclip"><rect x="0" y="0" width="980" height="612" rx="16"/></clipPath>
-  </defs>
-  <g clip-path="url(#txclip)" font-family="Manrope, Inter, system-ui, sans-serif">
-    <rect width="980" height="612" fill="#0a120f"/>
+      <div class="txc-mock">
+        <iframe class="txc-demo" id="txcDemo" src="https://thermoxsolutions.github.io/billops360-web/demo/" title="Try the BillOps360 billing screen" loading="lazy" scrolling="no"></iframe>
+      </div>
+      <p class="txc-demohint">&#9757; This is the real thing &mdash; tap the items, build a bill, then press <b>Charge</b>.</p>
+      <script>(function(){var f=document.getElementById('txcDemo');if(!f)return;window.addEventListener('message',function(e){var d=e&&e.data;if(d&&d.billopsDemoHeight){f.style.height=(d.billopsDemoHeight+8)+'px';}});})();</script>
 
-    <rect width="980" height="40" fill="#101d18"/>
-    <circle cx="22" cy="20" r="5" fill="#ef4444"/><circle cx="40" cy="20" r="5" fill="#f59e0b"/><circle cx="58" cy="20" r="5" fill="#22c55e"/>
-    <text x="86" y="25" font-size="12" fill="#5d7f72">BillOps360 &#183; Billing</text>
-    <text x="962" y="25" font-size="11" fill="#4c6c60" text-anchor="end">Offline ready</text>
-
-    <rect x="0" y="40" width="182" height="572" fill="#0d1915"/>
-    <rect x="18" y="58" width="32" height="32" rx="9" fill="url(#txg1)"/>
-    <text x="27" y="80" font-size="15" font-weight="800" fill="#04281d">B</text>
-    <text x="58" y="72" font-size="13" font-weight="800" fill="#e6fff5">BillOps360</text>
-    <text x="58" y="87" font-size="10" fill="#3f6356">Billing &amp; Operations</text>
-
-    <rect x="16" y="118" width="150" height="34" rx="9" fill="#13372b"/>
-    <rect x="30" y="130" width="11" height="11" rx="3" fill="#10b981"/>
-    <text x="52" y="139" font-size="12" font-weight="700" fill="#9ae6c4">New Bill</text>
-    <g fill="#2b4a3d"><rect x="30" y="172" width="11" height="11" rx="3"/><rect x="30" y="214" width="11" height="11" rx="3"/><rect x="30" y="256" width="11" height="11" rx="3"/><rect x="30" y="298" width="11" height="11" rx="3"/><rect x="30" y="340" width="11" height="11" rx="3"/><rect x="30" y="382" width="11" height="11" rx="3"/></g>
-    <g font-size="12" font-weight="600" fill="#5d7f72">
-      <text x="52" y="181">Dashboard</text><text x="52" y="223">Dine-in</text><text x="52" y="265">Takeaway</text>
-      <text x="52" y="307">Delivery</text><text x="52" y="349">Parking</text><text x="52" y="391">Reports</text>
-    </g>
-
-    <text x="206" y="76" font-size="21" font-weight="800" fill="#eafff7">New Bill</text>
-    <text x="206" y="95" font-size="11.5" fill="#4c6c60">Counter &#183; GST invoice</text>
-    <rect x="206" y="112" width="420" height="34" rx="10" fill="#111f1a" stroke="#1d332b"/>
-    <circle cx="228" cy="129" r="6" fill="none" stroke="#3d6454" stroke-width="1.8"/><path d="M232.5 133.5l5 5" stroke="#3d6454" stroke-width="1.8" stroke-linecap="round"/>
-    <text x="246" y="133" font-size="11.5" fill="#3d6454">Search item or scan barcode</text>
-
-    <g font-family="Manrope, Inter, system-ui, sans-serif">
-      <g>
-        <rect x="206" y="164" width="130" height="104" rx="12" fill="#111f1a" stroke="#1d332b"/><rect x="220" y="178" width="102" height="42" rx="8" fill="#173026"/>
-        <text x="220" y="240" font-size="12.5" font-weight="700" fill="#dff3ea">Veg Thali</text><text x="220" y="257" font-size="12.5" font-weight="800" fill="#10b981">&#8377;120</text>
-        <rect x="350" y="164" width="130" height="104" rx="12" fill="#111f1a" stroke="#1d332b"/><rect x="364" y="178" width="102" height="42" rx="8" fill="#173026"/>
-        <text x="364" y="240" font-size="12.5" font-weight="700" fill="#dff3ea">Paneer Roll</text><text x="364" y="257" font-size="12.5" font-weight="800" fill="#10b981">&#8377;80</text>
-        <rect x="494" y="164" width="130" height="104" rx="12" fill="#111f1a" stroke="#1d332b"/><rect x="508" y="178" width="102" height="42" rx="8" fill="#173026"/>
-        <text x="508" y="240" font-size="12.5" font-weight="700" fill="#dff3ea">Biryani</text><text x="508" y="257" font-size="12.5" font-weight="800" fill="#10b981">&#8377;180</text>
-      </g>
-      <g>
-        <rect x="206" y="284" width="130" height="104" rx="12" fill="#111f1a" stroke="#1d332b"/><rect x="220" y="298" width="102" height="42" rx="8" fill="#173026"/>
-        <text x="220" y="360" font-size="12.5" font-weight="700" fill="#dff3ea">Lassi</text><text x="220" y="377" font-size="12.5" font-weight="800" fill="#10b981">&#8377;40</text>
-        <rect x="350" y="284" width="130" height="104" rx="12" fill="#111f1a" stroke="#1d332b"/><rect x="364" y="298" width="102" height="42" rx="8" fill="#173026"/>
-        <text x="364" y="360" font-size="12.5" font-weight="700" fill="#dff3ea">Cold Drink</text><text x="364" y="377" font-size="12.5" font-weight="800" fill="#10b981">&#8377;20</text>
-        <rect x="494" y="284" width="130" height="104" rx="12" fill="#111f1a" stroke="#1d332b"/><rect x="508" y="298" width="102" height="42" rx="8" fill="#173026"/>
-        <text x="508" y="360" font-size="12.5" font-weight="700" fill="#dff3ea">Ice Cream</text><text x="508" y="377" font-size="12.5" font-weight="800" fill="#10b981">&#8377;50</text>
-      </g>
-      <g>
-        <rect x="206" y="404" width="130" height="104" rx="12" fill="#111f1a" stroke="#1d332b"/><rect x="220" y="418" width="102" height="42" rx="8" fill="#173026"/>
-        <text x="220" y="480" font-size="12.5" font-weight="700" fill="#dff3ea">Chai</text><text x="220" y="497" font-size="12.5" font-weight="800" fill="#10b981">&#8377;10</text>
-        <rect x="350" y="404" width="130" height="104" rx="12" fill="#111f1a" stroke="#1d332b"/><rect x="364" y="418" width="102" height="42" rx="8" fill="#173026"/>
-        <text x="364" y="480" font-size="12.5" font-weight="700" fill="#dff3ea">Samosa</text><text x="364" y="497" font-size="12.5" font-weight="800" fill="#10b981">&#8377;15</text>
-        <rect x="494" y="404" width="130" height="104" rx="12" fill="#111f1a" stroke="#1d332b"/><rect x="508" y="418" width="102" height="42" rx="8" fill="#173026"/>
-        <text x="508" y="480" font-size="12.5" font-weight="700" fill="#dff3ea">Water</text><text x="508" y="497" font-size="12.5" font-weight="800" fill="#10b981">&#8377;20</text>
-      </g>
-    </g>
-
-    <rect x="650" y="62" width="312" height="528" rx="14" fill="#0e1b16" stroke="#1d332b"/>
-    <text x="670" y="94" font-size="14.5" font-weight="800" fill="#eafff7">Table 4 &#183; Dine-in</text>
-    <text x="670" y="112" font-size="11" fill="#4c6c60">4 items</text>
-    <rect x="670" y="130" width="272" height="1" fill="#1d332b"/>
-
-    <g font-size="12.5">
-      <text x="670" y="156" font-weight="700" fill="#cfe4da">Veg Thali</text><text x="942" y="156" font-weight="700" fill="#eafff7" text-anchor="end">&#8377;240</text>
-      <text x="670" y="172" font-size="10.5" fill="#44685a">2 &#215; &#8377;120</text>
-      <text x="670" y="200" font-weight="700" fill="#cfe4da">Paneer Roll</text><text x="942" y="200" font-weight="700" fill="#eafff7" text-anchor="end">&#8377;80</text>
-      <text x="670" y="216" font-size="10.5" fill="#44685a">1 &#215; &#8377;80</text>
-      <text x="670" y="244" font-weight="700" fill="#cfe4da">Lassi</text><text x="942" y="244" font-weight="700" fill="#eafff7" text-anchor="end">&#8377;80</text>
-      <text x="670" y="260" font-size="10.5" fill="#44685a">2 &#215; &#8377;40</text>
-      <text x="670" y="288" font-weight="700" fill="#cfe4da">Chai</text><text x="942" y="288" font-weight="700" fill="#eafff7" text-anchor="end">&#8377;20</text>
-      <text x="670" y="304" font-size="10.5" fill="#44685a">2 &#215; &#8377;10</text>
-    </g>
-    <rect x="670" y="326" width="272" height="1" fill="#1d332b"/>
-    <g font-size="12">
-      <text x="670" y="350" fill="#5d7f72">Subtotal</text><text x="942" y="350" font-weight="700" fill="#b9d8cb" text-anchor="end">&#8377;420</text>
-      <text x="670" y="374" fill="#5d7f72">GST 5%</text><text x="942" y="374" font-weight="700" fill="#b9d8cb" text-anchor="end">&#8377;21</text>
-    </g>
-    <text x="670" y="410" font-size="15" font-weight="800" fill="#eafff7">Total</text>
-    <text x="942" y="412" font-size="22" font-weight="800" fill="#10b981" text-anchor="end">&#8377;441</text>
-
-    <rect x="670" y="436" width="130" height="46" rx="11" fill="#13372b" stroke="#1d5b45"/>
-    <text x="735" y="464" font-size="12.5" font-weight="700" fill="#9ae6c4" text-anchor="middle">Hold</text>
-    <rect x="812" y="436" width="130" height="46" rx="11" fill="#13372b" stroke="#1d5b45"/>
-    <text x="877" y="464" font-size="12.5" font-weight="700" fill="#9ae6c4" text-anchor="middle">Print KOT</text>
-    <rect x="670" y="498" width="272" height="52" rx="13" fill="url(#txg1)"/>
-    <text x="806" y="530" font-size="16" font-weight="800" fill="#04281d" text-anchor="middle">Charge &#8377;441</text>
-    <text x="806" y="572" font-size="10.5" fill="#44685a" text-anchor="middle">Cash &#183; UPI &#183; Card &#183; Split</text>
-  </g>
-  <rect x="0.5" y="0.5" width="979" height="611" rx="16" fill="none" stroke="#1d332b"/>
-</svg></div>
 
       <div class="txc-mods">
         <div class="txc-mod">
