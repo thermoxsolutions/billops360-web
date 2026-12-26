@@ -57,6 +57,27 @@ jobs:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           CF_TOKEN=$(printf '%s' "$CF_TOKEN" | tr -d '[:space:]')
+          # Say what is wrong with the value without ever printing it. A
+          # Cloudflare API token is around 40 characters of letters, digits,
+          # underscore and hyphen. A Global API Key is 37 hex characters, a
+          # token *id* is 32 hex, and either of those gets refused by the API
+          # with a message about bearer tokens that does not mention which
+          # thing you actually pasted.
+          n=${#CF_TOKEN}
+          echo "the secret is $n characters long once trimmed"
+          if printf '%s' "$CF_TOKEN" | grep -qE '^[0-9a-f]{32}$'; then
+            echo "::error::that is 32 hex characters - it is the token ID from the tokens list, not the token itself. The token is only shown once, right after you press Create Token."
+            exit 1
+          fi
+          if printf '%s' "$CF_TOKEN" | grep -qE '^[0-9a-f]{37}$'; then
+            echo "::error::that is 37 hex characters - it is the Global API Key, not an API token. Create a token with the 'Edit Cloudflare Workers' template instead."
+            exit 1
+          fi
+          if ! printf '%s' "$CF_TOKEN" | grep -qE '^[A-Za-z0-9_-]{30,}$'; then
+            echo "::error::that does not look like an API token: it should be about 40 characters of letters, digits, _ and -, and this one is $n characters and has something else in it."
+            exit 1
+          fi
+          echo "the shape of the secret looks like an API token"
           if [ -z "$CF_TOKEN" ]; then
             echo "::error::CLOUDFLARE_API_TOKEN is not set on this repository."
             echo "Add it under Settings -> Secrets and variables -> Actions."
