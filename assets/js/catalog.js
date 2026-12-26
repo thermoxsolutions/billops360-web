@@ -50,7 +50,7 @@ async function renderProducts(mount, params, ctx) {
   function mkTab(key, label) {
     return el('button', {
       class: `tab${tab === key ? ' is-on' : ''}`, text: label,
-      onClick: () => { tab = key; redrawTabs(); draw(); }
+      onClick: () => { tab = key; redrawTabs(); setActions(); draw(); }
     });
   }
 
@@ -229,23 +229,45 @@ async function renderProducts(mount, params, ctx) {
         { label: tr('Still owed'), get: (s) => money(s.current_balance),
           align: 'right', class: 'is-strong' }
       ], list(data, 'suppliers'), {
-        empty: tr('No suppliers.'),
+        empty: tr('No suppliers yet.'),
         rowClick: (s) => supplierSheet(s, draw)
-      })
+      }),
+      list(data, 'suppliers').length || !can('supplier_save') ? null
+        : el('div', { class: 'mt-3', style: 'text-align:center' }, [
+            el('p', { class: 'faint mb-3',
+                      text: tr('Add the people you buy from, and every purchase and payment is kept against them.') }),
+            el('button', { class: 'btn btn--primary', onClick: () => supplierDialog(null, draw) },
+               [icon('plus', 15), tr('Add your first supplier')])
+          ])
     ]);
   }
 
   search.addEventListener('input', debounce(() => { if (tab === 'products') draw(); }, 280));
   showInactive.addEventListener('change', () => { if (tab === 'products') draw(); });
 
-  ctx.setActions([
-    can('stock_in') ? el('button', {
-      class: 'btn btn--sm', onClick: () => stockInDialog(draw)
-    }, [icon('download', 15), 'Stock in']) : null,
-    can('product_save') ? el('button', {
-      class: 'btn btn--sm btn--primary', onClick: () => productDialog(null, draw)
-    }, [icon('plus', 15), tr('New product')]) : null
-  ]);
+  /* The buttons belong to the tab that is open. On the suppliers tab the
+     only two on offer were Stock in and New product, and the dialog for a
+     supplier could only be reached by clicking one that already existed -
+     so there was no way at all to add the first. */
+  function setActions() {
+    if (tab === 'suppliers') {
+      ctx.setActions([
+        can('supplier_save') ? el('button', {
+          class: 'btn btn--sm btn--primary', onClick: () => supplierDialog(null, draw)
+        }, [icon('plus', 15), tr('New supplier')]) : null
+      ]);
+      return;
+    }
+    ctx.setActions([
+      can('stock_in') ? el('button', {
+        class: 'btn btn--sm', onClick: () => stockInDialog(draw)
+      }, [icon('download', 15), 'Stock in']) : null,
+      can('product_save') ? el('button', {
+        class: 'btn btn--sm btn--primary', onClick: () => productDialog(null, draw)
+      }, [icon('plus', 15), tr('New product')]) : null
+    ]);
+  }
+  setActions();
 
   shortcut('alt+n', () => { if (can('product_save')) productDialog(null, draw); }, tr('New product'));
 
