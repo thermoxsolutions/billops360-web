@@ -2,6 +2,31 @@ plugins {
     id 'com.android.application'
 }
 
+/* Is there a real signing key to hand?
+ *
+ * All four values have to be present and the file has to exist. Any of
+ * them missing means there is no key, and a release build then stops
+ * with the message below instead of producing something that cannot be
+ * installed.
+ */
+def keystorePath = System.getenv('BILLOPS_KEYSTORE')
+ext.RELEASE_KEY_READY = keystorePath != null && !keystorePath.isEmpty() &&
+        file(keystorePath).exists() &&
+        System.getenv('BILLOPS_KEYSTORE_PASSWORD') &&
+        System.getenv('BILLOPS_KEY_ALIAS') &&
+        System.getenv('BILLOPS_KEY_PASSWORD')
+
+gradle.taskGraph.whenReady { graph ->
+    if (!RELEASE_KEY_READY && graph.allTasks.any { it.name.toLowerCase().contains('release') }) {
+        throw new GradleException(
+            'No release signing key. Set BILLOPS_KEYSTORE, ' +
+            'BILLOPS_KEYSTORE_PASSWORD, BILLOPS_KEY_ALIAS and BILLOPS_KEY_PASSWORD. ' +
+            'Refusing to fall back to the debug key: an APK signed with it ' +
+            'will not install on Realme, Poco or anything else running ' +
+            'ColorOS or HyperOS.')
+    }
+}
+
 android {
     namespace 'com.thermoxsolutions.billops360'
     compileSdk 34
@@ -12,25 +37,55 @@ android {
            the shop, and nothing sold today is below it. */
         minSdk 24
         targetSdk 34
-        versionCode 2
-        versionName "1.0.1"
+        versionCode 3
+        versionName "1.0.2"
     }
 
     /* Sign the old way as well as the new. Android 7 and up verify the
-       signature inside the file (v2), but a number of OEM installers
-       still look for the older one in META-INF, and on those phones its
-       absence shows up as the installer stopping rather than as
-       anything that names a cause. It costs a few hundred bytes. */
+       signature inside the file (v2 and v3), but a number of OEM
+       installers still look for the older one in META-INF, and on those
+       phones its absence shows up as the installer stopping rather than
+       as anything that names a cause. It costs a few hundred bytes. */
     signingConfigs {
         debug {
-            v1SigningEnabled true
-            v2SigningEnabled true
+            enableV1Signing true
+            enableV2Signing true
+        }
+
+        /* The key for a build that leaves this machine.
+         *
+         * What shipped before was the debug build, signed with the
+         * Android debug key that every SDK installation on earth
+         * shares, and marked debuggable. ColorOS and HyperOS - Realme
+         * and Poco - will not install that from a browser download,
+         * and Play Protect blocks it as well. Three phones across two
+         * brands refused it, and not one of them said why.
+         *
+         * The key is handed in by the environment and lives nowhere in
+         * this repository. A release asked for without one fails,
+         * below, rather than quietly falling back to the debug key -
+         * because falling back is precisely how the wrong APK shipped
+         * in the first place. */
+        release {
+            if (RELEASE_KEY_READY) {
+                storeFile file(System.getenv('BILLOPS_KEYSTORE'))
+                storePassword System.getenv('BILLOPS_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('BILLOPS_KEY_ALIAS')
+                keyPassword System.getenv('BILLOPS_KEY_PASSWORD')
+            }
+            enableV1Signing true
+            enableV2Signing true
+            enableV3Signing true
         }
     }
 
     buildTypes {
         release {
             minifyEnabled false
+            /* Not negotiable: a debuggable build is what the OEM
+               installers were turning away. */
+            debuggable false
+            if (RELEASE_KEY_READY) signingConfig signingConfigs.release
         }
     }
 

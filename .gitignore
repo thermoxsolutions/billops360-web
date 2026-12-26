@@ -28,3 +28,11 @@ package-lock.json
 /exports/
 /backups/
 *.backup.json
+
+# Signing keys never belong in the repository. The release key lives in
+# the repository's Actions secrets and on whoever holds it; a copy here
+# would be a copy in every clone and in every fork.
+*.jks
+*.keystore
+*.jks.base64
+keystore.properties

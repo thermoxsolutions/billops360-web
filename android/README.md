@@ -35,9 +35,44 @@ To build on a machine that has the SDK:
 
 ```
 cd android
-gradle assembleDebug
-# app/build/outputs/apk/debug/app-debug.apk
+BILLOPS_KEYSTORE=/path/to/release.jks \
+BILLOPS_KEYSTORE_PASSWORD=... \
+BILLOPS_KEY_ALIAS=billops360 \
+BILLOPS_KEY_PASSWORD=... \
+gradle assembleRelease
+# app/build/outputs/apk/release/app-release.apk
 ```
+
+## Signing, and why it matters more than it sounds
+
+For its first two versions this was published as a **debug** build. It
+was properly signed — the workflow checked that, and it passed — but it
+was signed with the `Android Debug` certificate that ships inside every
+copy of the Android SDK, and the manifest carried
+`android:debuggable="true"`.
+
+Realme (ColorOS) and Poco (HyperOS) will not install that from a browser
+download. Neither will Play Protect allow it. Three phones across two
+brands turned it away, and not one of them named the reason: what the
+owner saw was the package installer crashing. Every check in the
+workflow asked whether the APK was signed. None asked *by whom*. Two now
+do, and a release that is debuggable or debug-signed fails the build.
+
+The release key is **not** in this repository and must never be. It is
+held in the repository's Actions secrets:
+
+| Secret | What it holds |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | the keystore file, base64 on one line |
+| `ANDROID_KEYSTORE_PASSWORD` | its password |
+| `ANDROID_KEY_ALIAS` | `billops360` |
+| `ANDROID_KEY_PASSWORD` | the key's password |
+
+Without them the build stops and says so, rather than falling back to
+the debug key — falling back is exactly how the wrong APK shipped.
+
+Keep the keystore safe. Lose it and a new version cannot install over an
+old one: every phone would have to uninstall first.
 
 ## The bridge
 
