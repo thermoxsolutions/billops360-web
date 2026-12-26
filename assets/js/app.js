@@ -19,6 +19,7 @@ import {
 import { icon } from './icons.js';
 import * as localdb from './localdb.js';
 import * as photos from './photos.js';
+import * as joinwatch from './joinwatch.js';
 import { configureSync, syncNow, startAutoSync, syncState, refresh as syncRefresh } from './sync.js';
 import { renderLogin, initAuth, logout, forceChangePassword } from './auth.js';
 import { renderStaffPicker, pinUsedHere } from './device.js';
@@ -792,6 +793,9 @@ async function warmCache() {
     if (fresh && fresh.settings) setSettings(fresh.settings);
   });
   startAutoSync();
+  /* A manager who is signed in is the one who approves a new phone, so
+     the watch starts with the rest of the shop's data. */
+  joinwatch.start();
 }
 
 /** Hovering a nav item quietly fetches that screen's data. */
@@ -900,7 +904,7 @@ async function boot() {
   /* Session kahin se bhi khatam ho (button, expiry, dusra tab) - ek hi jagah
      se login screen par wapas aate hain. */
   subscribe((_, reason) => {
-    if (reason === 'logout') { showAuth(); return; }
+    if (reason === 'logout') { joinwatch.stop(); showAuth(); return; }
     if (reason === 'access' || reason === 'session') renderNav();
   });
 

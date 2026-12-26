@@ -974,6 +974,12 @@ function api_login_(payload, ctx) {
       (leftMin === 1 ? ' minute' : ' minutes') + ' and try again.');
   }
 
+  if (bool_(user.pin_only)) {
+    /* Worded like every other failure here so the placeholder address
+       cannot be used to find out who works where. */
+    throw appError_(CODE.UNAUTHORIZED, 'Incorrect email or password.');
+  }
+
   if (!verifyCredential_(password, user.pass_hash, user.pass_salt)) {
     var fails = num_(user.failed_attempts) + 1;
     var patch = { failed_attempts: fails, updated_at: nowIso_() };
@@ -1033,8 +1039,10 @@ function landingFor_(role, tenant) {
 function publicUser_(user) {
   return {
     user_id: user.user_id, tenant_id: str_(user.tenant_id), full_name: user.full_name,
-    email: user.email, mobile: user.mobile, role: user.role,
+    email: bool_(user.pin_only) ? '' : user.email,
+    mobile: user.mobile, role: user.role,
     status: user.status, has_pin: !!str_(user.pin_hash),
+    pin_only: bool_(user.pin_only),
     last_login_at: str_(user.last_login_at),
     denied_screens: jsonParse_(user.denied_screens, []) || []
   };
@@ -1160,7 +1168,7 @@ function api_forgotPasswordStart_(payload, ctx) {
   var generic = ok_({ masked_email: maskEmail_(email), otp_id: '' }, {},
     'If an account exists for that email, a reset code is on its way.');
 
-  if (!user || str_(user.status) !== 'ACTIVE') return generic;
+  if (!user || str_(user.status) !== 'ACTIVE' || bool_(user.pin_only)) return generic;
 
   var issued = issueOtp_({
     purpose: 'RESET', email: email, mobile: user.mobile, name: user.full_name,
@@ -1283,6 +1291,10 @@ function provisionTenant_(data) {
     pin_hash: '',
     pin_salt: '',
     status: 'ACTIVE',
+    /* An owner signs up with their own address and a password of their
+       own, so they are never the PIN-only kind. This read an undefined
+       name and threw on every single sign-up. */
+    pin_only: false,
     email_verified: true,
     must_reset: false,
     failed_attempts: 0,
@@ -1501,13 +1513,35 @@ function api_staffList_(payload, ctx) {
 }
 
 function api_staffCreate_(payload, ctx) {
-  requireFields_(payload, ['full_name', 'email', 'mobile', 'role', 'password']);
+  requireFields_(payload, ['full_name', 'mobile', 'role']);
   var role = oneOf_(payload.role, STAFF_ROLES, 'role');
-  var email = normalizeEmail_(payload.email);
-  if (!isEmail_(email)) throw appError_(CODE.VALIDATION_ERROR, 'Please enter a valid email address.');
   var mobile = normalizeMobile_(payload.mobile);
   if (!mobile) throw appError_(CODE.VALIDATION_ERROR, 'Please enter a valid 10-digit mobile number.');
-  var pw = validatePassword_(payload.password);
+
+  /* Most people on a shop floor have no email address of their own, and
+     this used to insist on one - so a waiter could not be added at all,
+     and the usual workaround is the manager inventing an address or,
+     worse, lending out their own. Somebody with no address signs in by
+     PIN on a shop phone instead. The row still needs an address because
+     it is what rows are found by, so it gets one that is reserved by
+     standard and can never reach anybody. */
+  var pinOnly = !str_(payload.email);
+  var email, pw;
+  if (pinOnly) {
+    var pin = str_(payload.pin).replace(/\D/g, '');
+    if (pin.length < 4 || pin.length > 6) {
+      throw appError_(CODE.VALIDATION_ERROR,
+        'Give either an email address or a 4 to 6 digit PIN, so they have a way to sign in.');
+    }
+    email = 'staff-' + mobile.replace(/\D/g, '') + '@pin.invalid';
+    /* Long, random and never shown to anybody: there is no password
+       sign-in for this person, and an empty one would be a way in. */
+    pw = newId_('PW', 18) + 'aA1';
+  } else {
+    email = normalizeEmail_(payload.email);
+    if (!isEmail_(email)) throw appError_(CODE.VALIDATION_ERROR, 'Please enter a valid email address.');
+    pw = validatePassword_(payload.password);
+  }
 
   var repo = Repo_Master();
   if (repo.exists(MT.USERS, 'email', email)) {
@@ -1535,10 +1569,20 @@ function api_staffCreate_(payload, ctx) {
     created_at: nowIso_(ctx.now), updated_at: nowIso_(ctx.now),
     created_by: ctx.session.user_id, notes: str_(payload.notes)
   };
+  if (pinOnly) {
+    var pinCred = makeCredential_(str_(payload.pin).replace(/\D/g, ''));
+    user.pin_hash = pinCred.hash;
+    user.pin_salt = pinCred.salt;
+    /* What marks the address above as a placeholder rather than a real
+       one: it is never shown back, never signed in with and never sent
+       a reset code. */
+    user.pin_only = true;
+  }
   repo.append(MT.USERS, user);
 
   tenantAudit_(ctx, { module: 'STAFF', action: 'STAFF_CREATE', entity: 'USER',
-                      entity_id: user.user_id, new_value: role + ' / ' + email });
+                      entity_id: user.user_id,
+                      new_value: role + ' / ' + (pinOnly ? 'PIN only' : email) });
   return ok_({ user: publicUser_(user) }, {}, str_(payload.full_name) + ' can now sign in.');
 }
 

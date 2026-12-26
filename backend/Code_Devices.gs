@@ -41,6 +41,25 @@ var DEVICE_SESSION_HOURS = 24 * 120;
 var DEVICE_PIN_MAX_TRIES = 8;
 var DEVICE_PIN_WINDOW_MIN = 10;
 
+/* How recently a manager has to have used the app to count as being
+   there to read a notice off their screen. Long enough to cover a walk
+   to the stockroom; short enough that a phone left on a shelf overnight
+   does not stand in for a person. */
+var MANAGER_PRESENT_MINUTES = 15;
+
+function managerIsAround_(tenantId) {
+  var cut = addMinutes_(new Date(), -MANAGER_PRESENT_MINUTES);
+  var live = Repo_Master().query(MT.SESSIONS, function (row) {
+    if (str_(row.tenant_id) !== str_(tenantId)) return false;
+    if (bool_(row.revoked)) return false;
+    if (str_(row.scope) === 'DEVICE' || str_(row.scope) === 'SUPPORT') return false;
+    if (str_(row.role) !== ROLE.OWNER && str_(row.role) !== ROLE.MANAGER) return false;
+    var seen = parseIso_(row.last_seen_at) || parseIso_(row.created_at);
+    return !!seen && seen > cut;
+  });
+  return live.length > 0;
+}
+
 function deviceCode_() {
   var out = '';
   for (var i = 0; i < DEVICE_CODE_LEN; i++) {
@@ -141,7 +160,14 @@ function api_deviceRequestCode_(payload, ctx) {
     payload_json: jsonString_({
       tenant_id: tenant.tenant_id,
       label: str_(payload.label).substring(0, 60) || 'Staff phone',
-      created_by: str_(tenant.owner_user_id)
+      created_by: str_(tenant.owner_user_id),
+      /* Shown to the owner on their own screen, which is where they
+         asked for it rather than in their inbox. It is checked against
+         the hash above, never against this; this copy exists only to be
+         read out, lives inside the shop's own data where only a manager
+         of that shop can reach it, and goes when the code expires. */
+      code: code,
+      asked_from: str_(ctx.client_hint).substring(0, 60)
     }),
     attempts: 0, max_attempts: 5,
     expires_at: nowIso_(addMinutes_(now, DEVICE_CODE_TTL_MIN)),
@@ -149,7 +175,11 @@ function api_deviceRequestCode_(payload, ctx) {
     client_hint: str_(ctx.client_hint)
   });
 
-  sendMail_(str_(tenant.owner_email),
+  /* The owner asked not to be sent these. The notice on their screen is
+     the normal way to see one - but a shop whose manager is not signed
+     in anywhere would have no way at all to let a phone on, so the
+     email stays as the way out of that corner. */
+  if (!managerIsAround_(tenant.tenant_id)) sendMail_(str_(tenant.owner_email),
     'Code to put a staff phone on ' + str_(tenant.business_name),
     '<p>Somebody is trying to put a phone on <b>' + str_(tenant.business_name)
     + '</b>.</p><p style="font-size:28px;letter-spacing:6px;font-weight:700">'
@@ -398,6 +428,65 @@ function api_deviceList_(payload, ctx) {
  * The one thing a shop needs when a phone is lost or a waiter leaves, so it
  * is a single tap and takes effect on that device's next call.
  */
+/**
+ * ACTION device_requests - phones waiting to be let on, for the notice
+ * at the top of a manager's screen.
+ *
+ * The code is in here, which is the point: the owner reads it off their
+ * own screen and tells whoever is holding the new phone. Only a manager
+ * of this shop can reach this, and a code is gone from it the moment it
+ * is used or runs out.
+ */
+function api_deviceRequests_(payload, ctx) {
+  var now = new Date();
+  var live = Repo_Master().query(MT.OTPS, function (row) {
+    if (str_(row.purpose) !== DEVICE_CODE_PURPOSE) return false;
+    if (str_(row.consumed_at)) return false;
+    if (!(parseIso_(row.expires_at) > now)) return false;
+    var meta = jsonParse_(row.payload_json, {}) || {};
+    return str_(meta.tenant_id) === ctx.tenant_id;
+  });
+
+  var out = [];
+  for (var i = 0; i < live.length; i++) {
+    var meta = jsonParse_(live[i].payload_json, {}) || {};
+    if (!str_(meta.code)) continue;      /* asked for before this existed */
+    out.push({
+      request_id: str_(live[i].otp_id),
+      code: str_(meta.code),
+      label: str_(meta.label) || 'Staff phone',
+      asked_at: str_(live[i].created_at),
+      expires_at: str_(live[i].expires_at)
+    });
+  }
+  out.sort(function (a, b) { return a.asked_at < b.asked_at ? 1 : -1; });
+  return ok_({ requests: out });
+}
+
+/**
+ * ACTION device_request_deny - that phone is not one of ours.
+ */
+function api_deviceRequestDeny_(payload, ctx) {
+  requireFields_(payload, ['request_id']);
+  var id = str_(payload.request_id);
+  var repo = Repo_Master();
+  var row = repo.findOne(MT.OTPS, 'otp_id', id);
+  var meta = row ? (jsonParse_(row.payload_json, {}) || {}) : {};
+  if (!row || str_(row.purpose) !== DEVICE_CODE_PURPOSE
+      || str_(meta.tenant_id) !== ctx.tenant_id) {
+    throw appError_(CODE.NOT_FOUND, 'That request is no longer waiting.');
+  }
+
+  /* Consumed, not deleted: the row is the record that somebody asked. */
+  repo.updateWhere(MT.OTPS, 'otp_id', id, { consumed_at: nowIso_(ctx.now) });
+  masterAudit_({
+    tenant_id: ctx.tenant_id, user_id: ctx.session.user_id,
+    action: 'DEVICE_CODE_DENIED', entity: 'DEVICE',
+    new_value: str_(meta.label) || 'Staff phone'
+  });
+  return ok_({}, {}, 'That code will not work now.');
+}
+
 function api_deviceRevoke_(payload, ctx) {
   requireFields_(payload, ['session_id']);
   var repo = Repo_Master();
@@ -656,26 +745,18 @@ function api_shopStaff_(payload, ctx) {
       'This shop has turned off PIN sign-in. Use your email and password.');
   }
 
-  var users = Repo_Master().query(MT.USERS, function (u) {
-    return str_(u.tenant_id) === tenant.tenant_id &&
-           str_(u.status) === 'ACTIVE' &&
-           str_(u.pin_hash) !== '';
-  });
-
-  var out = [];
-  for (var i = 0; i < users.length; i++) {
-    out.push({
-      user_id: str_(users[i].user_id),
-      full_name: str_(users[i].full_name),
-      role: str_(users[i].role)
-    });
-  }
-  out.sort(function (a, b) { return a.full_name < b.full_name ? -1 : 1; });
-
+  /* This used to hand back everyone's name and role, and the PIN sign-in
+     beside it would then take guesses at them - to anybody at all, in
+     exchange for a shop id that is printed on every bill the shop ever
+     gives out. So a customer could read the staff of any shop whose bill
+     they were holding, and start trying PINs. The id now gets a phone no
+     further than the shop's own name, which tells whoever typed it that
+     they typed it right; the names are behind the join code, which the
+     owner reads off their screen. */
   return ok_({
     shop_id: tenant.tenant_id,
     business_name: str_(tenant.business_name),
-    staff: out
+    needs_code: true
   });
 }
 

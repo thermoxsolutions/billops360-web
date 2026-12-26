@@ -235,7 +235,11 @@ MASTER_SCHEMA[MT.USERS] = [
   'user_id', 'tenant_id', 'full_name', 'email', 'mobile', 'role', 'pass_hash',
   'pass_salt', 'pin_hash', 'pin_salt', 'status', 'email_verified', 'must_reset',
   'failed_attempts', 'locked_until', 'last_login_at', 'created_at', 'updated_at',
-  'created_by', 'notes', 'denied_screens'
+  'created_by', 'notes', 'denied_screens',
+  /* Set for somebody who works here but has no email address of their
+     own. They sign in by PIN on a shop phone and by nothing else; the
+     address on the row is a placeholder that cannot receive mail. */
+  'pin_only'
 ];
 MASTER_SCHEMA[MT.SESSIONS] = [
   'session_id', 'token_hash', 'user_id', 'tenant_id', 'role', 'email',
@@ -2072,7 +2076,9 @@ function ROUTES_() {
     'device_request_code':    { auth: 'none', fn: api_deviceRequestCode_ },
     /* The plain way in: the shop's ID, a name, a PIN. */
     'shop_staff':             { auth: 'none', fn: api_shopStaff_ },
-    'pin_sign_in':            { auth: 'none', fn: api_pinSignIn_ },
+    /* Removed: it took a shop id, a user id and a PIN from anybody at
+       all. A phone proves it belongs to the shop first now, and signs
+       its user in through 'device_sign_in'. */
     'forgot_password_start':  { auth: 'none', fn: api_forgotPasswordStart_ },
     'forgot_password_verify': { auth: 'none', fn: api_forgotPasswordVerify_ },
 
@@ -2100,6 +2106,8 @@ function ROUTES_() {
                                 write: true, fn: api_deliveryDone_ },
     'device_list':            { auth: 'session', roles: MGMT, fn: api_deviceList_ },
     'device_revoke':          { auth: 'session', roles: MGMT, fn: api_deviceRevoke_ },
+    'device_requests':        { auth: 'session', roles: MGMT, fn: api_deviceRequests_ },
+    'device_request_deny':    { auth: 'session', roles: MGMT, fn: api_deviceRequestDeny_ },
 
     /* ---------- billing / renewal (must work while expired) ------------ */
     'billing_status':         { auth: 'session', fn: api_billingStatus_ },

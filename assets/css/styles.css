@@ -2731,3 +2731,44 @@ body::before {
 }
 .peek:hover { background: var(--surface-2, rgba(0,0,0,.05)); }
 .peek:focus-visible { outline: 2px solid var(--brand, #2563eb); outline-offset: 1px; }
+
+/* The code a manager reads out so a new phone can join the shop. It sits
+   over everything, because it is wanted for a minute and then gone, and
+   whoever is holding the new phone is usually standing right there. */
+.joinbar {
+  position: fixed; left: 50%; top: 12px; transform: translateX(-50%);
+  z-index: 1200; display: flex; align-items: center; gap: 14px;
+  max-width: calc(100vw - 24px);
+  padding: 12px 14px; border-radius: 14px;
+  background: var(--surface-1, #10211c);
+  border: 1px solid var(--brand, #2f9e7e);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
+}
+.joinbar__body { min-width: 0; }
+.joinbar__title {
+  margin: 0; font-weight: 700; font-size: 14px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.joinbar__sub { margin: 2px 0 0; font-size: 12px; opacity: .72; }
+.joinbar__code {
+  font-size: 24px; font-weight: 800; letter-spacing: 4px;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+  color: var(--brand, #2f9e7e);
+}
+.joinbar__deny {
+  border: 0; background: transparent; cursor: pointer;
+  font: inherit; font-size: 13px; font-weight: 600; opacity: .75;
+  padding: 8px 10px; border-radius: 9px; min-height: 36px;
+}
+.joinbar__deny:hover { background: rgba(255, 255, 255, .07); opacity: 1; }
+
+/* How a new staff member signs in: a PIN on the shop phone, or their own
+   email. Spaced apart from the fields above so the choice reads as a
+   choice rather than another field. */
+.howin { margin: 14px 0 6px; }
+.howin .check { margin-top: 4px; }
+
+@media (max-width: 560px) {
+  .joinbar { gap: 10px; padding: 10px 12px; }
+  .joinbar__code { font-size: 20px; letter-spacing: 3px; }
+}

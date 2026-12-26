@@ -19,7 +19,7 @@
  * waiter is two taps from working rather than back at a join code.
  *****************************************************************************/
 
-import { el, clear, ls, toastOk, toastErr } from './core.js';
+import { el, clear, ls, field, toastOk, toastErr } from './core.js';
 import { t as tr } from './i18n.js';
 import { setSession } from './store.js';
 import api from './api.js';
@@ -37,6 +37,26 @@ export function deviceJoined() {
 
 export function forgetDevice() {
   ls.del(DEVICE_KEY);
+}
+
+function deviceToken() {
+  return (deviceInfo() || {}).device_token || '';
+}
+
+function keepDevice(data, shopId) {
+  ls.set(DEVICE_KEY, {
+    device_token: data.device_token,
+    shop_id: shopId || (knownShop() || {}).shop_id || '',
+    label: data.label || '',
+    joined_at: new Date().toISOString()
+  });
+}
+
+/* Every call a phone makes before anybody has proved who they are goes
+   out on the device token rather than a session. */
+function asDevice(action, payload) {
+  return api.request(action, payload,
+                     { allowQueue: false, retries: 1, token: deviceToken() });
 }
 
 /**
@@ -61,6 +81,18 @@ export async function rememberForPin(data) {
   const tenant = data && data.tenant;
   if (!tenant || !tenant.tenant_id) return;
   const known = knownShop() || {};
+  /* Somebody who has just typed their own password has proved rather
+     more than a join code proves, so this machine is let on without
+     one. It is also what stops an owner having to approve their own
+     laptop. Best effort: a shop with no PINs, or no line at that
+     moment, simply carries on with a password next time. */
+  if (!deviceToken()) {
+    try {
+      const made = await api.request('device_enrol',
+        { label: 'This device' }, { allowQueue: false, retries: 1 });
+      if (made && made.device_token) keepDevice(made, tenant.tenant_id);
+    } catch (err) { /* nothing is lost by not having one */ }
+  }
   ls.set(SHOP_KEY, {
     shop_id: tenant.tenant_id,
     business_name: tenant.business_name,
@@ -152,6 +184,107 @@ export function renderShopId(mount, { onDone, onCancel } = {}) {
 }
 
 /* ======================================================================
+ * Screen 1b: this phone asks to be let on
+ * ----------------------------------------------------------------------
+ * A shop id is printed on every bill the shop hands out, so on its own
+ * it says nothing about whether a phone belongs to the shop. The owner
+ * sees a code on their own screen and reads it out; the phone is on the
+ * account only once that code has been typed here.
+ * ==================================================================== */
+
+export function renderJoinCode(mount, { onDone, onCancel } = {}) {
+  const shop = knownShop() || {};
+  const code = el('input', {
+    class: 'input input--big otp-input', placeholder: '\u2014\u2014\u2014\u2014\u2014\u2014',
+    maxlength: '7', autocapitalize: 'characters', autocomplete: 'one-time-code',
+    spellcheck: 'false'
+  });
+  const label = el('input', { class: 'input', placeholder: tr('e.g. Counter phone'),
+                              maxlength: '40' });
+  const error = el('div', { class: 'banner banner--err', style: 'display:none' });
+  const note = el('p', { class: 'faint' });
+  const submit = el('button', { class: 'btn btn--primary btn--lg btn--block',
+                                type: 'submit', text: tr('Join this shop') });
+  const ask = el('button', { class: 'btn btn--ghost btn--block mt-2', type: 'button',
+                             text: tr('Ask the owner again') });
+
+  let asking = false;
+  async function askForCode(first) {
+    if (asking) return;
+    asking = true;
+    ask.disabled = true;
+    note.textContent = tr('Asking\u2026');
+    try {
+      const answer = await api.request('device_request_code',
+        { tenant_id: shop.shop_id, label: label.value.trim() || tr('Staff phone') },
+        { allowQueue: false, retries: 1 });
+      note.textContent = answer.message
+        || tr('The owner can see a code at the top of their screen.');
+    } catch (err) {
+      note.textContent = '';
+      error.textContent = err.message;
+      error.style.display = 'block';
+    } finally {
+      asking = false;
+      ask.disabled = false;
+      if (!first) code.focus();
+    }
+  }
+
+  const form = el('form', { class: 'stack' }, [
+    error,
+    el('p', { class: 'faint',
+              text: tr('Ask the owner for the code showing on their screen, then type it here.') }),
+    field(tr('Name this phone'), label,
+          { hint: tr('So the owner knows which phone is asking') }),
+    field(tr('Code'), code),
+    note,
+    submit,
+    ask
+  ]);
+
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    error.style.display = 'none';
+    const typed = code.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (typed.length < 6) { code.focus(); return; }
+    submit.disabled = true;
+    submit.textContent = tr('Checking\u2026');
+    try {
+      const data = await api.request('device_join', { code: typed },
+                                     { allowQueue: false, retries: 1 });
+      keepDevice(data, shop.shop_id);
+      ls.set(SHOP_KEY, Object.assign({}, knownShop(),
+                                     { business_name: data.business_name }));
+      if (onDone) onDone(data);
+    } catch (err) {
+      error.textContent = err.message;
+      error.style.display = 'block';
+      code.value = '';
+      code.focus();
+    } finally {
+      submit.disabled = false;
+      submit.textContent = tr('Join this shop');
+    }
+  });
+
+  ask.addEventListener('click', () => askForCode(false));
+
+  clear(mount).appendChild(shell(
+    shop.business_name || tr('Join this shop'),
+    tr('This phone has not been on this shop before.'),
+    form,
+    el('div', { class: 'auth__foot' }, [
+      el('button', { class: 'auth__link', type: 'button',
+                     text: tr('This is a different shop'),
+                     onClick: () => { forgetShop(); if (onCancel) onCancel(); } })
+    ])
+  ));
+  label.focus();
+  askForCode(true);
+}
+
+/* ======================================================================
  * Screen 2: who is holding the phone
  * ==================================================================== */
 
@@ -159,6 +292,15 @@ export function renderStaffPicker(mount, { onSignedIn, onUseEmail } = {}) {
   const shop = knownShop();
   if (!shop) {
     renderShopId(mount, {
+      onDone: () => renderStaffPicker(mount, { onSignedIn, onUseEmail }),
+      onCancel: onUseEmail
+    });
+    return;
+  }
+  /* The names are behind the join code now. A shop id alone is printed
+     on every bill, so it proves nothing about whose phone this is. */
+  if (!deviceToken()) {
+    renderJoinCode(mount, {
       onDone: () => renderStaffPicker(mount, { onSignedIn, onUseEmail }),
       onCancel: onUseEmail
     });
@@ -176,6 +318,7 @@ export function renderStaffPicker(mount, { onSignedIn, onUseEmail } = {}) {
                    text: tr('This is a different shop'),
                    onClick: () => {
                      forgetShop();
+                     forgetDevice();
                      renderShopId(mount, {
                        onDone: () => renderStaffPicker(mount, { onSignedIn, onUseEmail }),
                        onCancel: onUseEmail
@@ -192,8 +335,7 @@ export function renderStaffPicker(mount, { onSignedIn, onUseEmail } = {}) {
 
   async function loadStaff() {
     try {
-      const data = await api.request('shop_staff', { shop_id: shop.shop_id },
-                                     { allowQueue: false, retries: 1 });
+      const data = await asDevice('device_staff', {});
       clear(body);
       body.appendChild(error);
       if (!data.staff.length) {
@@ -220,6 +362,17 @@ export function renderStaffPicker(mount, { onSignedIn, onUseEmail } = {}) {
       }
       body.appendChild(list);
     } catch (err) {
+      /* The owner can take a phone off the account at any time, and a
+         device token does eventually run out. Either way this phone has
+         to ask again rather than sit on an error it cannot clear. */
+      if (err.code === 'UNAUTHORIZED' || err.code === 'FORBIDDEN') {
+        forgetDevice();
+        renderJoinCode(mount, {
+          onDone: () => renderStaffPicker(mount, { onSignedIn, onUseEmail }),
+          onCancel: onUseEmail
+        });
+        return;
+      }
       clear(body);
       body.appendChild(error);
       error.textContent = err.message;
@@ -286,9 +439,8 @@ export function renderStaffPicker(mount, { onSignedIn, onUseEmail } = {}) {
       go.disabled = true;
       go.textContent = tr('Checking\u2026');
       try {
-        const data = await api.request('pin_sign_in',
-          { shop_id: shop.shop_id, user_id: person.user_id, pin },
-          { allowQueue: false, retries: 1 });
+        const data = await asDevice('device_sign_in',
+                                    { user_id: person.user_id, pin });
         ls.set(SHOP_KEY, Object.assign({}, knownShop(), { last_user: person.user_id }));
         setSession(data);
         toastOk(tr('Welcome, {name}.', { name: data.user.full_name }));

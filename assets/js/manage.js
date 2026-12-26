@@ -104,6 +104,16 @@ function staffDialog(existing, onSave) {
   const role = select(roles.map((r) => ({ value: r, label: ROLE_LABEL[r] || r })),
                       { value: u.role || 'CASHIER' });
   const password = input({ type: 'password', placeholder: tr('At least 8 characters') });
+  /* Most people on a shop floor have no email address of their own. This
+     dialog used to insist on one, so a waiter could not be added at all
+     and a manager ended up inventing an address or lending out their
+     own. Somebody with no address gets a PIN and signs in on the shop's
+     own phone; the server has always accepted that. */
+  const pin = input({ type: 'tel', inputmode: 'numeric', maxlength: '6',
+                      placeholder: tr('4 to 6 digits'), autocomplete: 'off' });
+  const byPin = el('input', { type: 'radio', name: 'staff-howin', value: 'pin' });
+  const byEmail = el('input', { type: 'radio', name: 'staff-howin', value: 'email' });
+  byPin.checked = true;
   const mustReset = el('input', { type: 'checkbox' });
   mustReset.checked = true;
   const notes = input({ value: u.notes || '' });
@@ -131,15 +141,44 @@ function staffDialog(existing, onSave) {
   }
   const isOwner = (u.role || '') === 'OWNER';
 
+  const emailField = field(tr('Email'), email);
+  const pinBox = isNew ? el('div', {}, [
+    field(tr('Sign-in PIN'), pin,
+          { hint: tr('They tap their name on the shop phone and type this.') })
+  ]) : null;
+  const pwBox = isNew ? el('div', {}, [
+    field(tr('Password'), password),
+    el('label', { class: 'check' }, [
+      mustReset, el('span', { text: tr('Must change password on first sign-in') })
+    ])
+  ]) : null;
+  const howIn = isNew ? el('div', { class: 'howin' }, [
+    el('p', { class: 'field__label', text: tr('How they sign in') }),
+    el('label', { class: 'check' }, [
+      byPin, el('span', { text: tr('A PIN on the shop phone (no email needed)') })
+    ]),
+    el('label', { class: 'check' }, [
+      byEmail, el('span', { text: tr('Their own email and password') })
+    ])
+  ]) : null;
+
+  function showHowIn() {
+    const wantsEmail = byEmail.checked;
+    if (pinBox) pinBox.style.display = wantsEmail ? 'none' : '';
+    if (pwBox) pwBox.style.display = wantsEmail ? '' : 'none';
+    emailField.style.display = (isNew && !wantsEmail) ? 'none' : '';
+  }
+  byPin.addEventListener('change', showHowIn);
+  byEmail.addEventListener('change', showHowIn);
+
   const body = el('div', {}, [
     error,
     field(tr('Full name'), name),
-    el('div', { class: 'field-row' }, [field(tr('Email'), email), field(tr('Mobile'), mobile)]),
+    el('div', { class: 'field-row' }, [emailField, field(tr('Mobile'), mobile)]),
     field(tr('Role'), role, { hint: tr('The role decides what someone can do') }),
-    isNew ? field(tr('Password'), password) : null,
-    isNew ? el('label', { class: 'check' }, [
-      mustReset, el('span', { text: tr('Must change password on first sign-in') })
-    ]) : null,
+    howIn,
+    pinBox,
+    pwBox,
     isNew || isOwner ? null : el('div', { class: 'mt-4' }, [
       el('p', { class: 'field__label', text: tr('What they can open') }),
       el('p', { class: 'set-row__help',
@@ -150,6 +189,8 @@ function staffDialog(existing, onSave) {
                         text: tr('The owner always has the whole app.') }) : null,
     field(tr('Note'), notes)
   ]);
+
+  showHowIn();
 
   const actions = [{ label: tr('Cancel'), class: 'btn--ghost' }];
 
@@ -189,6 +230,16 @@ function staffDialog(existing, onSave) {
     });
   }
 
+  /* Beside the switch-off button, because that is where a manager is
+     already looking when they are dealing with one person. */
+  if (!isNew && can('staff_set_pin')) {
+    actions.push({
+      label: u.has_pin ? tr('Change sign-in PIN') : tr('Set sign-in PIN'),
+      class: 'btn--ghost',
+      onClick: (close) => { close(true); signInPinDialog(u, onSave); }
+    });
+  }
+
   actions.push({
     label: tr('Save'), class: 'btn--primary',
     onClick: async (close) => {
@@ -197,12 +248,20 @@ function staffDialog(existing, onSave) {
       if (mobile.value.trim() && !mob) { showErr(error, tr('That mobile does not look right.')); return; }
       try {
         if (isNew) {
-          if (!email.value.trim()) { showErr(error, tr('Enter an email.')); return; }
-          if (password.value.length < 8) { showErr(error, tr('The password must be 8+ characters.')); return; }
+          const wantsEmail = byEmail.checked;
+          if (wantsEmail) {
+            if (!email.value.trim()) { showErr(error, tr('Enter an email.')); return; }
+            if (password.value.length < 8) { showErr(error, tr('The password must be 8+ characters.')); return; }
+          } else if (!/^\d{4,6}$/.test(pin.value.replace(/\D/g, ''))) {
+            showErr(error, tr('Enter a 4 to 6 digit PIN.')); return;
+          }
           await api.request('staff_create', {
-            full_name: name.value.trim(), email: email.value.trim().toLowerCase(),
-            mobile: mob, role: role.value, password: password.value,
-            must_reset: mustReset.checked, notes: notes.value.trim()
+            full_name: name.value.trim(),
+            email: wantsEmail ? email.value.trim().toLowerCase() : '',
+            pin: wantsEmail ? '' : pin.value.replace(/\D/g, ''),
+            mobile: mob, role: role.value,
+            password: wantsEmail ? password.value : '',
+            must_reset: wantsEmail && mustReset.checked, notes: notes.value.trim()
           });
           toastOk(tr('Staff member added.'));
         } else {
@@ -247,6 +306,45 @@ function promptPassword() {
           } }
       ]
     });
+  });
+}
+
+/**
+ * The PIN a member of staff signs in with, set for them by a manager.
+ *
+ * Most people on a shop floor do not have an email address of their own
+ * on the account, so they cannot set this themselves and were simply
+ * never able to sign in: the PIN screen lists only people who have a
+ * PIN, so they did not appear on it at all. A manager sets it here and
+ * reads it out. The server refuses the easy ones.
+ */
+function signInPinDialog(user, onDone) {
+  const pin = input({ type: 'text', inputmode: 'numeric', maxlength: '6',
+                      autocomplete: 'off',
+                      class: 'input input--big otp-input', placeholder: '____' });
+  const err = el('p', { class: 'field__err' });
+  modal({
+    title: tr('Sign-in PIN'), width: '400px',
+    body: el('div', {}, [
+      el('p', { class: 'modal__text' }, [
+        el('b', { text: user.full_name || user.email }),
+        el('span', { text: ' ' + tr('will use this to sign in on a shop phone. Read it out to them; it is not shown again.') })
+      ]),
+      field(tr('4-6 digits'), pin), err
+    ]),
+    actions: [
+      { label: tr('Cancel'), class: 'btn--ghost' },
+      { label: tr('Set PIN'), class: 'btn--primary', onClick: async (close) => {
+          if (!/^\d{4,6}$/.test(pin.value)) { err.textContent = tr('Enter a 4 to 6 digit PIN.'); return; }
+          try {
+            await api.request('staff_set_pin', { user_id: user.user_id, pin: pin.value });
+            toastOk(tr('{name} can now sign in with that PIN.',
+                       { name: user.full_name || user.email }));
+            close(true);
+            if (onDone) onDone();
+          } catch (e) { err.textContent = e.message; }
+        } }
+    ]
   });
 }
 

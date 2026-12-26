@@ -62,6 +62,16 @@ function freshRateWindow() {
   }
 }
 
+/* A shop may only ask for a join code once every couple of minutes, so a
+   stranger cannot sit there generating them. A test asking twice in a
+   row is not that stranger. */
+function freshJoinWindow() {
+  freshRateWindow();
+  for (const k of Object.keys(cacheStore)) {
+    if (k.indexOf('devreq') !== -1) delete cacheStore[k];
+  }
+}
+
 function check(label, cond, extra) {
   if (cond) { pass++; console.log('  PASS  ' + label); }
   else { fail++; console.log('  FAIL  ' + label + (extra !== undefined ? ' -> ' + JSON.stringify(extra) : '')); }
@@ -269,57 +279,133 @@ check('and that phone can no longer sign anyone in',
       post('device_staff', {}, DEVTOKEN).code === 'UNAUTHORIZED');
 
 freshRateWindow();
-console.log('\n=== 3e. SHOP ID AND A PIN ===');
-/* The plain way in, because the code-and-OTP arrangement was more
-   ceremony than a floor will do twice. The shop ID is on every bill the
-   shop prints, so it is not standing in for a password; the PIN is the
-   credential and counting is what protects it. */
+console.log('\n=== 3e. A PHONE JOINS THE SHOP, THEN A PIN ===');
+/* A shop ID is printed on every bill the shop hands out, so it cannot be
+   what decides whether a phone belongs to the shop. It used to be: an ID
+   bought the staff list and a PIN could then be guessed at from
+   anywhere. A phone proves it belongs first, with a code the owner reads
+   off their own screen, and only then sees any names. */
 r = post('shop_staff', { shop_id: TID });
-check('typing the shop ID lists who can sign in', r.ok, r.message);
-check('and names the shop, so a mistyped ID is obvious',
+check('typing the shop ID names the shop, so a mistyped ID is obvious',
       r.ok && r.data.business_name === 'Sharma Kirana', r.data && r.data.business_name);
-check('only people who have a PIN are offered',
-      r.ok && r.data.staff.length >= 1 && r.data.staff.every(function (x) { return !!x.user_id; }));
-check('and nothing beyond a name and a role leaks',
-      r.ok && Object.keys(r.data.staff[0]).sort().join(',') === 'full_name,role,user_id',
-      r.ok && Object.keys(r.data.staff[0]).join(','));
+check('but hands out nobody\'s name', r.ok && !r.data.staff, Object.keys(r.data || {}).join(','));
+check('and says a code is what comes next', r.ok && r.data.needs_code === true);
 var noShop = post('shop_staff', { shop_id: 'TNT-00000' });
 check('a shop ID that does not exist says so plainly',
       noShop.code === 'NOT_FOUND', noShop.code + ': ' + noShop.message);
 
+check('a stranger cannot ask for the names either',
+      post('device_staff', {}).code === 'UNAUTHORIZED');
+
+/* The owner is signed in, so the code belongs on their screen. */
+freshJoinWindow();
+r = post('device_request_code', { tenant_id: TID, label: 'Counter phone' });
+check('a phone may ask to be let on', r.ok, r.message);
+check('and is told nothing about whether the shop is real',
+      r.ok && !r.data.code && !r.data.tenant_id, Object.keys(r.data || {}).join(','));
+
+r = post('device_requests', {}, TOKEN);
+check('the owner sees the request on their own screen', r.ok && r.data.requests.length >= 1,
+      r.message);
+var waiting = r.ok && r.data.requests[0];
+check('with the code to read out', !!(waiting && /^[A-Z0-9]{6}$/.test(waiting.code)),
+      waiting && waiting.code);
+check('and which phone is asking',
+      !!(waiting && waiting.label === 'Counter phone'), waiting && waiting.label);
+
+check('a made-up code is refused',
+      post('device_join', { code: 'ZZZZZZ' }).code === 'UNAUTHORIZED');
+
+r = post('device_join', { code: waiting.code });
+check('the real code puts the phone on the shop', r.ok, r.message);
+const JOINED = r.ok && r.data.device_token;
+check('and the code does not work a second time',
+      post('device_join', { code: waiting.code }).code === 'UNAUTHORIZED');
+
+r = post('device_staff', {}, JOINED);
+check('now the phone may see who can sign in',
+      r.ok && r.data.staff.length >= 1, r.message);
+check('and nothing beyond a name and a role leaks',
+      r.ok && Object.keys(r.data.staff[0]).sort().join(',') === 'full_name,role,user_id',
+      r.ok && Object.keys(r.data.staff[0]).join(','));
+
 check('a wrong PIN is refused',
-      post('pin_sign_in', { shop_id: TID, user_id: WAITER_ID, pin: '0000' }).code === 'UNAUTHORIZED');
-check('and so is the right PIN at the wrong shop',
-      post('pin_sign_in', { shop_id: 'TNT-00000', user_id: WAITER_ID, pin: '7391' })
+      post('device_sign_in', { user_id: WAITER_ID, pin: '0000' }, JOINED)
         .code === 'UNAUTHORIZED');
 
-r = post('pin_sign_in', { shop_id: TID, user_id: WAITER_ID, pin: '7391' });
-check('the right PIN at the right shop signs in', r.ok, r.message);
+r = post('device_sign_in', { user_id: WAITER_ID, pin: '7391' }, JOINED);
+check('the right PIN on a joined phone signs in', r.ok, r.message);
 check('and brings everything a password sign-in brings',
       r.ok && r.data.tenant && r.data.access && r.data.landing, r.message);
 const PINTOKEN = r.ok && r.data.session_token;
 check('the session really works', post('tables_list', {}, PINTOKEN).ok);
+check('a waiter is not shown the codes for the shop',
+      post('device_requests', {}, PINTOKEN).code === 'FORBIDDEN',
+      post('device_requests', {}, PINTOKEN).code);
 
-/* Five wrong PINs and that person is locked out, the same as a password.
-   Without this a four digit PIN is ten thousand guesses from the floor.
-   On a staff member of its own, because locking someone out is exactly
-   what this does and the rest of the file still needs the waiter. */
+/* An owner who says a phone is not theirs kills its code there and then. */
+freshJoinWindow();
+post('device_request_code', { tenant_id: TID, label: 'Someone else' });
+var pending = post('device_requests', {}, TOKEN).data.requests
+  .filter(function (x) { return x.label === 'Someone else'; })[0];
+check('the second request reaches the owner too', !!pending);
+check('a request the owner does not recognise can be refused',
+      !!pending && post('device_request_deny', { request_id: pending.request_id }, TOKEN).ok);
+check('and that code is dead',
+      post('device_join', { code: pending.code }).code === 'UNAUTHORIZED');
+
+/* Wrong PINs lock that person out, the same as a password. Without this
+   a four digit PIN is ten thousand guesses from the floor. On a staff
+   member of its own, because locking someone out is exactly what this
+   does and the rest of the file still needs the waiter. */
 const LOCKME = post('staff_create', { full_name:'Lock Test', email:'lock@test.in',
   mobile:'9855555555', role:'WAITER', password:'Lock@1234' }, TOKEN).data.user.user_id;
 post('staff_set_pin', { user_id: LOCKME, pin: '5261' }, TOKEN);
+/* On a phone of its own. A run of wrong PINs is meant to throw the phone
+   off the account as well as lock the person out, so doing this on the
+   counter's phone would take the rest of the file down with it. */
+freshJoinWindow();
+post('device_request_code', { tenant_id: TID, label: 'Lock phone' });
+const LOCKDEV = post('device_join', {
+  code: post('device_requests', {}, TOKEN).data.requests
+          .filter(function (x) { return x.label === 'Lock phone'; })[0].code
+}).data.device_token;
 freshRateWindow();
 check('the right PIN works before any wrong ones',
-      post('pin_sign_in', { shop_id: TID, user_id: LOCKME, pin: '5261' }).ok);
+      post('device_sign_in', { user_id: LOCKME, pin: '5261' }, LOCKDEV).ok);
 for (var lk = 0; lk < APP.MAX_FAILED_LOGIN; lk++) {
   freshRateWindow();
-  post('pin_sign_in', { shop_id: TID, user_id: LOCKME, pin: '1111' });
+  post('device_sign_in', { user_id: LOCKME, pin: '1111' }, LOCKDEV);
 }
 freshRateWindow();
-var lockedOut = post('pin_sign_in', { shop_id: TID, user_id: LOCKME, pin: '5261' });
+var lockedOut = post('device_sign_in', { user_id: LOCKME, pin: '5261' }, LOCKDEV);
 check('too many wrong PINs locks that person out',
       lockedOut.code === 'RATE_LIMITED', lockedOut.code + ': ' + lockedOut.message);
+/* Either limit may be the one that bites first - the person's and the
+   phone's are deliberately close together - and both have to say how
+   long is left rather than a time to work out against the till clock. */
 check('and says how long is left, not a clock time',
-      /please wait \d+ minute/i.test(String(lockedOut.message)), lockedOut.message);
+      /\d+ minute/i.test(String(lockedOut.message))
+      && !/\d{1,2}:\d{2}/.test(String(lockedOut.message)), lockedOut.message);
+
+console.log('\n=== 3e2. SOMEBODY WITH NO EMAIL OF THEIR OWN ===');
+/* Most people on a shop floor have no address of their own. Insisting on
+   one meant a waiter could not be added at all, and the workaround was a
+   manager inventing an address or lending out their own. */
+r = post('staff_create', { full_name: 'Raju', mobile: '9812341234',
+                           role: 'WAITER', pin: '8264' }, TOKEN);
+check('a waiter with no email can be added', r.ok, r.message);
+const NOEMAIL_ID = r.ok && r.data.user.user_id;
+check('and no invented address is shown back',
+      r.ok && !r.data.user.email, r.ok && r.data.user.email);
+check('they can sign in on the shop phone straight away',
+      post('device_sign_in', { user_id: NOEMAIL_ID, pin: '8264' }, JOINED).ok);
+check('neither an email nor a PIN is not enough to go on',
+      post('staff_create', { full_name: 'Nobody', mobile: '9812341299',
+                             role: 'WAITER' }, TOKEN).code === 'VALIDATION_ERROR');
+check('their placeholder address cannot be signed in with',
+      post('login', { email: 'staff-919812341234@pin.invalid',
+                      password: 'Whatever@123' }).code === 'UNAUTHORIZED');
 
 console.log('\n=== 3f. WHAT EACH PERSON MAY OPEN ===');
 /* A role sets the baseline; the owner can switch individual screens off
@@ -338,7 +424,7 @@ check('the open session is dropped so the change bites immediately',
 /* Their session was dropped on purpose, so they sign in again - and the
    rest of this file keeps using that waiter. */
 freshRateWindow();
-var reSign = post('pin_sign_in', { shop_id: TID, user_id: WAITER_ID, pin: '7391' });
+var reSign = post('device_sign_in', { user_id: WAITER_ID, pin: '7391' }, JOINED);
 check('the waiter can sign in again after the change',
       reSign.ok, reSign.code + ': ' + reSign.message);
 WTOKEN = reSign.ok ? reSign.data.session_token : WTOKEN;
@@ -410,7 +496,7 @@ check('and giving it back sticks', !!waiterRow && waiterRow.denied_screens.lengt
       waiterRow ? JSON.stringify(waiterRow.denied_screens) : 'no waiter');
 
 freshRateWindow();
-reSign = post('pin_sign_in', { shop_id: TID, user_id: WAITER_ID, pin: '7391' });
+reSign = post('device_sign_in', { user_id: WAITER_ID, pin: '7391' }, JOINED);
 WTOKEN = reSign.ok ? reSign.data.session_token : WTOKEN;
 check('the screens they got back really work again',
       post('report_sales_by_day', {}, WTOKEN).ok);
@@ -419,7 +505,7 @@ check('the screens they got back really work again',
 post('staff_update', { user_id: WAITER_ID,
                        denied_screens: ['REPORTS', 'PRODUCTS'] }, TOKEN);
 freshRateWindow();
-reSign = post('pin_sign_in', { shop_id: TID, user_id: WAITER_ID, pin: '7391' });
+reSign = post('device_sign_in', { user_id: WAITER_ID, pin: '7391' }, JOINED);
 WTOKEN = reSign.ok ? reSign.data.session_token : WTOKEN;
 
 freshRateWindow();

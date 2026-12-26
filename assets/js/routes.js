@@ -49,9 +49,6 @@ export const ROUTES = {
   "shop_staff": {
     "auth": "none"
   },
-  "pin_sign_in": {
-    "auth": "none"
-  },
   "forgot_password_start": {
     "auth": "none"
   },
@@ -139,8 +136,33 @@ export const ROUTES = {
       "MANAGER"
     ]
   },
+  "device_requests": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER"
+    ]
+  },
+  "device_request_deny": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER"
+    ]
+  },
   "billing_status": {
     "auth": "session"
+  },
+  "checkout_attach_order": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER"
+    ],
+    "write": true
+  },
+  "checkout_webhook": {
+    "auth": "none"
   },
   "checkout_start": {
     "auth": "session",
@@ -340,6 +362,72 @@ export const ROUTES = {
       "MANAGER"
     ],
     "write": true,
+    "module": "retail"
+  },
+  "supplier_payment": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER"
+    ],
+    "write": true,
+    "module": "retail"
+  },
+  "supplier_statement": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "ACCOUNTANT"
+    ],
+    "module": "retail"
+  },
+  "photo_save": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER"
+    ],
+    "write": true,
+    "module": "retail"
+  },
+  "photo_delete": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER"
+    ],
+    "write": true,
+    "module": "retail"
+  },
+  "photo_index": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "CASHIER",
+      "WAITER",
+      "KITCHEN",
+      "DELIVERY",
+      "PARKING_OP",
+      "CONDUCTOR",
+      "ACCOUNTANT"
+    ],
+    "module": "retail"
+  },
+  "photo_fetch": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "CASHIER",
+      "WAITER",
+      "KITCHEN",
+      "DELIVERY",
+      "PARKING_OP",
+      "CONDUCTOR",
+      "ACCOUNTANT"
+    ],
     "module": "retail"
   },
   "customers_list": {
