@@ -182,6 +182,7 @@ export async function routeOf(body, env) {
       } catch (err) { continue; }
       if (!known) continue;
       await d.put('shop', String(known).toUpperCase(), id);
+      await d.put('tenant', id, id);
       if (String(known).toUpperCase() === typed) return id;
     }
   }

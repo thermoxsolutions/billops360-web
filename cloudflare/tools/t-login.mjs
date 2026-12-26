@@ -14,6 +14,7 @@
  *     evening, mid-rush.
  *  3. Five wrong tries locked the owner out for a quarter of an hour.
  */
+import fs from 'node:fs';
 import { installShims } from '../src/appsscript-shims.js';
 installShims(globalThis, { props: {} });
 import { routeOf } from '../src/routing.js';
@@ -99,6 +100,22 @@ console.log('\n  The id a shop is known by');
   const got = await routeOf({ action: 'login', payload: { email: 'owner@shop.test' } }, w.env);
   check('signing in by email still goes the direct way',
         got === 'TNT-9F2A1B0C4D5E' && w.asked.length === 0, w.asked.length);
+}
+
+console.log('\n  Which shops the directory admits to knowing');
+
+/* The Directory runs only inside a Durable Object, so this reads the
+   source. Worth the awkwardness: when this list came back empty, the
+   admin console had no shops to show and sign-in by shop id had none
+   to ask, and nothing anywhere said so. */
+{
+  const src = fs.readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
+  const body = src.slice(src.indexOf('async tenants()'),
+                         src.indexOf('async tenants()') + 400);
+  check('a shop known only by its email still counts as a shop',
+        /kind IN \([^)]*'email'/.test(body), body.slice(0, 160));
+  check('and a sign-up writes the row that names it',
+        /d\.put\('tenant', fresh, fresh\)/.test(src));
 }
 
 console.log('\n  How long a sign-in lasts');

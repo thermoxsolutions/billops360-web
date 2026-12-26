@@ -412,9 +412,22 @@ export class Directory extends DurableObject {
     return true;
   }
 
+  /**
+   * Every shop this directory knows.
+   *
+   * This used to read the 'tenant' rows alone - and nothing but the
+   * demo shop ever wrote one. A real sign-up registered the email and
+   * the code's id and stopped there, so to every caller of this the
+   * list of shops was empty: the super admin's console showed nothing
+   * and had nothing to add up, and sign-in by shop id had no shop to
+   * ask. Any row here names a real object, so all of them count, and a
+   * 'tenant' row is written as soon as a shop answers for itself, which
+   * puts the list back on its proper footing as shops are used.
+   */
   async tenants() {
     return this.sql.exec(
-      "SELECT DISTINCT tenant_id FROM lookup WHERE kind = 'tenant'").toArray()
+      "SELECT DISTINCT tenant_id FROM lookup " +
+      "WHERE kind IN ('tenant', 'shop', 'email')").toArray()
       .map((r) => r.tenant_id);
   }
 }
@@ -623,6 +636,9 @@ export default {
         const d = dir(env);
         const email = String((body.payload && body.payload.email) || '').trim().toLowerCase();
         if (email) await d.put('email', email, fresh);
+        /* So the shop counts as a shop everywhere else - the admin
+           console's list and the fan-out both start from here. */
+        await d.put('tenant', fresh, fresh);
         /* The steps that follow carry the code's id and nothing else. */
         const otpId = answer.data && answer.data.otp_id;
         if (otpId) await d.put('otp', String(otpId), fresh);
@@ -715,7 +731,9 @@ export default {
       && (envelope.data.tenant_id
           || (envelope.data.tenant && envelope.data.tenant.tenant_id));
     if (knownAs && String(knownAs) !== tenantId) {
-      await dir(env).put('shop', String(knownAs), tenantId);
+      const d2 = dir(env);
+      await d2.put('shop', String(knownAs), tenantId);
+      await d2.put('tenant', tenantId, tenantId);
     }
 
     /* The order at the gateway is made here rather than in the handler,
