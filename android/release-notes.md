@@ -1,3 +1,25 @@
+### 1.0.4
+
+The app is now called **TX360**. Nothing else changed: it is the same app, and
+the package id is the same, so it installs straight over 1.0.3 without
+uninstalling first.
+
+### If a phone refuses to install it
+
+Almost always the phone, not the file. One phone we tested refused every APK,
+including an empty 9 KB test app. The reason, from the phone's own log:
+
+    java.lang.SecurityException: Can't install packages while in secure FRP
+
+That is Factory Reset Protection. A phone that was reset and whose setup was
+never finished blocks every install, and shows nothing but a flash of
+"Installing..." before giving up. To check it, with the phone on USB:
+
+    adb shell settings get secure secure_frp_mode
+
+`1` means the phone is in that state. Finishing the phone's setup properly
+clears it. Nothing on the phone is lost either way.
+
 ### Download
 
 **[TX360.apk](https://github.com/thermoxsolutions/billops360-web/releases/latest/download/TX360.apk)** — open this on the phone itself.
