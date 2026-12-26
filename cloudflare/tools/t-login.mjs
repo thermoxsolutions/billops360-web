@@ -126,6 +126,19 @@ console.log('\n  Which shops the directory admits to knowing');
         got === 'TNT-9F2A1B0C4D5E', got);
 }
 
+{
+  const w = makeWorld();
+  const got = await routeOf({ action: 'device_join',
+                              payload: { code: 'ABC123', tenant_id: 'TNT-10001' } },
+                            w.env);
+  check('a phone handing over its code reaches the shop too',
+        got === 'TNT-9F2A1B0C4D5E', got);
+  const lost = await routeOf({ action: 'device_join', payload: { code: 'ABC123' } },
+                             makeWorld().env);
+  check('and a code with no shop beside it has nowhere to go, as before',
+        lost === null, lost);
+}
+
 console.log('\n  Asked about an address nobody has');
 
 {

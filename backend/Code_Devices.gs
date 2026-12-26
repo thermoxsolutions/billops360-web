@@ -131,7 +131,10 @@ function api_deviceCodeCreate_(payload, ctx) {
 function api_deviceRequestCode_(payload, ctx) {
   requireFields_(payload, ['tenant_id']);
   var wanted = str_(payload.tenant_id).toUpperCase().trim();
-  var vague = 'If that shop ID is right, a code is on its way to the owner\'s email.';
+  /* Says nothing about whether the shop is real: the same sentence comes
+     back either way, so typing IDs at this cannot be used to find out
+     which ones exist. */
+  var vague = 'If that shop ID is right, the owner can now see a code on their screen.';
 
   rateLimit_('device_request_code', str_(ctx.client_hint));
 

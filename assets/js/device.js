@@ -251,7 +251,13 @@ export function renderJoinCode(mount, { onDone, onCancel } = {}) {
     submit.disabled = true;
     submit.textContent = tr('Checking\u2026');
     try {
-      const data = await api.request('device_join', { code: typed },
+      /* The shop goes along with it. The code alone does not say which
+         shop it belongs to, so without this the request has nowhere to
+         be sent and comes back asking the phone to sign in - which is
+         the one thing it cannot do yet. The code is still what proves
+         anything; this only says where to ask. */
+      const data = await api.request('device_join',
+                                     { code: typed, tenant_id: shop.shop_id },
                                      { allowQueue: false, retries: 1 });
       keepDevice(data, shop.shop_id);
       ls.set(SHOP_KEY, Object.assign({}, knownShop(),
