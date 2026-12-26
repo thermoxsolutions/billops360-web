@@ -67,11 +67,11 @@ jobs:
           # fingerprint is the file's own, not a secret - the key inside
           # is encrypted by its password regardless.
           got=$(sha256sum "$RUNNER_TEMP/release.jks" | cut -d' ' -f1)
-          want=6f7b3797afb0c2e4793d26c0848270348fa3964e25a9b4d153694ae70c2e3d08
+          want=27f61a34c818823bd40d931f621a14e961f3bc3439ad354f681772c6191cc0c7
           echo "keystore: $(stat -c%s "$RUNNER_TEMP/release.jks") bytes, sha256 $got"
           if [ "$got" != "$want" ]; then
             echo "::error::ANDROID_KEYSTORE_BASE64 is not the keystore this build expects."
-            echo "::error::It should decode to 4464 bytes. Copy the whole single line"
+            echo "::error::It should decode to 2784 bytes. Copy the whole single line"
             echo "::error::from the setup file again - it is long and easily cut short."
             exit 1
           fi
@@ -189,6 +189,27 @@ jobs:
           "$tools/apksigner" verify --print-certs "$apk" | grep -q "CN=Android Debug" \
             && { echo "SIGNED WITH THE ANDROID DEBUG KEY - this will not install"; exit 1; }
           echo "signer:         a real release key, not the debug one"
+
+          # The key's size decides the signature algorithm, and that
+          # decides whether a phone will take the file at all.
+          #
+          # A 4096-bit key makes apksigner choose RSASSA-PKCS1-v1_5 with
+          # SHA2-512 for the v2 and v3 blocks. The APK then carries
+          # X-Android-APK-Signed: 2, 3, which forbids falling back to the
+          # old signature - so a phone whose verifier will not do SHA-512
+          # has no way through, and refuses with "App not installed" and
+          # not one word about why. Three phones did exactly that.
+          #
+          # 2048 bits gives SHA2-256, which is what essentially every app
+          # on Android is signed with and the best-tested path there is.
+          bits=$("$tools/apksigner" verify --print-certs -v "$apk" \
+                 | sed -n 's/.*key size (bits): *//p' | head -1)
+          echo "key size:       ${bits:-unknown} bits"
+          case "$bits" in
+            2048|3072) ;;
+            *) echo "KEY IS $bits BITS - use 2048, or the signature algorithm"
+               echo "becomes SHA-512 and some phones will not install it"; exit 1;;
+          esac
 
           "$tools/aapt" dump badging "$apk" | grep -q "application-debuggable" \
             && { echo "THE BUILD IS DEBUGGABLE - OEM installers refuse it"; exit 1; }

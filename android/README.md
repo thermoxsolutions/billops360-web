@@ -71,6 +71,15 @@ held in the repository's Actions secrets:
 Without them the build stops and says so, rather than falling back to
 the debug key — falling back is exactly how the wrong APK shipped.
 
+**Use a 2048-bit key.** The size decides the signature algorithm, and that
+decides whether a phone will take the file at all. At 4096 bits apksigner
+picks RSASSA-PKCS1-v1_5 with SHA2-512 for the v2 and v3 blocks; the APK then
+carries `X-Android-APK-Signed: 2, 3`, which forbids falling back to the old
+JAR signature, so a device whose verifier will not do SHA-512 has no way
+through and refuses with `App not installed` and nothing else. Version 1.0.2
+was signed that way and three phones turned it down. The build checks the
+key size now and fails above 3072 bits.
+
 Keep the keystore safe. Lose it and a new version cannot install over an
 old one: every phone would have to uninstall first.
 

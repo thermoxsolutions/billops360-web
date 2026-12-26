@@ -5,13 +5,19 @@
 Android will ask whether to allow installing from the browser, because this
 does not come from the Play Store. Allow it for that browser once.
 
-**If you tried version 1.0.1 and it would not install, that was this file's
-fault and not your phone's.** It was built as a debug version, signed with
+**If 1.0.1 or 1.0.2 would not install, that was this file's fault and not
+your phone's.** It was built as a debug version, signed with
 the test key that ships inside the Android SDK. Realme, Poco and anything
 else running ColorOS or HyperOS refuse such a file, and report it as the
 package installer crashing rather than as anything about the file. From
-1.0.2 it is a proper release, signed with BillOps360's own key, and installs
-normally.
+1.0.2 it is a proper release, signed with BillOps360's own key.
+
+1.0.2 still would not install, for a second and quite separate reason: the
+key was 4096 bits, which makes the signing tool choose SHA-512 for the v2
+and v3 signatures. The file then says those signatures must be the ones
+checked, so a phone whose verifier will not do SHA-512 has no way through -
+and says only "App not installed". From 1.0.3 the key is 2048 bits and the
+signature SHA-256, which is what nearly every Android app uses.
 
 ### What it is for
 
