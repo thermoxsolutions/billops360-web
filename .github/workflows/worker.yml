@@ -56,6 +56,7 @@ jobs:
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
+          CF_TOKEN=$(printf '%s' "$CF_TOKEN" | tr -d '[:space:]')
           if [ -z "$CF_TOKEN" ]; then
             echo "::error::CLOUDFLARE_API_TOKEN is not set on this repository."
             echo "Add it under Settings -> Secrets and variables -> Actions."
@@ -67,8 +68,20 @@ jobs:
       - name: Deploy
         working-directory: cloudflare
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: npx wrangler deploy
+          CF_TOKEN_RAW: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          # A token copied out of the dashboard and pasted into the secret
+          # box arrives with a newline round it often enough that it is worth
+          # handling here. Wrangler's complaint when that happens is
+          # "Headers.set: ... is an invalid header value", which says nothing
+          # about the token and sends you looking at permissions instead.
+          CLOUDFLARE_API_TOKEN=$(printf '%s' "$CF_TOKEN_RAW" | tr -d '[:space:]')
+          export CLOUDFLARE_API_TOKEN
+          if [ ${#CLOUDFLARE_API_TOKEN} -lt 20 ]; then
+            echo "::error::the token looks too short to be real once trimmed"
+            exit 1
+          fi
+          npx wrangler deploy
 
       - name: Prove the deployed Worker answers
         run: |
