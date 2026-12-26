@@ -256,10 +256,19 @@ jobs:
           # which is the whole point of the arrangement.
           ver=$(sed -n 's/.*versionName "\([^"]*\)".*/\1/p' android/app/build.gradle)
           cp android/app/build/outputs/apk/release/*.apk BillOps360.apk
+          # The empty application, published beside the real one. It
+          # exists to answer one question when a phone refuses to install
+          # BillOps360 and says nothing about why: will this phone take
+          # anything at all signed with our key? Same key, no permissions,
+          # no icon, no theme, no WebView. If it installs and BillOps360
+          # does not, the fault is in BillOps360; if it does not install
+          # either, the fault is in the key or in the phone's own policy
+          # and BillOps360 is a red herring.
+          cp android/probe/build/outputs/apk/release/*.apk BillOps360-install-probe.apk
           if gh release view "android-v$ver" >/dev/null 2>&1; then
-            gh release upload "android-v$ver" BillOps360.apk --clobber
+            gh release upload "android-v$ver" BillOps360.apk BillOps360-install-probe.apk --clobber
           else
-            gh release create "android-v$ver" BillOps360.apk --title "BillOps360 for Android $ver" --notes-file android/release-notes.md
+            gh release create "android-v$ver" BillOps360.apk BillOps360-install-probe.apk --title "BillOps360 for Android $ver" --notes-file android/release-notes.md
           fi
           echo "https://github.com/thermoxsolutions/billops360-web/releases/latest/download/BillOps360.apk"
 

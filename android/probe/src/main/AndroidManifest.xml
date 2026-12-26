@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A deliberately empty application, for one question only: will this
+  phone install anything at all that was signed with our key?
+
+  No permissions, no icon of our own, no theme of our own, no WebView,
+  nothing. If this installs and BillOps360 does not, the fault is in
+  BillOps360. If this does not install either, the fault is in the key
+  or in what the phone will accept, and BillOps360 is a red herring.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="Install probe" android:allowBackup="false">
+        <activity android:name=".ProbeActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

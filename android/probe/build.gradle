@@ -1,0 +1,54 @@
+plugins {
+    id 'com.android.application'
+}
+
+/* The same key as the real app, on purpose: this is here to tell a
+   fault in the key apart from a fault in the application. */
+def keystorePath = System.getenv('BILLOPS_KEYSTORE')
+ext.PROBE_KEY_READY = keystorePath != null && !keystorePath.isEmpty() &&
+        file(keystorePath).exists() &&
+        System.getenv('BILLOPS_KEYSTORE_PASSWORD') &&
+        System.getenv('BILLOPS_KEY_ALIAS') &&
+        System.getenv('BILLOPS_KEY_PASSWORD')
+
+android {
+    namespace 'com.thermoxsolutions.installprobe'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.thermoxsolutions.installprobe"
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+    }
+
+    signingConfigs {
+        release {
+            if (PROBE_KEY_READY) {
+                storeFile file(System.getenv('BILLOPS_KEYSTORE'))
+                storePassword System.getenv('BILLOPS_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('BILLOPS_KEY_ALIAS')
+                keyPassword System.getenv('BILLOPS_KEY_PASSWORD')
+            }
+            enableV1Signing true
+            enableV2Signing true
+            enableV3Signing true
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            debuggable false
+            if (PROBE_KEY_READY) signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies { }
