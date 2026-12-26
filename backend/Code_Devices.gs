@@ -704,9 +704,13 @@ function api_pinSignIn_(payload, ctx) {
 
   var lockedUntil = parseIso_(user.locked_until);
   if (lockedUntil && lockedUntil > new Date()) {
+    /* Minutes left, not a clock time: see the same change on the
+       password path. A waiter locked out mid-service needs to know
+       how long, not when. */
+    var pinLeft = Math.max(1, Math.ceil((lockedUntil.getTime() - Date.now()) / 60000));
     throw appError_(CODE.RATE_LIMITED,
-      'Too many wrong PINs. Try again after ' +
-      Utilities.formatDate(lockedUntil, APP.TZ, 'HH:mm') + ', or ask a manager.');
+      'Too many wrong PINs. Please wait ' + pinLeft +
+      (pinLeft === 1 ? ' minute' : ' minutes') + ', or ask a manager.');
   }
 
   if (!verifyCredential_(pin, user.pin_hash, user.pin_salt)) {

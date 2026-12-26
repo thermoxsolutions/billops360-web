@@ -310,7 +310,7 @@ post('staff_set_pin', { user_id: LOCKME, pin: '5261' }, TOKEN);
 freshRateWindow();
 check('the right PIN works before any wrong ones',
       post('pin_sign_in', { shop_id: TID, user_id: LOCKME, pin: '5261' }).ok);
-for (var lk = 0; lk < 5; lk++) {
+for (var lk = 0; lk < APP.MAX_FAILED_LOGIN; lk++) {
   freshRateWindow();
   post('pin_sign_in', { shop_id: TID, user_id: LOCKME, pin: '1111' });
 }
@@ -318,8 +318,8 @@ freshRateWindow();
 var lockedOut = post('pin_sign_in', { shop_id: TID, user_id: LOCKME, pin: '5261' });
 check('too many wrong PINs locks that person out',
       lockedOut.code === 'RATE_LIMITED', lockedOut.code + ': ' + lockedOut.message);
-check('and says when they can try again',
-      /try again after/i.test(String(lockedOut.message)), lockedOut.message);
+check('and says how long is left, not a clock time',
+      /please wait \d+ minute/i.test(String(lockedOut.message)), lockedOut.message);
 
 console.log('\n=== 3f. WHAT EACH PERSON MAY OPEN ===');
 /* A role sets the baseline; the owner can switch individual screens off

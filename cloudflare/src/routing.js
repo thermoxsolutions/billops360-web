@@ -162,6 +162,29 @@ export async function routeOf(body, env) {
     const hit = await d.find(kind, value);
     if (hit) return hit;
   }
+
+  /* Shops created before the mapping was written down have nothing in
+     the directory under the id their staff are told to type, so the
+     only way to find one is to ask the shops themselves. Each is asked
+     once and every answer is written down, so this runs at most once
+     per shop and sign-in goes straight through afterwards. Only a
+     well-formed id gets this far, and the list is capped, so a wrong
+     id cannot be used to make the server work. */
+  const typed = String(p.shop_id || p.tenant_code || '').trim().toUpperCase();
+  if (/^TNT-[A-Z0-9]{4,16}$/.test(typed)) {
+    let ids = [];
+    try { ids = await d.tenants(); } catch (err) { ids = []; }
+    const unknown = ids.filter((id) => id && id !== ADMIN_TENANT).slice(0, 40);
+    for (const id of unknown) {
+      let known = '';
+      try {
+        known = await env.TENANT.get(env.TENANT.idFromName(id), HOME).shopId();
+      } catch (err) { continue; }
+      if (!known) continue;
+      await d.put('shop', String(known).toUpperCase(), id);
+      if (String(known).toUpperCase() === typed) return id;
+    }
+  }
   return null;
 }
 

@@ -35,7 +35,11 @@ var APP = {
   CURRENCY: '\u20B9',
 
   TRIAL_DAYS: 30,
-  SESSION_HOURS: 12,
+  /* A shop counter is signed in once and used all day, every day. At
+     twelve hours it asked for a password again every single evening,
+     usually mid-rush. The session also moves forward while it is being
+     used, so this is the limit on a session left completely alone. */
+  SESSION_HOURS: 24 * 14,
   SUPPORT_SESSION_MINUTES: 30,
 
   OTP_LENGTH: 6,
@@ -47,8 +51,13 @@ var APP = {
 
   PASSWORD_ITERATIONS: 600,
   PASSWORD_MIN_LENGTH: 8,
-  MAX_FAILED_LOGIN: 5,
-  LOCKOUT_MINUTES: 15,
+  /* Five tries and a quarter of an hour locked out is a rule written for
+     an attacker and paid for by a shopkeeper who has two passwords in
+     mind and is trying both. The point of a lockout is to make guessing
+     slow, and three minutes does that: a machine gets nowhere, a person
+     gets another go before the queue grows. */
+  MAX_FAILED_LOGIN: 8,
+  LOCKOUT_MINUTES: 3,
 
   LOCK_WAIT_MS: 25000,
   MAX_BATCH_CALLS: 12,

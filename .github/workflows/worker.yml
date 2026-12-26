@@ -51,6 +51,9 @@ jobs:
           node tools/t-bundle.mjs
           node tools/t-signup.mjs
           node tools/t-parties.mjs
+          node tools/t-login.mjs
+          node tools/t-photos.mjs
+          node tools/t-catalog.mjs
 
       - name: Check the token is there before wrangler asks for it
         env:

@@ -321,6 +321,26 @@ export class Tenant extends DurableObject {
     return { written };
   }
 
+  /**
+   * The id this shop is known by - the one on its bills and the one its
+   * staff are told to type. It is not the name of this object: the
+   * object is named with a random id when the sign-up starts, before
+   * anybody knows what the shop will be called, and the business id is
+   * minted inside afterwards. Keeping the two apart is fine; losing the
+   * mapping between them is what broke staff sign-in.
+   */
+  async shopId() {
+    try {
+      this.prepare();
+      backend.__bindDb(this.db());
+      const rows = backend.Repo_('x', backend.MASTER_SCHEMA).readAll(backend.MT.TENANTS);
+      const row = rows && rows[0];
+      return row ? String(row.tenant_id || '') : '';
+    } catch (err) {
+      return '';
+    }
+  }
+
   async stats() {
     this.prepare();
     backend.__bindDb(this.db());
@@ -637,9 +657,24 @@ export default {
     }
 
     if (!tenantId) {
+      /* One message covered three quite different situations and so
+         explained none of them: a shop id nobody recognises, a session
+         that has run out, and a sign-in with no shop named at all. A
+         person reading "Sign in again, or check the shop ID" after
+         carefully typing the id off their own bill has no idea which
+         half of it is meant for them. */
+      const typedShop = body && body.payload
+        && (body.payload.shop_id || body.payload.tenant_code);
+      const hadSession = !!(body && (body.session_token
+        || (body.payload && body.payload.session_token)));
       return new Response(JSON.stringify({
         ok: false, code: 'UNAUTHORIZED',
-        message: 'Sign in again, or check the shop ID.', data: null
+        message: typedShop
+          ? 'No shop found with that ID. Check it on one of your bills, or ask the owner.'
+          : (hadSession
+             ? 'Your session has ended. Please sign in again.'
+             : 'Please sign in again.'),
+        data: null
       }), { headers: JSON_HEADERS });
     }
 
@@ -669,6 +704,19 @@ export default {
        screen said "Sign in again, or check the shop ID". */
     const freshOtp = envelope && envelope.ok && envelope.data && envelope.data.otp_id;
     if (freshOtp) await dir(env).put('otp', String(freshOtp), tenantId);
+
+    /* The id a shop is known by is minted inside the shop, after this
+       object already has a name of its own, and nothing ever wrote the
+       mapping down. So "Sign in with your shop ID" could not find a
+       single real shop: the directory had the object's name and the
+       staff were typing the one printed on their bills. Any reply that
+       carries the business id now records it. */
+    const knownAs = envelope && envelope.ok && envelope.data
+      && (envelope.data.tenant_id
+          || (envelope.data.tenant && envelope.data.tenant.tenant_id));
+    if (knownAs && String(knownAs) !== tenantId) {
+      await dir(env).put('shop', String(knownAs), tenantId);
+    }
 
     /* The order at the gateway is made here rather than in the handler,
        because making it is a call out to the network and a handler

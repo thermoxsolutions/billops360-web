@@ -2716,3 +2716,18 @@ body::before {
   margin-bottom: 6px; background: var(--bg-sunken);
 }
 @media (max-width: 560px) { .prod__shot { height: 52px; } }
+
+/* The eye on the password box. It sits inside the field's right edge
+   rather than beside it, so the box itself stays full width on a phone
+   and the layout does not shift when the label changes. */
+.peekwrap { position: relative; display: block; }
+.peekwrap > input { width: 100%; padding-right: 64px; }
+.peek {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  border: 0; background: transparent; cursor: pointer;
+  font: inherit; font-size: 13px; font-weight: 600;
+  color: var(--brand, #2563eb); padding: 6px 8px; border-radius: 8px;
+  min-width: 48px; min-height: 36px;
+}
+.peek:hover { background: var(--surface-2, rgba(0,0,0,.05)); }
+.peek:focus-visible { outline: 2px solid var(--brand, #2563eb); outline-offset: 1px; }

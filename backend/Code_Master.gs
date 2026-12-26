@@ -226,6 +226,14 @@ function seedPlans_(repo) {
  * Falls back to the platform default for a super admin, who has no tenant,
  * and for anything that cannot be read.
  */
+/* How long a session of this kind lasts for this shop. A support view is
+   deliberately short and must never be extended into a working day. */
+function sessionHoursFor_(tenantId, scope) {
+  if (str_(scope) === 'SUPPORT') return 0;
+  if (str_(scope) === 'DEVICE') return DEVICE_SESSION_HOURS;
+  return tenantSessionHours_(tenantId) || APP.SESSION_HOURS;
+}
+
 function tenantSessionHours_(tenantId) {
   if (!tenantId) return 0;
   try {
@@ -319,6 +327,25 @@ function verifySession_(rawToken) {
     row.full_name = user.full_name;
   }
 
+  /* A till in use should not be thrown out in the middle of a shift.
+     The expiry was fixed from the moment of signing in, so a counter
+     opened at nine was asked for a password again at nine that night,
+     mid-rush, with a queue waiting. It now moves forward while the
+     session is being used; a session genuinely left alone still runs
+     out on its own. Written only once the session is past a third of
+     its life, so this is not a write on every request. */
+  var exp2 = parseIso_(row.expires_at);
+  var hours = sessionHoursFor_(str_(row.tenant_id), str_(row.scope));
+  var patch = { last_seen_at: nowIso_() };
+  if (exp2 && hours) {
+    var lifeMs = hours * 3600000;
+    var leftMs = exp2.getTime() - Date.now();
+    if (leftMs < lifeMs * 0.67) {
+      row.expires_at = nowIso_(addMinutes_(new Date(), hours * 60));
+      patch.expires_at = row.expires_at;
+    }
+  }
+
   var session = {
     session_id: row.session_id, user_id: row.user_id,
     tenant_id: str_(row.tenant_id), role: row.role, email: row.email,
@@ -326,7 +353,7 @@ function verifySession_(rawToken) {
     scope: str_(row.scope) || 'FULL'
   };
   cachePut_(key, session, APP.CACHE_TTL.SESSION);
-  repo.updateRow(MT.SESSIONS, row._row, { last_seen_at: nowIso_() });
+  repo.updateRow(MT.SESSIONS, row._row, patch);
   return session;
 }
 
@@ -937,9 +964,14 @@ function api_login_(payload, ctx) {
 
   var lockedUntil = parseIso_(user.locked_until);
   if (lockedUntil && lockedUntil > new Date()) {
+    /* A clock time reads like a punishment and takes working out -
+       "after 23:33" when the till clock says 23:18 is a sum nobody
+       wants to do with a queue waiting. How long is left says the
+       same thing and sounds like a wait rather than a wall. */
+    var leftMin = Math.max(1, Math.ceil((lockedUntil.getTime() - Date.now()) / 60000));
     throw appError_(CODE.FORBIDDEN,
-      'Too many failed attempts. Try again after ' +
-      Utilities.formatDate(lockedUntil, APP.TZ, 'HH:mm') + ' IST.');
+      'Too many wrong tries. Please wait ' + leftMin +
+      (leftMin === 1 ? ' minute' : ' minutes') + ' and try again.');
   }
 
   if (!verifyCredential_(password, user.pass_hash, user.pass_salt)) {

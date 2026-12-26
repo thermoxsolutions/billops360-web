@@ -32,6 +32,41 @@ let onSignedIn = () => {};
  * deliberate move to another screen. */
 const draft = { email: '', password: '' };
 
+/* The same person signs in at the same counter every morning, and was
+   made to type their whole address each time - on a phone keyboard,
+   with the password waiting underneath. The address is not a secret
+   and is already on their screen; remembering it saves the typing and,
+   more to the point, saves getting it subtly wrong. The password is
+   never kept. */
+const LAST_EMAIL = 'tx360.last_email';
+
+function lastEmail() {
+  try { return localStorage.getItem(LAST_EMAIL) || ''; } catch (err) { return ''; }
+}
+
+function rememberEmail(value) {
+  try {
+    if (value) localStorage.setItem(LAST_EMAIL, value);
+  } catch (err) { /* a browser with storage switched off still signs in */ }
+}
+
+/* A password typed blind on a phone is the commonest reason a correct
+   password is reported wrong, and the lockout that follows costs far
+   more than the glance does. Off by default; the person chooses. */
+function peekable(node) {
+  const btn = el('button', {
+    class: 'peek', type: 'button', 'aria-label': tr('Show password'), text: tr('Show')
+  });
+  btn.addEventListener('click', () => {
+    const shown = node.type === 'text';
+    node.type = shown ? 'password' : 'text';
+    btn.textContent = shown ? tr('Show') : tr('Hide');
+    btn.setAttribute('aria-label', shown ? tr('Show password') : tr('Hide password'));
+    node.focus();
+  });
+  return el('div', { class: 'peekwrap' }, [node, btn]);
+}
+
 function keepTyping(node, key) {
   node.value = draft[key] || '';
   node.addEventListener('input', () => { draft[key] = node.value; });
@@ -90,6 +125,7 @@ function errText(err) {
 export function renderLogin(mount) {
   const email = keepTyping(input({ type: 'email', autocomplete: 'username',
                                    placeholder: tr('you@business.com'), required: true }), 'email');
+  if (!draft.email) draft.email = lastEmail();
   const password = keepTyping(input({ type: 'password', autocomplete: 'current-password',
                                       placeholder: tr('Password'), required: true }), 'password');
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
@@ -99,7 +135,7 @@ export function renderLogin(mount) {
   const form = el('form', { class: 'stack' }, [
     error,
     field(tr('Email'), email),
-    field(tr('Password'), password),
+    field(tr('Password'), peekable(password)),
     submit
   ]);
 
@@ -114,6 +150,7 @@ export function renderLogin(mount) {
     try {
       const data = await api.request('login', { email: e, password: p },
                                      { allowQueue: false, retries: 1 });
+      rememberEmail(e);
       draft.email = '';
       draft.password = '';
       setSession(data);
@@ -156,7 +193,9 @@ export function renderLogin(mount) {
   clear(mount).appendChild(
     authShell(tr('Welcome back'), tr('Sign in to your business account.'), form, foot)
   );
-  focusIfIdle(email);
+  /* With the address already filled in, the caret belongs in the only
+     box still empty. */
+  focusIfIdle(email.value ? password : email);
 }
 
 /* ======================================================================

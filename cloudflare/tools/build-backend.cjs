@@ -65,6 +65,7 @@ Repo_ = function (spreadsheetId, schema) {
 export {
   __bindDb,
   handleRequest_,
+  sessionHoursFor_,
   MASTER_SCHEMA,
   TENANT_SCHEMA,
   MT,
