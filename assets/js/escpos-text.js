@@ -391,6 +391,15 @@ export function kotText(kot, size, opts = {}) {
   if (kot.order_type) where.push(String(kot.order_type).replace(/_/g, ' '));
   if (kot.kot_round) where.push('Round ' + kot.kot_round);
   if (where.length) line(where.join('  '));
+  /* Whose order this is. A dine-in ticket has a table number to shout;
+     takeaway and delivery have only this, so a ticket without it leaves
+     the counter calling out a number nobody is listening for. */
+  if (kot.customer_name) {
+    raw(CMD.boldOn);
+    line(String(kot.customer_name));
+    raw(CMD.boldOff);
+  }
+  if (kot.customer_mobile) line(String(kot.customer_mobile));
   if (kot.at) line(String(kot.at));
   line('-'.repeat(cols));
 

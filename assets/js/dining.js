@@ -305,7 +305,7 @@ async function orderScreen(t, onClose) {
   let orderTypes = [];
   /* A table means dine-in. Anything else starts as whatever opened it. */
   let orderType = t.order_type || (t.table_id ? 'DINE_IN' : 'TAKEAWAY');
-  const delivery = { address: '', rider: '', mobile: '' };
+  const delivery = { name: '', address: '', rider: '', mobile: '' };
   const draft = [];
 
   const search = input({ placeholder: tr('Search the menu...') });
@@ -542,34 +542,58 @@ async function orderScreen(t, onClose) {
       }));
     }
     const def = orderTypes.find((x) => x.key === orderType);
-    if (def && def.needs_address) {
+    /* Takeaway asks for a customer too. Only the address types offered any
+       way of entering one, so a takeaway order carried no name at all and
+       the screen that calls out the order had nothing to call. */
+    if (def && (def.needs_address || def.needs_customer)) {
+      const done = def.needs_address ? !!delivery.address : !!(delivery.name || delivery.mobile);
       typeRow.appendChild(el('button', {
-        class: `btn btn--sm ${delivery.address ? '' : 'btn--primary'}`,
-        text: delivery.address ? tr('Change address') : tr('Add address'),
+        class: `btn btn--sm ${done ? '' : 'btn--primary'}`,
+        text: done
+          ? (delivery.name || tr('Change details'))
+          : (def.needs_address ? tr('Add address') : tr('Add customer')),
         onClick: deliveryDialog
       }));
     }
   }
 
   function deliveryDialog() {
+    const def = orderTypes.find((x) => x.key === orderType);
+    const wantsAddress = !!(def && def.needs_address);
+
+    /* The name was never asked for anywhere, yet the deliveries screen has
+       always had a column for it - so every row read as a blank where the
+       customer should be, and the only way to know whose order it was was
+       to ring the number. */
+    const custName = input({ value: delivery.name, autocomplete: 'name' });
+    const mob = input({ value: delivery.mobile, inputmode: 'tel', autocomplete: 'tel' });
     const addr = el('textarea', { class: 'input', rows: 3 });
     addr.value = delivery.address;
     const rider = input({ value: delivery.rider });
-    const mob = input({ value: delivery.mobile, inputmode: 'tel' });
+
     modal({
-      title: tr('Delivery details'), width: '440px',
+      title: wantsAddress ? tr('Delivery details') : tr('Customer'), width: '440px',
       body: el('div', {}, [
-        field(tr('Address'), addr, { hint: tr('Where the order has to reach.') }),
+        field(tr('Customer name'), custName,
+              { hint: tr('Shown on the ticket and when the order is called out.') }),
         field(tr('Customer mobile'), mob),
-        field(tr('Rider'), rider, { hint: tr('Optional.') })
+        wantsAddress ? field(tr('Address'), addr,
+                             { hint: tr('Where the order has to reach.') }) : null,
+        wantsAddress ? field(tr('Rider'), rider, { hint: tr('Optional.') }) : null
       ]),
       actions: [
         { label: tr('Cancel'), class: 'btn--ghost', value: false },
         { label: tr('Save'), class: 'btn--primary', onClick: (close) => {
-            if (!addr.value.trim()) { toastErr(tr('A delivery needs an address.')); return; }
-            delivery.address = addr.value.trim();
-            delivery.rider = rider.value.trim();
+            if (wantsAddress && !addr.value.trim()) {
+              toastErr(tr('A delivery needs an address.')); return;
+            }
+            if (def && def.needs_customer && !custName.value.trim() && !mob.value.trim()) {
+              toastErr(tr('Enter a name or a mobile number.')); return;
+            }
+            delivery.name = custName.value.trim();
             delivery.mobile = mob.value.trim();
+            delivery.address = wantsAddress ? addr.value.trim() : delivery.address;
+            delivery.rider = wantsAddress ? rider.value.trim() : delivery.rider;
             drawTypes();
             close(true);
           } }
@@ -847,7 +871,8 @@ async function orderScreen(t, onClose) {
                              return;
                            }
                          }
-                         settleDialog(orderId, t, openLines, () => { dialog.close(true); });
+                         settleDialog(orderId, t, openLines,
+                                      () => { dialog.close(true); }, delivery);
                        } })
       ]),
 
@@ -884,6 +909,11 @@ async function orderScreen(t, onClose) {
       deliveryDialog();
       return;
     }
+    if (def && def.needs_customer && !delivery.name && !delivery.mobile) {
+      toastErr(tr('Enter a name or a mobile number.'));
+      deliveryDialog();
+      return;
+    }
 
     if (!orderId) orderId = newOrderId();
     const sending = draft.slice();
@@ -896,6 +926,7 @@ async function orderScreen(t, onClose) {
       delivery_rider: delivery.rider,
       delivery_mobile: delivery.mobile,
       customer_mobile: delivery.mobile,
+      customer_name: delivery.name,
       items: sending.map((d) => ({
         item_id: d.item_id, code: d.code, qty: d.qty,
         variant: d.variant || '', addons: d.addons || [], notes: d.notes || ''
@@ -1089,7 +1120,7 @@ function localPreviewFor(lines, over) {
 
 const localPreview = (lines) => localPreviewFor(lines);
 
-function settleDialog(orderId, t, openLines, onDone) {
+function settleDialog(orderId, t, openLines, onDone, known) {
   /* Set once the dialog has been taken off screen, so a refusal arriving
      afterwards knows to speak through a toast instead of an error line
      nobody can see. */
@@ -1133,8 +1164,14 @@ function settleDialog(orderId, t, openLines, onDone) {
   cash.addEventListener('input', () => { cash.dataset.touched = '1'; });
   const upi = input({ type: 'number', step: '0.01', class: 'input input--num' });
   const card = input({ type: 'number', step: '0.01', class: 'input input--num' });
-  const custName = input({ placeholder: tr('Name (optional)') });
-  const custMobile = input({ type: 'tel', placeholder: tr('Mobile (optional)') });
+  /* Whoever was named when the order was taken. These boxes started empty
+     every time, so a takeaway that already knew the customer asked the
+     cashier to type the same name again - and a bill went out with nobody
+     on it whenever they did not. */
+  const custName = input({ placeholder: tr('Name (optional)'),
+                           value: (known && known.name) || (t && t.customer_name) || '' });
+  const custMobile = input({ type: 'tel', placeholder: tr('Mobile (optional)'),
+                             value: (known && known.mobile) || (t && t.customer_mobile) || '' });
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
 
   const itemsBox = el('div', { class: 'stack--tight' });
