@@ -1022,35 +1022,36 @@ console.log('\n=== 6e. settings control panel ===');
   check('no setting renders the word null',
         !/\bnull\b|\bundefined\b/.test(doc.querySelector('.set-pane').textContent));
 
-  /* The save bar appears only once something changed */
+  /* A change saves itself.
+   *
+   * It used to wait in a bar at the foot of a long page for a button
+   * nobody scrolled back to. Flick "Print a UPI QR on the bill" on,
+   * scroll away satisfied, and nothing was written - the bill printed
+   * without the QR and the setting looked untouched next time. */
   const bar = doc.querySelector('.save-bar');
   check('nothing to save on arrival', bar.style.display === 'none');
 
   const sw = doc.querySelector('.switch__input');
-  sw.checked = !sw.checked;
-  sw.dispatchEvent(new window.Event('change'));
-  await settle(120);
-  check('changing a switch raises the save bar', bar.style.display !== 'none');
-  check('the save bar counts the change', /1 unsaved change/.test(bar.textContent),
-        bar.textContent);
-
-  /* Setting it back means there is nothing to save again */
-  sw.checked = !sw.checked;
-  sw.dispatchEvent(new window.Event('change'));
-  await settle(120);
-  check('undoing the change hides the save bar again', bar.style.display === 'none');
-
-  /* Saving sends only what changed */
-  const sel = doc.querySelector('.set-row select');
-  sel.value = '58MM';
-  sel.dispatchEvent(new window.Event('change'));
-  await settle(120);
   const before = calls.length;
-  [...bar.querySelectorAll('button')].find((b) => /Save/.test(b.textContent)).click();
-  await settle(400);
-  check('saving calls settings_update',
+  sw.checked = !sw.checked;
+  sw.dispatchEvent(new window.Event('change'));
+  await settle(600);
+  check('flicking a switch saves it with no button pressed',
         calls.slice(before).includes('settings_update'),
         calls.slice(before).join(','));
+  check('and the bar reports it rather than asking',
+        /Saved|Saving/.test(bar.textContent) && !/unsaved/.test(bar.textContent),
+        bar.textContent);
+
+  /* Only what changed goes up - never the whole form. */
+  const sel = doc.querySelector('.set-row select');
+  const before2 = calls.length;
+  sel.value = '58MM';
+  sel.dispatchEvent(new window.Event('change'));
+  await settle(600);
+  check('choosing from a dropdown saves it too',
+        calls.slice(before2).includes('settings_update'),
+        calls.slice(before2).join(','));
   const sent = payloads['settings_update'];
   check('the update carried only the changed key, not the whole form',
         sent && sent.settings && Object.keys(sent.settings).length === 1
@@ -1068,6 +1069,31 @@ console.log('\n=== 6e. settings control panel ===');
   search.value = '';
   search.dispatchEvent(new window.Event('input'));
   await settle(320);
+
+  /* Putting it on a phone.
+   *
+   * The address of the Android app was one line of help text inside the
+   * dialog for adding a printer, three screens deep, and there was
+   * nothing at all for an iPhone. Nobody setting up a second counter
+   * could find either. */
+  const appBtn = [...doc.querySelectorAll('.set-item')]
+    .find((b) => /Get the app/.test(b.textContent));
+  check('there is a section for getting the app', !!appBtn,
+        [...doc.querySelectorAll('.set-item')].map((b) => b.textContent.trim()).join(' | '));
+  if (appBtn) {
+    appBtn.click();
+    await settle(320);
+    const pane = doc.querySelector('.set-pane');
+    const text = pane ? pane.textContent : '';
+    check('the Android download is offered',
+          [...pane.querySelectorAll('a')].some((a) => /\.apk$/i.test(a.getAttribute('href') || '')),
+          [...pane.querySelectorAll('a')].map((a) => a.getAttribute('href')).join(' | '));
+    check('the iPhone route is explained too', /iPhone/.test(text) && /Home Screen/.test(text));
+    check('and a code is drawn to open it on another phone',
+          pane.querySelectorAll('.getapp__qr svg').length >= 2,
+          String(pane.querySelectorAll('.getapp__qr svg').length));
+    check('nothing in it reads as a hole', !/undefined|NaN/.test(text));
+  }
 
   /* Hidden routes stay reachable */
   window.location.hash = '#/settings';

@@ -462,6 +462,31 @@ export function toCanvas(matrix, scale = 6, quiet = 4) {
   return canvas;
 }
 
+/**
+ * A matrix as an SVG string.
+ *
+ * A canvas has to be drawn before it shows anything, and inside a print
+ * iframe it is not reliably rasterised before the dialog opens - which
+ * is a square of blank paper where the code should be. SVG is part of
+ * the document, so what the screen shows is what the printer gets, and
+ * it stays sharp at any size.
+ */
+export function toSvg(matrix, px = 160, quiet = 4) {
+  const n = matrix.length;
+  if (!n) return '';
+  const side = n + quiet * 2;
+  let dots = '';
+  for (let r = 0; r < n; r += 1) {
+    for (let c = 0; c < n; c += 1) {
+      if (matrix[r][c]) dots += `<rect x="${c + quiet}" y="${r + quiet}" width="1" height="1"/>`;
+    }
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${side} ${side}"`
+    + ` width="${px}" height="${px}" shape-rendering="crispEdges">`
+    + `<rect width="${side}" height="${side}" fill="#fff"/>`
+    + `<g fill="#000">${dots}</g></svg>`;
+}
+
 /** Everything at once: a canvas showing a UPI payment code. */
 export function upiCanvas(opts, scale = 6) {
   return toCanvas(encode(upiUri(opts)), scale);

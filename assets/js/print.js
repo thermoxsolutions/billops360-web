@@ -20,7 +20,7 @@ import { billText, kotText, busTicketText, paymentReceiptText } from './escpos-t
 import {
   billCanvas, kotCanvas, parkingCanvas, busTicketCanvas, paymentReceiptCanvas
 } from './receipt-canvas.js';
-import { encode as qrEncode, upiUri } from './qr.js';
+import { encode as qrEncode, upiUri, toSvg as qrSvg } from './qr.js';
 
 /**
  * A payment QR the page can print, drawn as SVG.
@@ -44,20 +44,7 @@ function upiQrSvg(info, bill, px) {
       note: String(bill.invoice_no || bill.bill_no || '')
     }));
   } catch (err) { return ''; }
-
-  const n = matrix.length;
-  if (!n) return '';
-  const quiet = 4;
-  const side = n + quiet * 2;
-  let dots = '';
-  for (let r = 0; r < n; r++) {
-    for (let c = 0; c < n; c++) {
-      if (matrix[r][c]) dots += `<rect x="${c + quiet}" y="${r + quiet}" width="1" height="1"/>`;
-    }
-  }
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${side} ${side}"
-    width="${px}" height="${px}" shape-rendering="crispEdges">
-    <rect width="${side}" height="${side}" fill="#fff"/><g fill="#000">${dots}</g></svg>`;
+  return qrSvg(matrix, px);
 }
 
 /* ======================================================================

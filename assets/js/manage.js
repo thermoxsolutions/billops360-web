@@ -36,6 +36,7 @@ import { STATE_OPTIONS, STATION_OPTIONS } from './consts.js';
 import { ROLE_LABEL, DENIABLE_SCREENS } from './routes.js';
 import { modulePicker } from './modules.js';
 import { setPrintSize, setReceiptTheme, receiptHtml, RECEIPT_THEMES } from './print.js';
+import { encode as qrEncode, toSvg as qrSvg } from './qr.js';
 
 function list(data, key) {
   if (!data) return [];
@@ -304,6 +305,8 @@ async function renderSettings(mount, params, ctx) {
       blurb: 'What this device holds, and when it last spoke to the server.' },
     { key: 'printing', name: 'Printers', icon: 'print',
       blurb: 'Every printer this device prints on, and what goes to each.' },
+    { key: 'getapp', name: 'Get the app', icon: 'download',
+      blurb: 'Put BillOps360 on a phone or tablet, Android or iPhone.' },
     { key: 'look', name: 'Look & feel', icon: 'sun',
       blurb: 'Pick a look that suits your trade, and light or dark.' },
     { key: 'data', name: 'Data & backup', icon: 'download',
@@ -346,16 +349,22 @@ async function renderSettings(mount, params, ctx) {
   /* ---- one control per setting type ---- */
   function controlFor(def) {
     const current = (pending[def.key] !== undefined) ? pending[def.key] : def.value;
-    const mark = (v) => {
-      if (String(v) === String(def.value)) delete pending[def.key];
+    /* Compared against the live map rather than the value captured when
+       this row was drawn, so that after a save the row still knows what
+       "unchanged" means without the screen being redrawn. */
+    const base = () => (settings && settings[def.key] !== undefined
+      ? settings[def.key] : def.value);
+    const mark = (v, immediate) => {
+      if (String(v) === String(base())) delete pending[def.key];
       else pending[def.key] = v;
       drawSaveBar();
+      if (Object.keys(pending).length) autoSave(immediate);
     };
 
     if (def.type === 'BOOL') {
       const box = el('input', { type: 'checkbox', class: 'switch__input' });
       box.checked = current === true || current === 'true';
-      box.addEventListener('change', () => mark(box.checked));
+      box.addEventListener('change', () => mark(box.checked, true));
       return el('label', { class: 'switch' }, [box, el('span', { class: 'switch__track' })]);
     }
 
@@ -366,7 +375,7 @@ async function renderSettings(mount, params, ctx) {
       node.value = String(current);
       node.addEventListener('change', () => {
         const picked = def.options.find(([v]) => String(v) === node.value);
-        mark(picked ? picked[0] : node.value);
+        mark(picked ? picked[0] : node.value, true);
       });
       return node;
     }
@@ -375,7 +384,7 @@ async function renderSettings(mount, params, ctx) {
       const node = select([{ value: '', label: tr('Select a state') }]
         .concat(STATE_OPTIONS), {});
       node.value = String(current || '');
-      node.addEventListener('change', () => mark(node.value));
+      node.addEventListener('change', () => mark(node.value, true));
       return node;
     }
 
@@ -383,6 +392,7 @@ async function renderSettings(mount, params, ctx) {
       const node = el('textarea', { class: 'input', rows: 3 });
       node.value = String(current || '');
       node.addEventListener('input', () => mark(node.value));
+      node.addEventListener('blur', () => mark(node.value, true));
       return node;
     }
 
@@ -396,43 +406,116 @@ async function renderSettings(mount, params, ctx) {
     if (def.type === 'URL') attrs.placeholder = 'https://';
     if (def.type === 'MOBILE') attrs.placeholder = '98765 43210';
     const node = input(attrs);
-    node.addEventListener('input', () => {
-      mark(def.type === 'NUMBER' ? (node.value === '' ? '' : Number(node.value)) : node.value);
-    });
+    const typed = () => (def.type === 'NUMBER'
+      ? (node.value === '' ? '' : Number(node.value)) : node.value);
+    node.addEventListener('input', () => mark(typed()));
+    node.addEventListener('blur', () => mark(typed(), true));
     if (def.unit) {
       return el('div', { class: 'input-unit' }, [node, el('span', { text: def.unit })]);
     }
     return node;
   }
 
+  /* ------------------------------------------------------------------
+   * Saving, without a button to remember
+   *
+   * A change used to sit in `pending` until "Save changes" was pressed
+   * in a bar at the foot of a long page. Flick "Print a UPI QR on the
+   * bill" on, scroll away satisfied, and nothing was ever written: the
+   * bill came out with no QR and the setting looked, next time anyone
+   * opened the screen, as though it had never been touched. The same
+   * went for the UPI ID, the terms and the bill design - every one of
+   * them a setting a shopkeeper would swear they had set.
+   *
+   * So a change saves itself. A switch or a dropdown goes at once; a
+   * field being typed into waits until the typing stops, or until it
+   * loses focus. The screen is deliberately not redrawn on the way
+   * back, because redrawing it while somebody is typing takes the
+   * cursor out of the box they are typing in.
+   * ---------------------------------------------------------------- */
+  let saveTimer = null;
+  let saving = false;
+  let saveFailed = false;
+  let savedTimer = null;
+
+  function autoSave(immediate) {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      saveNow({ quiet: true, redraw: false });
+    }, immediate ? 120 : 900);
+  }
+
   function drawSaveBar() {
     const count = Object.keys(pending).length;
-    if (!count) { saveBar.style.display = 'none'; clear(saveBar); return; }
+    if (savedTimer) { clearTimeout(savedTimer); savedTimer = null; }
+
+    if (saving) {
+      clear(saveBar).append(el('span', { class: 'save-bar__text', text: tr('Saving...') }));
+      saveBar.style.display = '';
+      return;
+    }
+
+    if (!count) {
+      /* A moment of "Saved" so the change is visibly acknowledged, then
+         out of the way - there is nothing left to decide. */
+      clear(saveBar).append(el('span', { class: 'save-bar__text', text: tr('Saved') }));
+      saveBar.style.display = '';
+      savedTimer = setTimeout(() => {
+        savedTimer = null;
+        if (!Object.keys(pending).length && !saving) {
+          saveBar.style.display = 'none';
+          clear(saveBar);
+        }
+      }, 1600);
+      return;
+    }
+
+    /* Still something unsaved: either a save failed, or typing is still
+       settling. Either way the button is there, so nothing is lost. */
     clear(saveBar).append(
       el('span', { class: 'save-bar__text',
-                   text: count === 1 ? tr('1 unsaved change')
-                                     : tr('{n} unsaved changes', { n: count }) }),
+                   text: saveFailed
+                     ? tr('Not saved')
+                     : (count === 1 ? tr('1 unsaved change')
+                                    : tr('{n} unsaved changes', { n: count })) }),
       el('button', { class: 'btn btn--ghost btn--sm', text: tr('Discard'),
                      onClick: () => { for (const k in pending) delete pending[k];
-                                      drawSaveBar(); draw(); } }),
+                                      saveFailed = false; drawSaveBar(); draw(); } }),
       el('button', { class: 'btn btn--primary btn--sm', text: tr('Save changes'),
-                     onClick: saveNow })
+                     onClick: () => saveNow() })
     );
     saveBar.style.display = '';
   }
 
-  async function saveNow() {
+  async function saveNow({ quiet = false, redraw = true } = {}) {
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
     const payload = {};
     for (const k in pending) payload[k] = pending[k];
+    if (!Object.keys(payload).length) return;
+
+    saving = true;
+    saveFailed = false;
+    drawSaveBar();
     try {
-      await api.request('settings_update', { settings: payload });
-      for (const k in pending) delete pending[k];
-      toastOk(tr('Settings saved.'));
+      const data = await api.request('settings_update', { settings: payload });
+      /* Only what was actually sent is cleared. Anything typed while the
+         request was in the air stays pending and saves on the next go. */
+      for (const k in payload) {
+        if (String(pending[k]) === String(payload[k])) delete pending[k];
+      }
+      if (data && data.settings) { settings = data.settings; setSettings(settings); }
+      else { Object.assign(settings, payload); setSettings(settings); }
       await syncRefresh('settings');
-      await load({ force: true });
+      saving = false;
       drawSaveBar();
       applyLocalPrefs();
+      if (!quiet) toastOk(tr('Settings saved.'));
+      if (redraw) await load({ force: true });
     } catch (err) {
+      saving = false;
+      saveFailed = true;
+      drawSaveBar();
       toastErr(err.message);
     }
   }
@@ -525,6 +608,8 @@ async function renderSettings(mount, params, ctx) {
         clear(paneBox).appendChild(drawSync());
       } else if (section === 'printing') {
         clear(paneBox).appendChild(drawPrinting());
+      } else if (section === 'getapp') {
+        clear(paneBox).appendChild(drawGetApp());
       } else if (section === 'look') {
         clear(paneBox).appendChild(drawLook());
       } else if (section === 'data') {
@@ -1595,6 +1680,121 @@ async function renderSettings(mount, params, ctx) {
   clear(paneBox).appendChild(spinner());
   await load();
   applyLocalPrefs();
+}
+
+/* The browser offers to install the page as an app exactly once, and
+   only if nothing has consumed the event. It fires long before anybody
+   opens Settings, so it is caught at load and kept. */
+let installOffer = null;
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeinstallprompt', (ev) => {
+    ev.preventDefault();
+    installOffer = ev;
+  });
+}
+
+/**
+ * Putting BillOps360 on a phone.
+ *
+ * The address to the Android app was one line of help text inside the
+ * dialog for adding a printer, three screens deep, and there was
+ * nothing at all for an iPhone. A shopkeeper setting up a second
+ * counter, or handing a waiter a phone, had no way to find either.
+ *
+ * Both routes live here, with a code to point a camera at, because the
+ * phone being set up is rarely the one holding this screen.
+ */
+function drawGetApp() {
+  const box = el('div', { class: 'card' });
+  const appUrl = (typeof location !== 'undefined' && location.origin)
+    ? location.origin + location.pathname.replace(/[^/]*$/, '')
+    : CONFIG.APP_URL || '';
+  const isApple = /iPad|iPhone|iPod/i.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/i.test(navigator.userAgent);
+
+  const code = (text, px) => {
+    const holder = el('div', { class: 'getapp__qr' });
+    try { holder.innerHTML = qrSvg(qrEncode(text), px); } catch (err) { /* no code, link stays */ }
+    return holder;
+  };
+
+  box.append(
+    el('div', { class: 'set-head' }, [
+      el('h3', { text: tr('Get the app') }),
+      el('p', { class: 'faint',
+                text: tr('Works on any phone, tablet or computer. Point a camera at the code to open it there.') })
+    ])
+  );
+
+  /* ---- any device: the address itself ---- */
+  const open = el('a', { class: 'btn btn--primary', href: appUrl });
+  open.textContent = tr('Open BillOps360');
+  open.rel = 'noopener';
+  box.appendChild(el('div', { class: 'getapp' }, [
+    code(appUrl, 150),
+    el('div', { class: 'getapp__body' }, [
+      el('h4', { text: tr('Any phone - scan and use') }),
+      el('p', { class: 'faint',
+                text: tr('No download needed. It opens in the browser and works offline once it has loaded.') }),
+      el('p', { class: 'getapp__url', text: appUrl }),
+      el('div', { class: 'btn-row' }, [open])
+    ])
+  ]));
+
+  /* ---- install it, where the browser offers to ---- */
+  const installBtn = el('button', {
+    class: 'btn', text: tr('Install on this device'),
+    onClick: async () => {
+      if (!installOffer) return;
+      installOffer.prompt();
+      try { await installOffer.userChoice; } catch (err) { /* dismissed */ }
+      installOffer = null;
+      draw();
+    }
+  });
+  if (!installOffer) installBtn.style.display = 'none';
+
+  /* ---- Android: the app that reaches a Bluetooth printer ---- */
+  const apk = el('a', { class: 'btn btn--primary', href: CONFIG.APK_URL });
+  apk.textContent = tr('Download for Android');
+  apk.rel = 'noopener';
+  box.appendChild(el('div', { class: 'getapp' }, [
+    code(CONFIG.APK_URL, 150),
+    el('div', { class: 'getapp__body' }, [
+      el('h4', { text: tr('Android - for Bluetooth printers') }),
+      el('p', { class: 'faint',
+                text: tr('Most thermal printers speak Bluetooth Classic, which no browser can reach. The Android app opens them directly. You only need it if you print over Bluetooth.') }),
+      el('ol', { class: 'getapp__steps' }, [
+        el('li', { text: tr('Tap Download, then open the file when it finishes.') }),
+        el('li', { text: tr('Android will ask to allow installing from this source - allow it.') }),
+        el('li', { text: tr('Open the app and sign in as usual.') }),
+        el('li', { text: tr('Pair the printer in Android Bluetooth settings first, then pick it in Settings - Printers.') })
+      ]),
+      el('div', { class: 'btn-row' }, [apk, installBtn])
+    ])
+  ]));
+
+  /* ---- iPhone and iPad: there is no app to download ---- */
+  box.appendChild(el('div', { class: 'getapp' }, [
+    el('div', { class: 'getapp__body' }, [
+      el('h4', { text: tr('iPhone and iPad') }),
+      el('p', { class: 'faint',
+                text: tr('Apple allows no Bluetooth printing from a browser, so there is no app to download. Add it to the home screen instead - it then opens full screen like any other app.') }),
+      el('ol', { class: 'getapp__steps' }, [
+        el('li', { text: tr('Open this address in Safari (not Chrome).') }),
+        el('li', { text: tr('Tap the Share button at the bottom.') }),
+        el('li', { text: tr('Choose "Add to Home Screen", then Add.') })
+      ]),
+      el('p', { class: 'faint',
+                text: tr('Printing goes through any printer the iPhone already has, including AirPrint over Wi-Fi.') })
+    ])
+  ]));
+
+  if (isApple) box.querySelectorAll('.getapp')[2].classList.add('getapp--here');
+  else if (isAndroid) box.querySelectorAll('.getapp')[1].classList.add('getapp--here');
+
+  return box;
 }
 
 /**

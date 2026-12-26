@@ -262,6 +262,38 @@ export const HI = {
   'Expected cash': 'अपेक्षित नकद',
   'Expense (cash out)': 'खर्च (कैश बाहर)',
   'Expense / cash entry': 'खर्च / कैश एंट्री',
+  'Get the app': 'ऐप लें',
+  'Put BillOps360 on a phone or tablet, Android or iPhone.':
+    'BillOps360 को फ़ोन या टैबलेट पर डालें — Android हो या iPhone।',
+  'Works on any phone, tablet or computer. Point a camera at the code to open it there.':
+    'किसी भी फ़ोन, टैबलेट या कंप्यूटर पर चलता है। कोड पर कैमरा ले जाकर वहीं खोल लें।',
+  'Open BillOps360': 'BillOps360 खोलें',
+  'Any phone - scan and use': 'कोई भी फ़ोन — स्कैन करें और चलाएँ',
+  'No download needed. It opens in the browser and works offline once it has loaded.':
+    'कुछ डाउनलोड करने की ज़रूरत नहीं। ब्राउज़र में खुलता है और एक बार लोड होने के बाद बिना इंटरनेट भी चलता है।',
+  'Install on this device': 'इसी डिवाइस में इंस्टॉल करें',
+  'Download for Android': 'Android के लिए डाउनलोड करें',
+  'Android - for Bluetooth printers': 'Android — ब्लूटूथ प्रिंटर के लिए',
+  'Most thermal printers speak Bluetooth Classic, which no browser can reach. The Android app opens them directly. You only need it if you print over Bluetooth.':
+    'ज़्यादातर थर्मल प्रिंटर Bluetooth Classic पर चलते हैं, जहाँ कोई ब्राउज़र नहीं पहुँच सकता। Android ऐप उन्हें सीधे खोल लेता है। यह सिर्फ़ तभी चाहिए जब आप ब्लूटूथ से प्रिंट करते हों।',
+  'Tap Download, then open the file when it finishes.':
+    'डाउनलोड दबाएँ, और पूरा होने पर फ़ाइल खोलें।',
+  'Android will ask to allow installing from this source - allow it.':
+    'Android इस स्रोत से इंस्टॉल करने की अनुमति माँगेगा — अनुमति दे दें।',
+  'Open the app and sign in as usual.': 'ऐप खोलें और हमेशा की तरह साइन इन करें।',
+  'Pair the printer in Android Bluetooth settings first, then pick it in Settings - Printers.':
+    'पहले Android की ब्लूटूथ सेटिंग में प्रिंटर पेयर करें, फिर सेटिंग्स — प्रिंटर में उसे चुनें।',
+  'iPhone and iPad': 'iPhone और iPad',
+  'Apple allows no Bluetooth printing from a browser, so there is no app to download. Add it to the home screen instead - it then opens full screen like any other app.':
+    'Apple ब्राउज़र से ब्लूटूथ प्रिंटिंग की अनुमति नहीं देता, इसलिए डाउनलोड करने को कोई ऐप नहीं है। इसकी जगह इसे होम स्क्रीन पर जोड़ लें — फिर यह किसी भी ऐप की तरह पूरी स्क्रीन पर खुलता है।',
+  'Open this address in Safari (not Chrome).': 'यह पता Safari में खोलें (Chrome में नहीं)।',
+  'Tap the Share button at the bottom.': 'नीचे Share बटन दबाएँ।',
+  'Choose "Add to Home Screen", then Add.': '"Add to Home Screen" चुनें, फिर Add दबाएँ।',
+  'Printing goes through any printer the iPhone already has, including AirPrint over Wi-Fi.':
+    'प्रिंट उसी प्रिंटर से होता है जो iPhone में पहले से है, Wi-Fi वाला AirPrint भी।',
+  'Saving...': 'सेव हो रहा है...',
+  'Saved': 'सेव हो गया',
+  'Not saved': 'सेव नहीं हुआ',
   'Bill designs': 'बिल के डिज़ाइन',
   'Use this': 'यही चुनें',
   'In use': 'अभी चालू',

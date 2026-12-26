@@ -1733,6 +1733,48 @@ body.order-open { overflow: hidden; }
 }
 
 /* ---- The payment QR ------------------------------------------------ */
+/* Putting the app on a phone: a code to point a camera at beside the
+   steps, because the phone being set up is rarely the one reading this. */
+.getapp {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.getapp:first-of-type { border-top: 0; }
+.getapp--here {
+  background: var(--surface-2, rgba(127, 127, 127, .06));
+  border-radius: 10px;
+  padding: 16px;
+}
+.getapp__qr {
+  flex: 0 0 auto;
+  line-height: 0;
+  background: #fff;
+  padding: 6px;
+  border-radius: 8px;
+}
+.getapp__body { flex: 1 1 auto; min-width: 0; }
+.getapp__body h4 { margin: 0 0 4px; font-size: 15px; }
+.getapp__url {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  word-break: break-all;
+  color: var(--muted);
+}
+.getapp__steps {
+  margin: 8px 0;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+@media (max-width: 560px) {
+  .getapp { flex-direction: column; align-items: stretch; }
+  .getapp__qr { align-self: center; }
+}
+
 /* The four bill designs, shown on real paper rather than named in a
    dropdown. Each pane is the receipt itself, rendered small. */
 .designs {
