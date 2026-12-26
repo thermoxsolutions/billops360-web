@@ -322,10 +322,47 @@ async function renderSettings(mount, params, ctx) {
       .concat(EXTRA.filter((x) => x.key !== 'staff' || can('staff_list')));
   }
 
+  /* Twenty-odd sections in one undivided list is a wall, and on a phone it
+     wrapped into ragged columns. They are gathered under headings instead.
+     A section the server grows later that is not named here still shows,
+     under "More", rather than quietly disappearing. */
+  const SET_GROUPS = [
+    ['Your shop',        ['business', 'invoice', 'tax', 'pos']],
+    ['What you sell',    ['stock', 'dining', 'parking', 'credit']],
+    ['Running the day',  ['shift', 'notify', 'whatsapp']],
+    ['People & devices', ['staff', 'devices', 'printing', 'sync', 'getapp']],
+    ['Look & feel',      ['app', 'look']],
+    ['Your account',     ['plan', 'security', 'data', 'support', 'account']]
+  ];
+
+  function grouped(secs) {
+    const left = secs.slice();
+    const out = [];
+    for (const [title, keys] of SET_GROUPS) {
+      const mine = [];
+      for (const k of keys) {
+        const i = left.findIndex((x) => x.key === k);
+        if (i > -1) mine.push(left.splice(i, 1)[0]);
+      }
+      if (mine.length) out.push([title, mine]);
+    }
+    if (left.length) out.push(['More', left]);
+    return out;
+  }
+
+  /* On a phone the list and the section it opens are two screens, the way
+     every other settings screen on the device behaves. On a wide screen
+     both are on at once and these do nothing. */
+  const narrow = () => (typeof window !== 'undefined' && window.matchMedia
+    ? window.matchMedia('(max-width: 920px)').matches : false);
+  let layout = null;
+  function showPane() { if (layout && narrow()) layout.classList.add('is-pane'); }
+  function showList() { if (layout) layout.classList.remove('is-pane'); }
+
   function drawList(filter = '') {
     clear(listBox);
     const q = filter.trim().toLowerCase();
-    let shown = 0;
+    const keep = [];
     for (const sec of sections()) {
       const group = schema.find((g) => g.key === sec.key);
       const hits = q && group
@@ -333,17 +370,30 @@ async function renderSettings(mount, params, ctx) {
                                        || x.key.toLowerCase().includes(q))
         : [];
       if (q && !tr(sec.name).toLowerCase().includes(q) && !hits.length) continue;
-      shown++;
-      listBox.appendChild(el('button', {
-        class: `set-item${sec.key === section ? ' is-active' : ''}`,
-        onClick: () => { section = sec.key; drawList(filter); draw(); }
-      }, [
-        icon(sec.icon || 'gear', 16),
-        el('span', { class: 'set-item__name', text: tr(sec.name) }),
-        q && hits.length ? el('span', { class: 'set-item__count', text: String(hits.length) }) : null
-      ]));
+      keep.push(Object.assign({}, sec, { hits: hits.length }));
     }
-    if (!shown) listBox.appendChild(el('p', { class: 'faint p-3', text: tr('Nothing matches.') }));
+    if (!keep.length) {
+      listBox.appendChild(el('p', { class: 'faint p-3', text: tr('Nothing matches.') }));
+      return;
+    }
+    for (const [title, secs] of grouped(keep)) {
+      listBox.appendChild(el('p', { class: 'set-group', text: tr(title) }));
+      for (const sec of secs) {
+        listBox.appendChild(el('button', {
+          class: `set-item${sec.key === section ? ' is-active' : ''}`,
+          type: 'button',
+          onClick: () => { section = sec.key; drawList(filter); showPane(); draw(); }
+        }, [
+          el('span', { class: 'set-item__ico' }, [icon(sec.icon || 'gear', 18)]),
+          el('span', { class: 'set-item__text' }, [
+            el('span', { class: 'set-item__name', text: tr(sec.name) }),
+            sec.blurb ? el('span', { class: 'set-item__blurb', text: tr(sec.blurb) }) : null
+          ]),
+          q && sec.hits ? el('span', { class: 'set-item__count', text: String(sec.hits) }) : null,
+          el('span', { class: 'set-item__go' }, [icon('chevron-right', 16)])
+        ]));
+      }
+    }
   }
 
   /* ---- one control per setting type ---- */
@@ -1669,13 +1719,17 @@ async function renderSettings(mount, params, ctx) {
   const search = input({ placeholder: tr('Search settings'), type: 'search' });
   search.addEventListener('input', debounce(() => drawList(search.value), 160));
 
-  clear(mount).append(
-    el('div', { class: 'set-layout' }, [
-      el('div', {}, [el('div', { class: 'set-search' }, [search]), listBox]),
-      paneBox
-    ]),
-    saveBar
-  );
+  const backBtn = el('button', {
+    class: 'set-back', type: 'button', onClick: showList
+  }, [icon('chevron-left', 16), el('span', { text: tr('All settings') })]);
+
+  layout = el('div', { class: 'set-layout' }, [
+    el('div', { class: 'set-side' }, [el('div', { class: 'set-search' }, [search]), listBox]),
+    el('div', { class: 'set-panecol' }, [backBtn, paneBox])
+  ]);
+  if (params.section) showPane();
+
+  clear(mount).append(layout, saveBar);
 
   clear(paneBox).appendChild(spinner());
   await load();
