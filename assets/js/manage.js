@@ -1731,6 +1731,14 @@ function drawGetApp() {
   const open = el('a', { class: 'btn btn--primary', href: appUrl });
   open.textContent = tr('Open BillOps360');
   open.rel = 'noopener';
+
+  /* One page to hand to a member of staff or a customer, with every
+     route on it and nothing to sign in to. Easier to send than to
+     explain down a phone. */
+  const share = el('a', { class: 'btn', href: appUrl + 'app.html' });
+  share.textContent = tr('Page to share');
+  share.rel = 'noopener';
+  share.target = '_blank';
   box.appendChild(el('div', { class: 'getapp' }, [
     code(appUrl, 150),
     el('div', { class: 'getapp__body' }, [
@@ -1738,7 +1746,7 @@ function drawGetApp() {
       el('p', { class: 'faint',
                 text: tr('No download needed. It opens in the browser and works offline once it has loaded.') }),
       el('p', { class: 'getapp__url', text: appUrl }),
-      el('div', { class: 'btn-row' }, [open])
+      el('div', { class: 'btn-row' }, [open, share])
     ])
   ]));
 

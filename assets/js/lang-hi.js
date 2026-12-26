@@ -268,6 +268,7 @@ export const HI = {
   'Works on any phone, tablet or computer. Point a camera at the code to open it there.':
     'किसी भी फ़ोन, टैबलेट या कंप्यूटर पर चलता है। कोड पर कैमरा ले जाकर वहीं खोल लें।',
   'Open BillOps360': 'BillOps360 खोलें',
+  'Page to share': 'भेजने वाला पेज',
   'Any phone - scan and use': 'कोई भी फ़ोन — स्कैन करें और चलाएँ',
   'No download needed. It opens in the browser and works offline once it has loaded.':
     'कुछ डाउनलोड करने की ज़रूरत नहीं। ब्राउज़र में खुलता है और एक बार लोड होने के बाद बिना इंटरनेट भी चलता है।',

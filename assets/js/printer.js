@@ -20,6 +20,7 @@ import { ls, el, modal, toastOk, toastErr, toastWarn } from './core.js';
 import { t as tr } from './i18n.js';
 import { jobFromCanvas, chunk } from './escpos.js';
 import { routeLabel, androidBridge } from './printers.js';
+import { setting, settingBool } from './store.js';
 
 const PREF_KEY = 'bo360.printer';
 
@@ -753,7 +754,19 @@ export async function testPrint(printerOrWidth) {
       { name: (printer && printer.name) || tr('This device'),
         qty: 1, unit: 'pcs', rate: 0, line_total: 0 }
     ],
-    print: { business: { name: tr('Printer test') },
+    /* The test slip used to carry nothing but the paper width, so it
+       proved the printer worked and said nothing about whether the
+       shop's own settings reach the paper - which is exactly what has
+       been going wrong. It now carries them: the UPI QR, the terms and
+       the footer line, read from the settings as they stand. No QR on
+       this slip means the setting is not saved, and that is worth
+       knowing in one tap rather than after a customer is waiting. */
+    print: { business: { name: setting('biz.name', '') || tr('Printer test') },
+             upi_id: setting('invoice.upi_id', ''),
+             show_upi_qr: settingBool('invoice.show_upi_qr', false),
+             terms: setting('invoice.terms', ''),
+             footer_note: setting('invoice.footer_note', ''),
+             receipt_theme: setting('pos.receipt_theme', 'CLASSIC'),
              amount_in_words: tr('If this line reaches the edge of the paper, the width is right.') }
   }, paper);
   const how = await printCanvas(canvas, { cut: true, printer });

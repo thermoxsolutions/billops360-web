@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Get BillOps360 — Android, iPhone, computer</title>
+<meta name="description" content="Install BillOps360 on any phone. No cable, no computer needed.">
+<meta name="theme-color" content="#0b1a14">
+<link rel="icon" href="./assets/img/icon-192.png">
+<style>
+  :root {
+    --bg: #0b1a14;
+    --card: #11261d;
+    --line: #1f4133;
+    --text: #e8f3ee;
+    --muted: #9bb8ab;
+    --green: #16a06a;
+    --green-dark: #0f8054;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+          "Helvetica Neue", Arial, "Noto Sans Devanagari", sans-serif;
+    padding: 24px 16px 56px;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; }
+
+  header { text-align: center; margin-bottom: 28px; }
+  .logo {
+    width: 56px; height: 56px; border-radius: 14px;
+    background: var(--green); color: #fff;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-weight: 700; font-size: 22px; letter-spacing: .5px;
+  }
+  h1 { font-size: 24px; margin: 14px 0 4px; }
+  .sub { color: var(--muted); margin: 0; font-size: 15px; }
+
+  .langs { text-align: center; margin: 18px 0 26px; }
+  .langs button {
+    background: transparent; color: var(--muted);
+    border: 1px solid var(--line); border-radius: 999px;
+    padding: 6px 16px; margin: 0 4px; font: inherit; font-size: 14px;
+    cursor: pointer;
+  }
+  .langs button[aria-pressed="true"] {
+    background: var(--green); border-color: var(--green); color: #fff;
+  }
+
+  .card {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 14px; padding: 20px; margin-bottom: 16px;
+  }
+  .card h2 { font-size: 18px; margin: 0 0 6px; }
+  .card p { color: var(--muted); margin: 0 0 12px; font-size: 15px; }
+  .row { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+  .qr {
+    background: #fff; padding: 8px; border-radius: 10px;
+    line-height: 0; flex: 0 0 auto;
+  }
+  .row > div:last-child { flex: 1 1 260px; min-width: 240px; }
+
+  ol { margin: 10px 0 0; padding-left: 22px; color: var(--muted); font-size: 15px; }
+  ol li { margin-bottom: 7px; }
+
+  .btn {
+    display: inline-block; background: var(--green); color: #fff;
+    text-decoration: none; padding: 13px 22px; border-radius: 10px;
+    font-weight: 600; font-size: 16px; margin-top: 6px;
+  }
+  .btn:active { background: var(--green-dark); }
+  .btn--ghost {
+    background: transparent; color: var(--text);
+    border: 1px solid var(--line);
+  }
+  .url {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 13px; color: var(--muted); word-break: break-all;
+    margin-top: 10px;
+  }
+  .note {
+    border-left: 3px solid var(--green); padding-left: 12px;
+    color: var(--muted); font-size: 14px; margin-top: 14px;
+  }
+  footer { text-align: center; color: var(--muted); font-size: 13px; margin-top: 30px; }
+  [hidden] { display: none !important; }
+  @media (max-width: 520px) {
+    .qr { align-self: center; margin: 0 auto; }
+    .row { flex-direction: column; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="logo">B3</div>
+    <h1 data-t="title">Get BillOps360</h1>
+    <p class="sub" data-t="sub">Works on any phone, tablet or computer. No cable, no computer needed.</p>
+  </header>
+
+  <div class="langs">
+    <button type="button" data-lang="en" aria-pressed="true">English</button>
+    <button type="button" data-lang="hi" aria-pressed="false">हिंदी</button>
+  </div>
+
+  <!-- Any device -->
+  <div class="card">
+    <div class="row">
+      <div class="qr" id="qr-app"></div>
+      <div>
+        <h2 data-t="anyTitle">Any phone — just open it</h2>
+        <p data-t="anyBody">Nothing to download. Point your camera at the code, or type the address below.
+          Once it has opened, it keeps working even without internet.</p>
+        <a class="btn" id="open-app" href="./" data-t="anyBtn">Open BillOps360</a>
+        <div class="url" id="app-url"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Android -->
+  <div class="card">
+    <div class="row">
+      <div class="qr" id="qr-apk"></div>
+      <div>
+        <h2 data-t="andTitle">Android — only if you print over Bluetooth</h2>
+        <p data-t="andBody">Most thermal printers use Bluetooth Classic, which no browser can reach.
+          This app opens them directly. If you do not print over Bluetooth, you do not need it.</p>
+        <ol>
+          <li data-t="and1">Scan the code with the phone itself, or tap Download below on that phone.</li>
+          <li data-t="and2">When the download finishes, tap the file to open it.</li>
+          <li data-t="and3">Android will warn about installing from this source. Tap Settings → allow this source → Install.</li>
+          <li data-t="and4">Open BillOps360 and sign in as usual.</li>
+          <li data-t="and5">Pair the printer in Android's own Bluetooth settings first, then pick it in Settings → Printers.</li>
+        </ol>
+        <a class="btn" id="apk" href="#" data-t="andBtn">Download for Android</a>
+        <div class="note" data-t="andNote">No cable and no computer are needed. The file installs on the phone itself.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- iPhone -->
+  <div class="card">
+    <h2 data-t="iosTitle">iPhone and iPad</h2>
+    <p data-t="iosBody">Apple does not allow Bluetooth printing from a browser, so there is no app to download.
+      Add it to the home screen instead — it then opens full screen like any other app.</p>
+    <ol>
+      <li data-t="ios1">Open this page in Safari (not Chrome).</li>
+      <li data-t="ios2">Tap the Share button at the bottom of the screen.</li>
+      <li data-t="ios3">Scroll down and choose “Add to Home Screen”, then tap Add.</li>
+    </ol>
+    <div class="note" data-t="iosNote">Printing goes through any printer the iPhone already has, including AirPrint over Wi-Fi.</div>
+  </div>
+
+  <!-- Desktop -->
+  <div class="card">
+    <h2 data-t="pcTitle">Computer</h2>
+    <p data-t="pcBody">Open the address in Chrome or Edge. To keep it like an app, use the install icon in the
+      address bar. It prints to any printer the computer already has, and to USB printers through Chrome.</p>
+  </div>
+
+  <footer>
+    <span data-t="foot">BillOps360 — billing &amp; operations for Indian businesses</span>
+  </footer>
+</div>
+
+<script type="module">
+import { encode, toSvg } from './assets/js/qr.js';
+import { CONFIG } from './assets/js/config.js';
+
+/* The address of this deployment, worked out rather than written down,
+   so a copy served from anywhere still points at itself. */
+const appUrl = location.origin + location.pathname.replace(/[^/]*$/, '');
+document.getElementById('app-url').textContent = appUrl;
+document.getElementById('open-app').href = appUrl;
+document.getElementById('apk').href = CONFIG.APK_URL;
+
+const draw = (id, text) => {
+  try { document.getElementById(id).innerHTML = toSvg(encode(text), 150); }
+  catch (err) { document.getElementById(id).hidden = true; }
+};
+draw('qr-app', appUrl);
+draw('qr-apk', CONFIG.APK_URL);
+
+/* Hindi, because the people being handed this link are shopkeepers. */
+const HI = {
+  title: 'BillOps360 लें',
+  sub: 'किसी भी फ़ोन, टैबलेट या कंप्यूटर पर चलता है। न केबल चाहिए, न कंप्यूटर।',
+  anyTitle: 'कोई भी फ़ोन — बस खोल लें',
+  anyBody: 'कुछ डाउनलोड करने की ज़रूरत नहीं। कोड पर कैमरा ले जाएँ, या नीचे लिखा पता टाइप करें। एक बार खुलने के बाद यह बिना इंटरनेट भी चलता रहता है।',
+  anyBtn: 'BillOps360 खोलें',
+  andTitle: 'Android — सिर्फ़ तब, जब ब्लूटूथ से प्रिंट करना हो',
+  andBody: 'ज़्यादातर थर्मल प्रिंटर Bluetooth Classic पर चलते हैं, जहाँ कोई ब्राउज़र नहीं पहुँच सकता। यह ऐप उन्हें सीधे खोल लेता है। अगर आप ब्लूटूथ से प्रिंट नहीं करते, तो इसकी ज़रूरत नहीं।',
+  and1: 'उसी फ़ोन से कोड स्कैन करें, या उसी फ़ोन पर नीचे डाउनलोड दबाएँ।',
+  and2: 'डाउनलोड पूरा होते ही फ़ाइल पर टैप करके खोलें।',
+  and3: 'Android चेतावनी देगा कि यह स्रोत अनजान है। सेटिंग्स → इस स्रोत को अनुमति दें → Install दबाएँ।',
+  and4: 'BillOps360 खोलें और हमेशा की तरह साइन इन करें।',
+  and5: 'पहले Android की अपनी ब्लूटूथ सेटिंग में प्रिंटर पेयर करें, फिर सेटिंग्स → प्रिंटर में उसे चुनें।',
+  andBtn: 'Android के लिए डाउनलोड करें',
+  andNote: 'न केबल चाहिए, न कंप्यूटर। फ़ाइल फ़ोन में ही इंस्टॉल हो जाती है।',
+  iosTitle: 'iPhone और iPad',
+  iosBody: 'Apple ब्राउज़र से ब्लूटूथ प्रिंटिंग की अनुमति नहीं देता, इसलिए डाउनलोड करने को कोई ऐप नहीं है। इसकी जगह इसे होम स्क्रीन पर जोड़ लें — फिर यह किसी भी ऐप की तरह पूरी स्क्रीन पर खुलता है।',
+  ios1: 'यह पेज Safari में खोलें (Chrome में नहीं)।',
+  ios2: 'स्क्रीन के नीचे Share बटन दबाएँ।',
+  ios3: 'नीचे स्क्रॉल करके “Add to Home Screen” चुनें, फिर Add दबाएँ।',
+  iosNote: 'प्रिंट उसी प्रिंटर से होता है जो iPhone में पहले से है, Wi-Fi वाला AirPrint भी।',
+  pcTitle: 'कंप्यूटर',
+  pcBody: 'पता Chrome या Edge में खोलें। ऐप की तरह रखने के लिए पते वाली पट्टी में इंस्टॉल का निशान दबाएँ। कंप्यूटर में लगे किसी भी प्रिंटर से, और Chrome के ज़रिए USB प्रिंटर से भी प्रिंट होता है।',
+  foot: 'BillOps360 — भारतीय व्यापार के लिए बिलिंग और संचालन'
+};
+
+const EN = {};
+for (const node of document.querySelectorAll('[data-t]')) EN[node.dataset.t] = node.innerHTML;
+
+function apply(lang) {
+  const dict = lang === 'hi' ? HI : EN;
+  for (const node of document.querySelectorAll('[data-t]')) {
+    const key = node.dataset.t;
+    if (dict[key] !== undefined) node.innerHTML = dict[key];
+  }
+  document.documentElement.lang = lang;
+  for (const b of document.querySelectorAll('[data-lang]')) {
+    b.setAttribute('aria-pressed', String(b.dataset.lang === lang));
+  }
+  try { localStorage.setItem('billops_getapp_lang', lang); } catch (err) { /* private mode */ }
+}
+
+for (const b of document.querySelectorAll('[data-lang]')) {
+  b.addEventListener('click', () => apply(b.dataset.lang));
+}
+
+let start = 'en';
+try { start = localStorage.getItem('billops_getapp_lang') || start; } catch (err) { /* ignore */ }
+if (start === 'en' && /^hi\b/i.test(navigator.language || '')) start = 'hi';
+apply(start);
+</script>
+</body>
+</html>

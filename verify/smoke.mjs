@@ -8,9 +8,12 @@ import { JSDOM } from 'jsdom';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, fileURLToPath } from 'node:url';
 
-const root = '/home/claude/billops360-web';
+/* Worked out from this file rather than written down, so the suite runs
+   wherever the repository is checked out, not only where it was first
+   written. */
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 
 const dom = new JSDOM(html, {
@@ -1093,6 +1096,27 @@ console.log('\n=== 6e. settings control panel ===');
           pane.querySelectorAll('.getapp__qr svg').length >= 2,
           String(pane.querySelectorAll('.getapp__qr svg').length));
     check('nothing in it reads as a hole', !/undefined|NaN/.test(text));
+  }
+
+  /* The page handed to somebody who does not have the app yet.
+   *
+   * It is the one page that has to work with nothing signed in and no
+   * app shell around it, so it is checked as a file rather than
+   * rendered: the address of the Android build, the code drawing, and
+   * both languages. */
+  {
+    const page = fs.readFileSync(path.join(root, 'app.html'), 'utf8');
+    check('the share page offers the Android build',
+          /CONFIG\.APK_URL/.test(page) && /config\.js/.test(page));
+    check('it draws its codes from the app\u2019s own encoder',
+          /from '\.\/assets\/js\/qr\.js'/.test(page));
+    check('it covers Android, iPhone and a computer',
+          /andTitle/.test(page) && /iosTitle/.test(page) && /pcTitle/.test(page));
+    check('it says plainly that no cable is needed',
+          /no cable/i.test(page) && /\u0915\u0947\u092c\u0932/.test(page));
+    check('and it can be read in Hindi', /data-lang="hi"/.test(page));
+    check('nothing in it was left as a placeholder',
+          !/TODO|FIXME|lorem/i.test(page));
   }
 
   /* Hidden routes stay reachable */
