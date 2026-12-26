@@ -7,7 +7,7 @@
  * jaati hain (api.js dekhiye), service worker mein nahi.
  *************************************************************************/
 
-const VERSION = 'tx360-v2.66.0';
+const VERSION = 'tx360-v2.67.0';
 const SHELL = [
   './',
   './index.html',

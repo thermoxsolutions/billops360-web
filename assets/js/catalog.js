@@ -4,7 +4,7 @@
  * Products + stock + suppliers, aur Customers + khata (udhaar).
  *************************************************************************/
 
-import { api } from './api.js';
+import { api, onApi } from './api.js';
 import { t as tr } from './i18n.js';
 import * as localdb from './localdb.js';
 import { refresh as syncRefresh } from './sync.js';
@@ -254,6 +254,18 @@ async function renderProducts(mount, params, ctx) {
     tabsRow, body
   ]);
   await draw();
+
+  /* A write made from this screen changes the device's copy, and the screen
+     has to be told. Disabling a product used to leave it sitting in the
+     list, the same way a newly added one used to be missing from it. Named
+     actions only, so an unrelated background pull does not set the whole
+     screen redrawing. */
+  const WATCHED = ['product_save', 'product_set_status', 'stock_in', 'stock_adjust',
+                   'supplier_save', 'supplier_payment'];
+  const offWrote = onApi('wrote', (ev) => {
+    if (ev && ev.action && WATCHED.includes(ev.action)) draw().catch(() => {});
+  });
+  return () => { if (typeof offWrote === 'function') offWrote(); };
 }
 
 function productDialog(existing, onSave) {
@@ -317,9 +329,15 @@ function productDialog(existing, onSave) {
       label: isOn ? tr('Disable') : tr('Enable'), class: 'btn--ghost',
       onClick: async (close) => {
         try {
-          await api.request('product_set_status', {
+          const sres = await api.request('product_set_status', {
             product_id: p.product_id, is_active: !isOn, reason: tr('Toggled from the catalogue')
           });
+          /* On the device at once, so the row changes under the hand that
+             pressed the button rather than on the next page reload. */
+          try {
+            const row = (sres && sres.product) || Object.assign({}, p, { is_active: !isOn });
+            await localdb.upsert('products', row, 'product_id');
+          } catch (e) { /* the pull behind this will carry it */ }
           toastOk(isOn ? tr('Product disabled.') : tr('Product enabled.'));
           close(true); onSave();
         } catch (err) { toastErr(err.message); }
