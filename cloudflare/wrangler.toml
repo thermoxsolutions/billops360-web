@@ -1,10 +1,14 @@
-# BillOps360 on Cloudflare Workers.
+# TX360 on Cloudflare Workers.
 #
 # One Durable Object per shop, each with its own SQLite database. The
 # directory is a single object that says which shop a request belongs
 # to, so a login with no session still reaches the right place.
 
 name = "billops360"
+# The account this Worker belongs to. Not a secret - it is in the address
+# bar of every dashboard page - and naming it here means a deploy from
+# GitHub needs only the API token, nothing else.
+account_id = "f92a02f0b48456497c29308913747a41"
 main = "src/worker.js"
 compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
