@@ -641,17 +641,22 @@ async function orderScreen(t, onClose) {
       return emptyState(tr('Nothing matches "{term}".', { term }),
                         tr('Try a shorter word, or clear the search.'));
     }
-    if (menuTotal > 0) {
-      return emptyState(
-        tr('Nothing on the menu for {type} yet.', { type: typeName(orderType) }),
-        tr('Items are limited to certain order types under Products & Menu.'));
-    }
-
-    const box = el('div', { class: 'empty' }, [
-      el('p', { class: 'empty__title', text: tr('Your menu is empty.') }),
-      el('p', { class: 'empty__hint',
-                text: tr('Dining serves from the menu, which is separate from your product list. Bring your products across, or add items one by one.') })
-    ]);
+    /* The way in used to be offered only while the menu was completely
+       empty. One item was enough to hide it forever, so a kitchen that had
+       added a single dish by hand could never bring the rest of the
+       catalogue across and had no way to reach menu items at all. */
+    const box = menuTotal > 0
+      ? el('div', { class: 'empty' }, [
+          el('p', { class: 'empty__title',
+                    text: tr('Nothing on the menu for {type} yet.', { type: typeName(orderType) }) }),
+          el('p', { class: 'empty__hint',
+                    text: tr('Items added in Products & Stock come here by themselves. Anything from before that can be brought across now.') })
+        ])
+      : el('div', { class: 'empty' }, [
+          el('p', { class: 'empty__title', text: tr('Your menu is empty.') }),
+          el('p', { class: 'empty__hint',
+                    text: tr('Anything you add in Products & Stock appears here by itself. Items from before this can be brought across in one go.') })
+        ]);
     if (can('menu_import_products')) {
       box.appendChild(el('button', {
         class: 'btn btn--primary mt-3',
@@ -671,10 +676,14 @@ async function orderScreen(t, onClose) {
         }
       }, [icon('download', 15), tr('Bring my products across')]));
     }
-    if (can('menu_item_save')) {
+    if (can('product_save')) {
+      /* This used to open a 'menu' tab on the catalogue screen. There has
+         never been such a tab, so the button went nowhere. Products &
+         Stock is where items are added now, and what is added there
+         arrives here on its own. */
       box.appendChild(el('button', {
-        class: 'btn mt-2', text: tr('Add an item by hand'),
-        onClick: () => go('CATALOG', { tab: 'menu' })
+        class: 'btn mt-2', text: tr('Add an item'),
+        onClick: () => go('PRODUCTS')
       }));
     }
     return box;
