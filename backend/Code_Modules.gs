@@ -627,10 +627,14 @@ function api_productsList_(payload, ctx) {
   }
 
   var out = [];
-  var categories = {};
+  var categories = {}, subCategories = {}, brands = {};
   for (var j = 0; j < all.length; j++) {
     var p = all[j];
     if (str_(p.category)) categories[str_(p.category)] = true;
+    /* Gathered from every row, active or not, so turning an item off does
+       not quietly remove its category from the list people pick from. */
+    if (str_(p.sub_category)) subCategories[str_(p.sub_category)] = true;
+    if (str_(p.brand)) brands[str_(p.brand)] = true;
     if (activeOnly && !bool_(p.is_active)) continue;
     if (category && str_(p.category) !== category) continue;
     if (q) {
@@ -645,14 +649,17 @@ function api_productsList_(payload, ctx) {
   return ok_({
     products: out.slice(0, limit),
     count: out.length,
-    categories: Object.keys(categories).sort()
+    categories: Object.keys(categories).sort(),
+    sub_categories: Object.keys(subCategories).sort(),
+    brands: Object.keys(brands).sort()
   });
 }
 
 function publicProduct_(p) {
   return {
     product_id: str_(p.product_id), sku: str_(p.sku), barcode: str_(p.barcode),
-    name: str_(p.name), category: str_(p.category), brand: str_(p.brand),
+    name: str_(p.name), category: str_(p.category),
+    sub_category: str_(p.sub_category), brand: str_(p.brand),
     unit: str_(p.unit), hsn_code: str_(p.hsn_code), gst_rate: num_(p.gst_rate),
     cess_rate: num_(p.cess_rate), mrp: num_(p.mrp),
     purchase_price: num_(p.purchase_price), selling_price: num_(p.selling_price),
@@ -691,7 +698,8 @@ function api_productSave_(payload, ctx) {
   var now = nowIso_(ctx.now);
   var record = {
     sku: sku, barcode: barcode, name: str_(payload.name),
-    category: str_(payload.category), brand: str_(payload.brand), unit: unit,
+    category: str_(payload.category), sub_category: str_(payload.sub_category),
+    brand: str_(payload.brand), unit: unit,
     hsn_code: str_(payload.hsn_code), gst_rate: num_(payload.gst_rate),
     cess_rate: num_(payload.cess_rate), mrp: round2_(payload.mrp),
     purchase_price: round2_(payload.purchase_price),
@@ -734,10 +742,69 @@ function api_productSave_(payload, ctx) {
     }
   }
 
+  mirrorProductToMenu_(ctx, saved);
   invalidateTenantCache_(ctx.tenant_id, 'products');
   tenantAudit_(ctx, { module: 'INVENTORY', action: action, entity: 'PRODUCT',
                       entity_id: str_(saved.product_id), new_value: record.name });
   return ok_({ product: publicProduct_(saved) }, {}, 'Product saved.');
+}
+
+/**
+ * Keep the dining menu in step with the catalogue.
+ *
+ * The two lists were unconnected: an item added in Products & Stock simply
+ * never appeared on the dining screen, and a shop that sells food and
+ * packets both had to enter everything twice and keep two prices in
+ * agreement by hand.
+ *
+ * Only for shops that actually have the dining module. What the kitchen
+ * owns - which station it is cooked at, how long it takes, veg or not, the
+ * variants - is set on the menu and is never overwritten here; the
+ * catalogue owns the name, the price, the tax and whether it is sold at
+ * all.
+ */
+function mirrorProductToMenu_(ctx, product) {
+  /* moduleEnabled_ treats anything not explicitly switched off as on,
+     which is right for guarding a route and wrong here: it would have
+     every retail shop quietly writing menu rows it will never look at.
+     Mirroring happens only where dining is actually turned on. */
+  var mods = jsonParse_(ctx.tenant && ctx.tenant.modules_json, {}) || {};
+  if (mods.dining !== true && mods.dining !== 'true') return null;
+  var repo = ctx.repo;
+  var productId = str_(product.product_id);
+  if (!productId) return null;
+
+  var at = repo.findRow(TT.MENU, 'product_id', productId);
+  var shared = {
+    product_id: productId,
+    name: str_(product.name),
+    category: str_(product.category),
+    price: num_(product.selling_price),
+    gst_rate: num_(product.gst_rate),
+    hsn_code: str_(product.hsn_code),
+    is_active: bool_(product.is_active),
+    updated_at: nowIso_(ctx.now)
+  };
+  if (at) {
+    repo.updateRow(TT.MENU, at, shared);
+  } else {
+    var fresh = {
+      item_id: newId_('MI', 5),
+      code: str_(product.sku),
+      food_type: 'VEG',
+      variants_json: '[]', addons_json: '[]', combo_json: '[]',
+      price_takeaway: 0, price_delivery: 0,
+      available_in: '', station: 'KITCHEN', prep_minutes: 0,
+      is_sold_out: false, description: '', sort_order: 0,
+      created_at: nowIso_(ctx.now)
+    };
+    for (var k in shared) {
+      if (Object.prototype.hasOwnProperty.call(shared, k)) fresh[k] = shared[k];
+    }
+    repo.append(TT.MENU, fresh);
+  }
+  invalidateTenantCache_(ctx.tenant_id, 'menu');
+  return true;
 }
 
 function api_productSetStatus_(payload, ctx) {
@@ -747,6 +814,9 @@ function api_productSetStatus_(payload, ctx) {
   if (!rowNum) throw appError_(CODE.VALIDATION_ERROR, 'Product not found.');
   var active = bool_(payload.is_active);
   repo.updateRow(TT.PRODUCTS, rowNum, { is_active: active, updated_at: nowIso_(ctx.now) });
+  /* Or a product switched off in the catalogue goes on being orderable at
+     a table, which is how a sold-out line keeps reaching the kitchen. */
+  mirrorProductToMenu_(ctx, repo.getRow(TT.PRODUCTS, rowNum));
   invalidateTenantCache_(ctx.tenant_id, 'products');
   tenantAudit_(ctx, { module: 'INVENTORY', action: active ? 'PRODUCT_ENABLE' : 'PRODUCT_DISABLE',
                       entity: 'PRODUCT', entity_id: str_(payload.product_id),
@@ -1987,7 +2057,8 @@ function api_menuList_(payload, ctx) {
       if (hay.indexOf(q) === -1) continue;
     }
     out.push({
-      item_id: str_(m.item_id), code: str_(m.code), name: str_(m.name),
+      item_id: str_(m.item_id), product_id: str_(m.product_id),
+      code: str_(m.code), name: str_(m.name),
       category: str_(m.category), food_type: str_(m.food_type),
       variants: jsonParse_(m.variants_json, []) || [],
       addons: jsonParse_(m.addons_json, []) || [],

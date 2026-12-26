@@ -1087,6 +1087,7 @@ export const HI = {
   'A new version of TX360 is ready.': 'टीएक्स360 का नया वर्जन तैयार है।',
   'Later': 'बाद में',
   'Dismiss': 'हटाएं',
+  'Sub-category': 'उप-श्रेणी',
   'Your account': 'आपका खाता',
   'Your own password, PIN and language.': 'आपका अपना पासवर्ड, PIN और भाषा।',
   'Language on this device': 'इस डिवाइस की भाषा',

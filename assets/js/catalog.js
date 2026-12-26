@@ -301,13 +301,61 @@ async function renderProducts(mount, params, ctx) {
   return () => { if (typeof offWrote === 'function') offWrote(); };
 }
 
+/* Every category, sub-category and brand this device has seen, so the
+   product dialog can offer them back instead of asking for them again.
+   Read from the device's own copy, so it costs nothing and is as current
+   as the list on screen. */
+function knownValues() {
+  const cats = new Set(), subs = new Set(), brands = new Set();
+  for (const row of localdb.rows('products')) {
+    if (row.category) cats.add(String(row.category).trim());
+    if (row.sub_category) subs.add(String(row.sub_category).trim());
+    if (row.brand) brands.add(String(row.brand).trim());
+  }
+  const sorted = (set) => [...set].filter(Boolean).sort((a, b) => a.localeCompare(b));
+  return { categories: sorted(cats), subCategories: sorted(subs), brands: sorted(brands) };
+}
+
+let listSeq = 0;
+function withOptions(el_, values, tag) {
+  if (!values || !values.length) return el_;
+  const id = 'tx-list-' + tag + '-' + (++listSeq);
+  const dl = document.createElement('datalist');
+  dl.id = id;
+  for (const value of values) {
+    const opt = document.createElement('option');
+    opt.value = value;
+    dl.appendChild(opt);
+  }
+  el_.setAttribute('list', id);
+  el_.setAttribute('autocomplete', 'off');
+  /* A datalist is found by id anywhere in the document and draws nothing
+     of its own, so it goes on the body. Putting it next to the input
+     would not work: the input has not been placed yet when this runs.
+     The ones from a previous dialog are cleared first so they do not
+     pile up over an afternoon of edits. */
+  dl.className = 'tx-vals';
+  document.body.appendChild(dl);
+  return el_;
+}
+
 function productDialog(existing, onSave) {
   const p = existing || {};
   const name = input({ value: p.name || '', required: true });
   const sku = input({ value: p.sku || '' });
   const barcode = input({ value: p.barcode || '' });
-  const category = input({ value: p.category || '' });
-  const brand = input({ value: p.brand || '' });
+  /* Pick what is already in use, or type something new. Asking somebody
+     to retype "Stationery" on every product is how a catalogue ends up
+     with Stationery, stationery and Stationary all at once, and then no
+     grouping works. A datalist is the native control for exactly this:
+     it suggests, it does not restrain. */
+  /* Clear the lists left by the last dialog before building this one's. */
+  for (const stale of document.querySelectorAll('datalist.tx-vals')) stale.remove();
+  const known = knownValues();
+  const category = withOptions(input({ value: p.category || '' }), known.categories, 'cat');
+  const subCategory = withOptions(input({ value: p.sub_category || '' }),
+                                  known.subCategories, 'sub');
+  const brand = withOptions(input({ value: p.brand || '' }), known.brands, 'brand');
   const unit = select(UNIT_OPTIONS, { value: p.unit || 'pcs' });
   const hsn = input({ value: p.hsn_code || '' });
   const mrp = input({ type: 'number', step: '0.01', class: 'input input--num', value: p.mrp || '' });
@@ -336,8 +384,10 @@ function productDialog(existing, onSave) {
       field(tr('SKU'), sku), field(tr('Barcode'), barcode), field(tr('Unit'), unit)
     ]),
     el('div', { class: 'field-row' }, [
-      field(tr('Category'), category), field(tr('Brand'), brand), field(tr('HSN / SAC'), hsn)
+      field(tr('Category'), category), field(tr('Sub-category'), subCategory),
+      field(tr('Brand'), brand)
     ]),
+    el('div', { class: 'field-row' }, [field(tr('HSN / SAC'), hsn)]),
     el('div', { class: 'field-row' }, [
       field(tr('MRP'), mrp), field(tr('Purchase rate'), purchase), field(tr('Selling rate'), selling)
     ]),
@@ -386,7 +436,8 @@ function productDialog(existing, onSave) {
       const payload = {
         product_id: p.product_id || '',
         name: name.value.trim(), sku: sku.value.trim(), barcode: barcode.value.trim(),
-        category: category.value.trim(), brand: brand.value.trim(),
+        category: category.value.trim(), sub_category: subCategory.value.trim(),
+        brand: brand.value.trim(),
         unit: unit.value, hsn_code: hsn.value.trim(),
         mrp: Number(mrp.value) || 0,
         purchase_price: Number(purchase.value) || 0,

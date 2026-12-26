@@ -274,7 +274,7 @@ TENANT_SCHEMA[TT.SETTINGS] = [
   'setting_key', 'setting_value', 'value_type', 'updated_at', 'updated_by'
 ];
 TENANT_SCHEMA[TT.PRODUCTS] = [
-  'product_id', 'sku', 'barcode', 'name', 'category', 'brand', 'unit', 'hsn_code',
+  'product_id', 'sku', 'barcode', 'name', 'category', 'sub_category', 'brand', 'unit', 'hsn_code',
   'gst_rate', 'cess_rate', 'mrp', 'purchase_price', 'selling_price', 'tax_inclusive',
   'opening_stock', 'current_stock', 'low_stock_alert', 'batch_no', 'expiry_date',
   'supplier_id', 'is_active', 'created_at', 'updated_at', 'notes'
@@ -352,7 +352,10 @@ TENANT_SCHEMA[TT.TABLES] = [
   'occupied_since', 'merged_into', 'is_active', 'sort_order', 'notes'
 ];
 TENANT_SCHEMA[TT.MENU] = [
-  'item_id', 'code', 'name', 'category', 'food_type', 'variants_json',
+  /* product_id ties a menu line back to the catalogue row it came from.
+     Without it the two lists drift: an item added in Products & Stock
+     never appeared on the dining menu, because nothing connected them. */
+  'item_id', 'product_id', 'code', 'name', 'category', 'food_type', 'variants_json',
   'addons_json', 'combo_json', 'price', 'price_takeaway', 'price_delivery',
   'available_in', 'gst_rate', 'hsn_code', 'station',
   'prep_minutes', 'is_sold_out', 'is_active', 'description', 'sort_order',

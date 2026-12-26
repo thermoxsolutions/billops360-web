@@ -14,6 +14,7 @@ import { api, ApiError } from './api.js';
 import { t as tr } from './i18n.js';
 import { qrButton } from './payqr.js';
 import * as localdb from './localdb.js';
+import * as photos from './photos.js';
 import { refresh as syncRefresh } from './sync.js';
 import { registerView, shortcut } from './app.js';
 import {
@@ -272,6 +273,14 @@ async function renderPos(mount, params, api_) {
   }
         }
       }, [
+        /* A picture finds the right tile faster than reading the name,
+           which is the whole point of having one. Nothing is drawn when
+           there is no picture, so a catalogue without them looks exactly
+           as it did. */
+        photos.photoFor(p.product_id)
+          ? el('img', { class: 'prod__shot', src: photos.photoFor(p.product_id),
+                        alt: '', loading: 'lazy' })
+          : null,
         el('div', { class: 'prod__name', text: p.name }),
         el('div', { class: 'prod__meta',
                     text: [p.sku, p.unit].filter(Boolean).join(' \u00B7 ') }),

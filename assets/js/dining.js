@@ -13,6 +13,7 @@ import { qrButton } from './payqr.js';
 import { refresh as syncRefresh } from './sync.js';
 import { menuForType } from './order-types.js';
 import * as localdb from './localdb.js';
+import * as photos from './photos.js';
 import { registerView, go } from './app.js';
 import { can, whyNot, settingBool, settingNum } from './store.js';
 import {
@@ -616,6 +617,10 @@ async function orderScreen(t, onClose) {
         onClick: () => { if (soldOut) { toastWarn(tr('{name} is sold out.', { name: m.name })); return; }
                          addDraft(m); }
       }, [
+        photos.photoFor(m.product_id)
+          ? el('img', { class: 'prod__shot', src: photos.photoFor(m.product_id),
+                        alt: '', loading: 'lazy' })
+          : null,
         el('div', { class: 'prod__name', text: m.name }),
         el('div', { class: 'prod__meta',
                     text: [m.food_type, m.station].filter(Boolean).join(' \u00B7 ') }),

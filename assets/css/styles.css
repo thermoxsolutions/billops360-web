@@ -2709,3 +2709,10 @@ body::before {
   .photo-pick { flex-direction: column; }
   .photo-pick__frame { width: 100%; height: 160px; }
 }
+
+.prod__shot {
+  display: block; width: 100%; height: 62px;
+  object-fit: cover; border-radius: var(--radius-sm);
+  margin-bottom: 6px; background: var(--bg-sunken);
+}
+@media (max-width: 560px) { .prod__shot { height: 52px; } }
