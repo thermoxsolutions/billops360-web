@@ -205,14 +205,20 @@ jobs:
           # The installer renders the icon on its own confirmation screen.
           # A launcher icon that exists only as a vector, with no density
           # anywhere, is where several OEM installers fall over.
-          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
-            unzip -l "$apk" | grep -q "res/mipmap-$d.*ic_launcher" \
-              || { echo "NO LAUNCHER ICON AT $d"; exit 1; }
+          #
+          # Asked of the manifest rather than of the file names. A release
+          # build renames every resource - res/mipmap-mdpi/ic_launcher.png
+          # becomes res/8c.png - so looking for the old names found
+          # nothing and failed a build whose icons were all present.
+          badging=$("$tools/aapt" dump badging "$apk")
+          for dpi in 160 240 320 480 640; do
+            echo "$badging" | grep -q "^application-icon-$dpi:" \
+              || { echo "NO LAUNCHER ICON AT ${dpi}dpi"; exit 1; }
           done
-          echo "icons:          mdpi, hdpi, xhdpi, xxhdpi, xxxhdpi"
+          echo "icons:          160, 240, 320, 480 and 640 dpi"
 
           echo
-          "$tools/aapt" dump badging "$apk" \
+          echo "$badging" \
             | grep -E "^(package|application-label|sdkVersion|targetSdkVersion|uses-permission)"
 
       # An Actions artifact is awkward for the person who actually has to
