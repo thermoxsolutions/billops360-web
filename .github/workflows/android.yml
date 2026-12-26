@@ -64,10 +64,39 @@ jobs:
         working-directory: android
         env:
           BILLOPS_KEYSTORE: ${{ runner.temp }}/release.jks
-          BILLOPS_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          BILLOPS_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          BILLOPS_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: gradle --no-daemon assembleRelease
+          RAW_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          RAW_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          RAW_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          # A value pasted into a secret box very often arrives with a
+          # newline or a stray space attached to it, and the only sign of
+          # that is Gradle reporting the keystore password as incorrect -
+          # forty tasks into a build, which sends you looking for a fault
+          # in the key rather than in the paste. Trim first, then say so
+          # plainly if it still will not open.
+          tidy() { printf '%s' "$1" | tr -d '\r\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
+          export BILLOPS_KEYSTORE_PASSWORD="$(tidy "$RAW_STORE_PASSWORD")"
+          export BILLOPS_KEY_ALIAS="$(tidy "$RAW_KEY_ALIAS")"
+          export BILLOPS_KEY_PASSWORD="$(tidy "$RAW_KEY_PASSWORD")"
+
+          if ! keytool -list -keystore "$BILLOPS_KEYSTORE" \
+               -storepass "$BILLOPS_KEYSTORE_PASSWORD" >/dev/null 2>&1; then
+            echo "::error::ANDROID_KEYSTORE_PASSWORD does not open this keystore."
+            echo "::error::Open the setup file that came with the key and copy the"
+            echo "::error::password again - all of it, and nothing either side of it."
+            exit 1
+          fi
+
+          if ! keytool -list -keystore "$BILLOPS_KEYSTORE" \
+               -storepass "$BILLOPS_KEYSTORE_PASSWORD" \
+               -alias "$BILLOPS_KEY_ALIAS" >/dev/null 2>&1; then
+            echo "::error::ANDROID_KEY_ALIAS is not an alias in this keystore."
+            echo "::error::It should be exactly: billops360"
+            exit 1
+          fi
+          echo "the signing key opens, and the alias is in it"
+
+          gradle --no-daemon assembleRelease
 
       # An APK is a zip, so look inside the one that was just built. With
       # no libraries at all it comes out around 13KB, which is small enough
