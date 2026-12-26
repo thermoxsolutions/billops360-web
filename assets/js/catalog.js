@@ -80,7 +80,12 @@ async function renderProducts(mount, params, ctx) {
     const { search, include_inactive: includeInactive } = productQuery();
     const term = String(search || '').trim().toLowerCase();
     products = localdb.rows('products').filter((p) => {
-      if (!includeInactive && p.is_active === false) return false;
+      /* A disabled product kept showing in the list. The flag comes back
+         from SQLite as the string 'false' as often as the boolean, which
+         every other screen already allows for - this one test did not, so
+         disabling a product changed nothing anybody could see. */
+      if (!includeInactive && (p.is_active === false || p.is_active === 'false'
+          || p.is_active === 0 || p.is_active === '0')) return false;
       if (!term) return true;
       return String(p.name || '').toLowerCase().includes(term)
           || String(p.sku || '').toLowerCase().includes(term)

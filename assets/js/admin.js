@@ -986,7 +986,14 @@ function moduleDialog(existing, onSave) {
   const isAddon = el('input', { type: 'checkbox' });
   isAddon.checked = !!m.is_addon;
   const isActive = el('input', { type: 'checkbox' });
-  isActive.checked = existing ? m.is_active !== false : true;
+  /* The same string-versus-boolean trap as the products list: a module
+     turned off came back with is_active as the string 'false', which is
+     not !== false, so the dialog opened showing it as on and saving it
+     turned it back on. */
+  isActive.checked = existing
+    ? !(m.is_active === false || m.is_active === 'false'
+        || m.is_active === 0 || m.is_active === '0')
+    : true;
   const reason = input({ placeholder: tr('Reason (for the audit log)') });
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
 
