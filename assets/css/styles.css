@@ -2304,7 +2304,8 @@ body.order-open { overflow: hidden; }
 .hours__col:hover .hours__bar { opacity: .85; }
 .hours__col.is-peak .hours__bar { opacity: 1; }
 .hours__tick {
-  font-size: 0.62rem; color: var(--text-faint); text-align: center;
+  display: flex; justify-content: center; flex: 0 0 14px; white-space: nowrap;
+  font-size: 0.62rem; line-height: 14px; color: var(--text-faint);
   margin-top: 4px; font-variant-numeric: tabular-nums;
 }
 .hours__note { font-size: 0.8rem; margin-top: var(--sp-3); }
@@ -3040,7 +3041,7 @@ body::before {
   .rep-lead { padding: 14px var(--sp-4); }
   .rep-rest { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .rep-rest .mini { padding: 8px 9px; }
-  .rep-rest .mini__value { font-size: 0.96rem; }
+  .rep-rest .mini__value { font-size: clamp(0.76rem, 3.4vw, 0.96rem); }
   .rep-rest .mini__label { font-size: 0.72rem; }
 }
 

@@ -176,10 +176,12 @@ export function sheet(width) {
       if (wrapAt >= 0 && cells[wrapAt]) {
         const [text, x] = cells[wrapAt];
         wrapX = x;
-        /* The name may run up to the first column that starts to its right,
-           less a gap so the two never touch. */
-        const next = cells.reduce(
-          (min, c) => (c[1] > x ? Math.min(min, c[1]) : min), width - pad);
+        /* The name may run up to where the next column's own writing starts,
+           less a gap so the two never touch. A figure set to the right
+           begins well before the edge it is set against. */
+        const next = cells.reduce((min, c) => (c[1] > x
+          ? Math.min(min, c[1] - (c[2] === 'right' ? ctx.measureText(String(c[0])).width : 0))
+          : min), width - pad);
         const room = Math.max(40, next - x - 14);
         const lines = wrap(ctx, String(text === undefined ? '' : text), room);
         if (lines.length > 1) {

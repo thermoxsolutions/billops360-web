@@ -46,6 +46,9 @@ function makeShop() {
     const r = must('menu_item_save', { name, price, gst_rate: 5, category_name: category, category, food_type: food }, t);
     menu[name] = { id: (r.item || r.menu_item || r).item_id, price };
   }
+  /* The shelf at the front is not on the restaurant's menu. */
+  for (const m of must('menu_list', {}, t).menu) if (!menu[m.name]) must('menu_item_save', { item_id: m.item_id, name: m.name, price: m.price,
+    category_name: m.category, gst_rate: m.gst_rate, food_type: m.food_type || 'VEG', is_active: false }, t);
   for (const x of must('tables_list', {}, t).tables) ask('table_save', { table_id: x.table_id, table_name: x.table_name, section_name: x.section_name, capacity: x.capacity, is_active: false }, t);
   for (let i = 1; i <= 8; i++) must('table_save', { section_name: i < 6 ? 'Hall' : 'Terrace', table_name: 'T' + i, capacity: i % 3 ? 4 : 6 }, t);
   for (const [full_name, role, pin] of [['Ravi', 'WAITER', '2468'], ['Meena', 'WAITER', '1357'], ['Suresh', 'CASHIER', '4321'], ['Imran', 'DELIVERY', '8642']]) {
