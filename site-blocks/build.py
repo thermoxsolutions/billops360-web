@@ -23,7 +23,7 @@ def button(text, href, cls='btn-primary', new=False, gap=' mb-2'):
     return f'<a href="{href}" class="btn {cls}{gap}"' + (' target="_blank"' if new else '') + f'>{text}</a>'
 
 # These gaps are the ones the owner set in the Odoo editor on 27 Dec. Keep them.
-GAPS = {'hero': 'pt24 pb16', 'doors': 'pt16 pb24', 'printers': 'pt16 pb8', 'around': 'pt0 pb24', 'demo': 'pt16 pb24',
+GAPS = {'hero': 'pt24 pb16', 'doors': 'pt16 pb24', 'printers': 'pt16 pb0', 'around': 'pt0 pb24', 'demo': 'pt16 pb24',
         'embed': 'pt0 pb24', 'jobs': 'pt0 pb32', 'does': 'pt16 pb8', 'tabs': 'pt0 pb24', 'plans': 'pt32 pb16',
         'spares': 'pt16 pb8', 'parts': 'pt0 pb32', 'latest': 'pt32 pb24', 'photos': 'pt32 pb32', 'why': 'pt40 pb40',
         'brands': 'pt16 pb16', 'faq': 'pt16 pb16', 'bye': 'pt24 pb16', 'map': 'pt56 pb24'}
@@ -127,7 +127,7 @@ def goods(image, name, note, price, href, label='Buy now'):
       </div>'''
 
 around = section('s_three_columns', 'Columns', GAPS['around'] + ' o_cc o_cc1', f'''  <div class="container">
-    <div class="row g-2 g-lg-4 d-flex align-items-stretch">
+    <div class="row g-2 g-lg-4 mt-0 d-flex align-items-stretch">
 {goods(3, 'Barcode scanners', 'Barcodes and QR codes', 'from ₹2,000', '/shop/category/scanner-3', 'See scanners')}
 {goods(6, 'Cash drawers', 'Steel, with a lock and a coin tray', 'from ₹3,500', '/shop/category/cash-drawer-2', 'See drawers')}
 {goods(4, 'Barcode label printer', '2 inch price stickers', '₹8,500', '/shop/barcode-label-printer-gs2208d-4')}
