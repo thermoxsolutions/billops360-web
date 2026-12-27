@@ -21,28 +21,56 @@ def anchor(name):
 def button(text, href, cls='btn-primary', new=False):
     return f'<a href="{href}" class="btn {cls}"' + (' target="_blank"' if new else '') + f'>{text}</a>'
 
-hero = lambda title, lead, small, buttons: section('s_text_image', 'Text - Image', 'pt48 pb48 o_cc o_cc1', f'''  <div class="container">
+# One gap for the whole page: 64 above and below a section. Where two blocks
+# share a background the second starts at 0, so the space is never doubled.
+GAP, HEAD, BODY = 'pt64 pb64', 'pt64 pb24', 'pt0 pb64'
+
+NAME = 'Thermo<font style="color: rgb(255, 0, 0);">X</font> Solutions'
+
+hero = lambda title, lead, small, buttons: section('s_text_image', 'Text - Image', GAP + ' o_cc o_cc1', f'''  <div class="container">
     <div class="row align-items-center">
       <div class="col-lg-6 pt16 pb16 o_colored_level">
+        <p class="h4-fs"><strong>{NAME}</strong></p>
         <h1><span class="display-4-fs"><strong>{title}</strong></span></h1>
         <p class="lead">{lead}</p>
         <p>{buttons}</p>
         <p>{small}</p>
       </div>
       <div class="col-lg-6 pt16 pb16 o_colored_level">
-        <img src="{{{{img:hero.webp}}}}" class="img img-fluid mx-auto" alt="3 inch thermal printer with a printed bill, beside TX360 on a phone" loading="eager"/>
+        <img src="{{{{img:hero.webp}}}}" class="img img-fluid mx-auto d-block" alt="3 inch thermal printer with a printed bill, beside TX360 on a phone" loading="eager"/>
       </div>
     </div>
   </div>''')
 
+def door(img, alt, name, text, label, href):
+    return f'''      <div data-name="Card" class="col-lg-4 pt16 pb16">
+        <div class="s_card o_card_img_top card h-100 o_cc o_cc1 my-0" data-vxml="001" data-snippet="s_card" data-name="Card">
+          <figure class="o_card_img_wrapper ratio ratio-16x9 mb-0"><img class="o_card_img card-img-top" src="{{{{img:{img}}}}}" alt="{alt}" loading="lazy"/></figure>
+          <div class="card-body d-flex flex-column p-4">
+            <h3 class="card-title h4-fs"><strong>{name}</strong></h3>
+            <p class="card-text flex-grow-1">{text}</p>
+            <p class="mb-0">{button(label, href)}</p>
+          </div>
+        </div>
+      </div>'''
+
+doors = section('s_three_columns', 'Columns', GAP + ' o_cc o_cc2', f'''  <div class="container">
+    <h2><strong>What do you need?</strong></h2>
+    <div class="row d-flex align-items-stretch">
+{door('door-hardware.webp', 'Cash drawer, thermal printer and barcode scanner', 'Printers and machines', 'Thermal printers, barcode scanners, cash drawers, label printers and paper rolls.', 'See the hardware', '#hardware')}
+{door('door-software.webp', 'TX360 tables, billing and dashboard on three phones', 'Billing software', 'TX360 makes the bill on your phone, tablet or computer. For shops, restaurants, parking and buses.', 'Try the software', '#demo')}
+{door('door-spares.webp', 'Keypads, print head, display, adaptor and battery', 'Spare parts', 'Keypads, displays, print heads, batteries and adaptors for WeP billing machines.', 'Find a part', '#spares')}
+    </div>
+  </div>''', ' data-vxml="001" data-vcss="001"')
+
 def demo():
     frame = f'<div class="d-none d-lg-block"><iframe src="{DEMO}?embed=1" title="TX360 demo shop" loading="lazy" style="display:block;width:100%;height:800px;border:0"></iframe></div>'
-    head = section('s_title', 'Title', 'pt64 pb24 o_cc o_cc5', f'''  <div class="container s_allow_columns">
-    <h2 style="text-align:center"><strong>Make a bill now</strong></h2>
+    head = section('s_title', 'Title', HEAD + ' o_cc o_cc5', f'''  <div class="container s_allow_columns">
+    <h2 style="text-align:center"><strong>Billing software you can try right here</strong></h2>
     <p class="lead" style="text-align:center">This is the real TX360 with a demo shop in it. Tap a few items, take payment, and watch the bill print.</p>
     <p style="text-align:center">{button('Open the demo full screen', DEMO, 'btn-primary', True)}</p>
   </div>''', anchor('demo'))
-    embed = section('s_embed_code', 'Embed Code', 'text-center pt0 pb48 o_cc o_cc5', f'''  <template class="s_embed_code_saved">{frame}</template>
+    embed = section('s_embed_code', 'Embed Code', 'text-center ' + BODY + ' o_cc o_cc5', f'''  <template class="s_embed_code_saved">{frame}</template>
   <div class="s_embed_code_embedded container o_not_editable">{frame}</div>''')
     return head + embed
 
@@ -57,9 +85,9 @@ def printer(img, alt, name, price, who, facts, buy, ask):
         <p>{button('Buy now', buy)} {button('Ask on WhatsApp', ask, 'btn-outline-primary', True)}</p>
       </div>'''
 
-printers = section('s_three_columns', 'Columns', 'pt64 pb24 o_cc o_cc1', f'''  <div class="container">
-    <h2><strong>Choose your printer</strong></h2>
-    <p class="lead">Both print without ink. The only thing you buy again is the paper roll.</p>
+printers = section('s_three_columns', 'Columns', HEAD + ' o_cc o_cc1', f'''  <div class="container">
+    <h2><strong>Printers and machines</strong></h2>
+    <p class="lead">Both printers work without ink. The only thing you buy again is the paper roll.</p>
     <div class="row d-flex align-items-stretch">
 {printer('printer-2-inch.webp', '2 inch 58 mm thermal printer', '2 inch printer', '₹2,999', 'For kirana shops, chai stalls, medical stores and any small counter.',
          ['58 mm paper', 'Small enough to sit beside the cash box', 'GST bills, kitchen slips and parking slips'],
@@ -68,26 +96,47 @@ printers = section('s_three_columns', 'Columns', 'pt64 pb24 o_cc o_cc1', f'''  <
          ['80 mm paper, 300 mm a second', 'Cuts the paper by itself', 'USB and LAN, and a port that opens the cash drawer'],
          '/shop/thermal-printer-2', wa('Hello ThermoX, I want the 3 inch printer (₹8,999). Please tell me more.'))}
     </div>
-  </div>''', anchor('printers'))
+  </div>''', anchor('hardware'))
 
-def line(name, note, price, href):
-    return f'''        <div class="row align-items-center border-bottom">
-          <div class="col-8 pt8 pb8"><a href="{href}"><strong>{name}</strong></a><br/>{note}</div>
-          <div class="col-4 pt8 pb8" style="text-align:right"><strong>{price}</strong></div>
-        </div>'''
+def goods(image, name, note, price, href, cols='col-6 col-lg-3', high=190):
+    """One thing for sale: its photo from the shop, its name, its price."""
+    return f'''      <div class="{cols} pt16 pb16 o_colored_level" style="text-align:center">
+        <a href="{href}"><img src="/web/image/product.template/{image}/image_512" class="img img-fluid mx-auto d-block" style="height:{high}px;object-fit:contain" alt="{name}" loading="lazy"/></a>
+        <p class="mb-0 mt-3"><a href="{href}"><strong>{name}</strong></a></p>
+        <p class="mb-0">{note + '<br/>' if note else ''}<strong>{price}</strong></p>
+      </div>'''
 
-around = section('s_text_block', 'Text', 'pt24 pb64 o_cc o_cc1', f'''  <div class="container">
+around = section('s_three_columns', 'Columns', BODY + ' o_cc o_cc1', f'''  <div class="container">
     <div class="row">
-      <div class="col-lg-4 pt16 pb16 o_colored_level"><h3><strong>The rest of the counter</strong></h3><p>Prices include GST.</p><p>{button('See the whole shop', '/shop', 'btn-outline-primary')}</p></div>
-      <div class="col-lg-8 pt16 pb16 o_colored_level">
-{line('Barcode scanner, 2D, USB', 'Reads codes on packets and on phone screens', '₹2,000', '/shop/laser-barcode-scanner-usb-wired-barcode-reader-optical-laser-high-speed-for-pos-system-supermarket-hc-300-2d-7')}
-{line('Cash drawer', 'Steel, with a lock. Opens when the bill prints', '₹3,500', '/shop/cash-drawer-cd-tx-basic-5')}
-{line('Barcode label printer', '2 inch stickers for your own price labels', '₹8,500', '/shop/barcode-label-printer-gs2208d-4')}
-{line('2 inch paper rolls, pack of 10', 'For the 2 inch printer', '₹599', '/shop/2-inch-paper-roll-10nos-35')}
-{line('3 inch paper rolls', 'For the 3 inch printer', '₹650', '/shop/3-inch-paper-roll-34')}
-      </div>
+{goods(3, 'Barcode scanners', 'Read codes on packets and on phone screens', 'from ₹2,000', '/shop/category/scanner-3')}
+{goods(6, 'Cash drawers', 'Steel, with a lock and a coin tray', 'from ₹3,500', '/shop/category/cash-drawer-2')}
+{goods(4, 'Barcode label printer', '2 inch stickers for your own price labels', '₹8,500', '/shop/barcode-label-printer-gs2208d-4')}
+{goods(35, 'Paper rolls', '2 inch and 3 inch', 'from ₹599', '/shop?search=paper%20roll')}
     </div>
-  </div>''')
+    <div class="row align-items-center border-top mt-4">
+      <div class="col-lg-8 pt24 pb0 o_colored_level"><p class="mb-0"><strong>Want a billing machine that works on its own?</strong><br/>We supply WeP billing machines too. They store your items, print GST bills and give a report at the end of the day.</p></div>
+      <div class="col-lg-4 pt24 pb0 text-lg-end o_colored_level"><p class="mb-0">{button('Ask for today’s price', wa('Hello ThermoX, please send me the models and prices of WeP billing machines.'), 'btn-outline-primary', True)}</p></div>
+    </div>
+  </div>''', ' data-vxml="001" data-vcss="001"')
+
+JOBS = [('fa-shopping-basket', 'Retail and kirana', 'Barcode billing, stock and GST bills'),
+        ('fa-cutlery', 'Dine-in', 'Tables, KOT to the kitchen, split bills'),
+        ('fa-shopping-bag', 'Takeaway', 'Token numbers for counter orders'),
+        ('fa-motorcycle', 'Home delivery', 'Address, rider and delivery charge'),
+        ('fa-pencil-square-o', 'Order taking', 'Waiters take orders on their own phones'),
+        ('fa-bus', 'Bus ticketing', 'Seats, routes and printed tickets'),
+        ('fa-car', 'Parking', 'Entry slip, hourly charge, exit gate'),
+        ('fa-whatsapp', 'Bills on WhatsApp', 'Send the bill straight to the customer')]
+
+jobs = section('s_three_columns', 'Columns', BODY + ' o_cc o_cc5', '''  <div class="container">
+    <h3 style="text-align:center"><strong>One app runs your whole counter</strong></h3>
+    <div class="row">
+''' + '\n'.join(f'''      <div class="col-6 col-lg-3 pt24 pb0 o_colored_level" style="text-align:center">
+        <p class="mb-2"><i class="fa {icon} fa-2x text-o-color-1" role="img"/></p>
+        <p class="mb-0"><strong>{name}</strong><br/>{note}</p>
+      </div>''' for icon, name, note in JOBS) + '''
+    </div>
+  </div>''', ' data-vxml="001" data-vcss="001"')
 
 TABS = [('Shop', 'tab-shop.webp', 'TX360 billing counter and payment on a phone', 'Bill a customer in a few taps',
          ['Tap an item or scan its barcode', 'Cash, UPI, card, or on khata', 'Stock goes down with every bill, and tells you when it is low', 'Send the bill on WhatsApp if there is no paper']),
@@ -108,10 +157,10 @@ def tabs():
             <div class="col-lg-7 pt16 pb16 o_colored_level"><img src="{{{{img:{img}}}}}" class="img img-fluid mx-auto d-block" alt="{alt}" loading="lazy"/></div>
             <div class="col-lg-5 pt16 pb16 o_colored_level"><h3><strong>{head}</strong></h3><ul>{''.join(f'<li><p>{p}</p></li>' for p in points)}</ul></div>
           </div></div></section></div></div>'''
-    return section('s_title', 'Title', 'pt64 pb0 o_cc o_cc2', '''  <div class="container s_allow_columns">
+    return section('s_title', 'Title', HEAD + ' o_cc o_cc2', '''  <div class="container s_allow_columns">
     <h2><strong>What TX360 does in your shop</strong></h2>
     <p class="lead">One app. Switch on the parts your business uses.</p>
-  </div>''', anchor('software')) + section('s_tabs', 'Tabs', 'pt16 pb64 o_cc o_cc2', f'''  <div class="container">
+  </div>''', anchor('software')) + section('s_tabs', 'Tabs', BODY + ' o_cc o_cc2', f'''  <div class="container">
     <div class="s_tabs_main">
       <div class="s_tabs_nav mb-3" data-name="Tab Header"><ul class="nav nav-underline flex-nowrap overflow-y-hidden overflow-x-auto" role="tablist">{nav}</ul></div>
       <div class="s_tabs_content tab-content">{panes}</div>
@@ -125,7 +174,7 @@ def plan(name, note, price, href, ask, best=False):
           <div class="col-12 col-lg-4 pb16 pt16" style="text-align:right">{button('Buy now', href, 'btn-primary' if best else 'btn-outline-primary')}</div>
         </div>'''
 
-plans = section('s_text_block', 'Text', 'pt64 pb64 o_cc o_cc4', f'''  <div class="container">
+plans = section('s_text_block', 'Text', GAP + ' o_cc o_cc4', f'''  <div class="container">
     <div class="row">
       <div class="col-lg-8 offset-lg-2 o_colored_level">
         <img src="{{{{img:edge-top.png}}}}" class="img w-100 d-block" alt="" loading="lazy"/>
@@ -143,26 +192,91 @@ plans = section('s_text_block', 'Text', 'pt64 pb64 o_cc o_cc4', f'''  <div class
     </div>
   </div>''', anchor('plans'))
 
-PARTS = [(8, 'Keyboard for BP 2100', '/shop/keyboard-assy-bp2100-wep-solutions-ltd-8'), (12, '2 inch print head', '/shop/thermal-mechanism-2-inches-12'),
-         (10, 'Display for BP 2000', '/shop/lcd-assy-bp-2000-10'), (14, 'Keyboard for BP 85T+', '/shop/keyboard-assy-bp85t-14'),
-         (17, 'Battery 7.4 V', '/shop/rechargeable-li-ion-battery-7-4v-2200mah-17'), (13, 'Adaptor for BP series', '/shop/new-thermal-adaptor-for-bp-series-13')]
-SPARES = '\n'.join(f'''          <div class="col-6 col-lg-4 pt8 pb8 o_colored_level" style="text-align:center"><a href="{u}"><img src="/web/image/product.template/{i}/image_512" class="img img-fluid mx-auto d-block" style="height:150px;object-fit:contain" alt="{n}" loading="lazy"/></a><p><a href="{u}">{n}</a></p></div>''' for i, n, u in PARTS)
+PARTS = [(8, 'Keyboard, BP 2100', '₹3,199', '/shop/keyboard-assy-bp2100-wep-solutions-ltd-8'),
+         (14, 'Keyboard, BP 85T+', '₹1,349', '/shop/keyboard-assy-bp85t-14'),
+         (11, 'White key panel, BP 20 and BP 50T', '₹2,900', '/shop/white-key-panel-of-bp-20-bp-50t-11'),
+         (10, 'Display, BP 2000', '₹2,599', '/shop/lcd-assy-bp-2000-10'),
+         (18, '2 line display, BP 85T+', '₹1,549', '/shop/2-line-lcd-display-assy-bp85t-18'),
+         (12, '2 inch print head', '₹1,099', '/shop/thermal-mechanism-2-inches-12'),
+         (9, '3 inch print head', '₹2,149', '/shop/thermal-mechanism-3-inches-9'),
+         (17, 'Battery, 7.4 V 2200 mAh', '₹949', '/shop/rechargeable-li-ion-battery-7-4v-2200mah-17'),
+         (13, 'Adaptor, BP series', '₹1,349', '/shop/new-thermal-adaptor-for-bp-series-13'),
+         (15, 'Power supply, BP 2000', '₹1,449', '/shop/power-supply-bp-2000-15'),
+         (16, 'Top case, BP 2100', '₹1,799', '/shop/bp-2100-top-case-plastic-part-assy-16'),
+         (23, '3 inch paper cover', '₹229', '/shop/jh000050-paper-cover-assy-3-inch-thermal-23')]
+MACHINES = [('BP 2100', 'BP%202100'), ('BP 85T+', 'BP%2085T'), ('BP 2000', 'BP%202000'), ('BP 20 and BP 50T', 'BP%2050T'), ('Emerge', 'Emerge')]
+SPARES = '\n'.join(goods(i, n, '', p, u, high=150) for i, n, p, u in PARTS)
 
-spares = section('s_text_image', 'Text - Image', 'pt64 pb48 o_cc o_cc1', f'''  <div class="container">
-    <div class="row align-items-center">
-      <div class="col-lg-5 pt16 pb16 o_colored_level">
-        <h2><strong>Spare parts for billing machines</strong></h2>
-        <p class="lead">Keypads, displays, print heads, batteries, adaptors and paper covers for WeP BP 2100, BP 85T+, BP 2000, BP 20 and BP 50T.</p>
-        <p>Not sure of the part? Send a photo of the machine and the broken piece.</p>
-        <p>{button('Find a part', '/shop/category/wep-spare-parts-6')} {button('Send a photo', wa('Hello ThermoX, I need a spare part. I am sending a photo.'), 'btn-outline-primary', True)}</p>
+spares = section('s_text_block', 'Text', HEAD + ' o_cc o_cc1', f'''  <div class="container">
+    <div class="row align-items-end">
+      <div class="col-lg-7 o_colored_level">
+        <h2><strong>Spare parts for WeP billing machines</strong></h2>
+        <p class="lead mb-0">Pick your machine to see only its parts.</p>
       </div>
-      <div class="col-lg-7 pt16 pb16 o_colored_level">
-        <div class="row">
-{SPARES}
-        </div>
-      </div>
+      <div class="col-lg-5 pt16 pb0 text-lg-end o_colored_level"><p class="mb-0">{button('See all spare parts', '/shop/category/wep-spare-parts-6')}</p></div>
     </div>
-  </div>''', anchor('spares'))
+    <p class="mb-0 pt16">{' '.join(button(n, '/shop?search=' + q, 'btn-outline-primary mb-2') for n, q in MACHINES)}</p>
+  </div>''', anchor('spares')) + section('s_three_columns', 'Columns', BODY + ' o_cc o_cc1', f'''  <div class="container">
+    <div class="row">
+{SPARES}
+    </div>
+    <div class="row align-items-center border-top mt-4">
+      <div class="col-lg-8 pt24 pb0 o_colored_level"><p class="mb-0"><strong>Not sure which part it is?</strong><br/>Send a photo of the machine and the broken piece. We will tell you the part and the price.</p></div>
+      <div class="col-lg-4 pt24 pb0 text-lg-end o_colored_level"><p class="mb-0">{button('Send a photo on WhatsApp', wa('Hello ThermoX, I need a spare part. I am sending a photo.'), 'btn-outline-primary', True)}</p></div>
+    </div>
+  </div>''', ' data-vxml="001" data-vcss="001"')
+
+# Odoo fills this one from the shop itself, so a new product shows up on its own.
+latest = f'''<section data-snippet="s_dynamic_snippet_products" class="s_dynamic_snippet_products s_dynamic s_dynamic_empty o_colored_level {GAP} o_cc o_cc2 s_product_product_borderless_1 o_dynamic_snippet_empty" data-custom-template-data="{{}}" data-name="Products" data-product-category-id="all" data-show-variants="true" data-number-of-records="12" data-filter-id="3" data-template-key="website_sale.dynamic_filter_template_product_product_borderless_1" data-carousel-interval="5000" data-number-of-elements="4" data-number-of-elements-small-devices="1">
+  <div class="container"><div class="row s_nb_column_fixed">
+    <section class="s_dynamic_snippet_title oe_unremovable oe_unmovable d-flex flex-column flex-md-row mb-lg-0 pb-3 pb-md-0 o_colored_level justify-content-between">
+      <div><h2><strong>New in the shop</strong></h2></div>
+      <div><a title="See All" class="s_dynamic_snippet_main_page_url" href="/shop">See the whole shop</a></div>
+    </section>
+    <section class="s_dynamic_snippet_content oe_unremovable oe_unmovable o_not_editable col o_colored_level pt16">
+      <div class="css_non_editable_mode_hidden"><div class="missing_option_warning alert alert-info fade show d-none d-print-none rounded-0 o_default_snippet_text">Your Dynamic Snippet will be displayed here... This message is displayed because you did not provide both a filter and a template to use.<br/></div></div>
+      <div class="dynamic_snippet_template"/>
+    </section>
+  </div></div>
+</section>
+'''
+
+PHOTOS = [('/web/image/4606-19b65916/Built_For_Your_Growth_version_1.webp', 'A shop owner at her counter with a thermal printer. Built for your growth.'),
+          ('/web/image/4613-8a6b10a4/The_Final_Mark_of_Quality_version_1.webp', 'A 3 inch thermal printer on a dark counter. The final mark of quality.'),
+          ('/web/image/3599-fa4070ff/Reliability_You_Can_Count_On_version_1.webp', 'A billing machine on a desk. Reliability you can count on.')]
+photos = section('s_three_columns', 'Columns', GAP + ' o_cc o_cc1', '''  <div class="container">
+    <div class="row">
+''' + '\n'.join(f'''      <div class="col-lg-4 pt8 pb8 o_colored_level"><img src="{u}" class="img img-fluid rounded d-block w-100" alt="{a}" loading="lazy"/></div>''' for u, a in PHOTOS) + '''
+    </div>
+  </div>''', ' data-vxml="001" data-vcss="001"')
+
+why = f'''<section class="s_color_blocks_2 o_colored_level" data-snippet="s_color_blocks_2" data-name="Big Boxes">
+  <div class="container-fluid"><div class="row">
+    <div class="col-lg-6 o_cc o_cc3 text-center o_colored_level {GAP} px-4 px-lg-5">
+      <p><i class="fa fa-shield fa-4x" role="img"/></p>
+      <h2><strong>Why ThermoX?</strong></h2>
+      <p>The printer, the software and the spare parts come from one shop. When something stops working, you make one call.</p>
+      <p>Orders are packed in 1 to 2 working days and sent anywhere in India. If it is not right, you can return it within 7 days.</p>
+      <p class="mb-0">{button('What we help with', '/services')}</p>
+    </div>
+    <div class="col-lg-6 o_cc o_cc5 text-center o_colored_level {GAP} px-4 px-lg-5">
+      <p><i class="fa fa-cube fa-4x" role="img"/></p>
+      <h2><strong>{NAME}</strong></h2>
+      <p>We are in Panki, Palamu, Jharkhand. We supply thermal printers, barcode scanners, cash drawers and WeP spare parts to shops, restaurants, warehouses and parking lots.</p>
+      <p>Come and see the machines, or order from here and we will send them to you.</p>
+      <p class="mb-0">{button('Visit the shop', '/shop')}</p>
+    </div>
+  </div></div>
+</section>
+'''
+
+BRANDS = [('/web/image/1484-9c5d21da/wepsol-procure-to-pay-software.webp', 'WeP Solutions'), ('/web/image/1486-3dcec8a6/S2.webp', 'Shreyans'), ('/web/image/1485-a304a40e/S3.webp', 'Retsol')]
+brands = section('s_references', 'References', GAP + ' o_cc o_cc1', '''  <div class="container">
+    <div class="row align-items-center">
+      <div class="col-12 col-lg-3 pt8 pb8 o_colored_level"><h2 class="h3-fs mb-0"><strong>Brands we sell</strong></h2></div>
+''' + '\n'.join(f'''      <div class="col-4 col-lg-3 pt8 pb8 o_colored_level"><img src="{u}" class="img img-fluid mx-auto d-block" style="max-height:64px" alt="{n}" loading="lazy"/></div>''' for u, n in BRANDS) + '''
+    </div>
+  </div>''')
 
 FAQ = [('Does it work without internet?', 'Yes. You can go on billing when the connection drops, and the bills go up by themselves when it comes back. You need internet the first time you open it.'),
        ('Which printer should I buy?', 'The 2 inch is enough for a small counter with short bills. Take the 3 inch if you print many bills an hour or need a printer in the kitchen. It cuts the paper by itself and can open a cash drawer.'),
@@ -177,12 +291,12 @@ def faq():
     for i, (q, a) in enumerate(FAQ, 1):
         on = i == 1
         items += f'''<div class="accordion-item position-relative z-1" data-name="Accordion Item"><button type="button" class="accordion-header accordion-button{'' if on else ' collapsed'} justify-content-between gap-2 bg-transparent h6-fs fw-bold text-decoration-none text-reset transition-none" data-bs-toggle="collapse" aria-expanded="{'true' if on else 'false'}" id="accordion-button360_{i}" data-bs-target="#myCollapseTab360_{i}" aria-controls="myCollapseTab360_{i}"><span class="flex-grow-1">{q}</span></button><div class="accordion-collapse collapse{' show' if on else ''}" data-bs-parent="#myCollapse360" role="region" id="myCollapseTab360_{i}" aria-labelledby="accordion-button360_{i}"><div class="accordion-body"><p>{a}</p></div></div></div>'''
-    return section('s_faq_collapse', 'FAQ', 'pt48 pb64 o_cc o_cc2', f'''  <div class="container"><div class="row align-items-start s_nb_column_fixed">
+    return section('s_faq_collapse', 'FAQ', GAP + ' o_cc o_cc2', f'''  <div class="container"><div class="row align-items-start s_nb_column_fixed">
     <div class="col-lg-4 pt16 o_colored_level"><h2><strong>Before you buy</strong></h2><p class="lead">Something else? Ask us on WhatsApp.</p><p>{button('WhatsApp 70703 72411', wa('Hello ThermoX, I have a question.'), 'btn-outline-primary', True)}</p></div>
     <div class="col-lg-7 offset-lg-1 s_col_no_bgcolor" data-name="Accordion Box"><div data-name="Accordion" class="s_accordion"><div id="myCollapse360" class="accordion-flush accordion">{items}</div></div></div>
   </div></div>''', ' data-vcss="001"')
 
-bye = section('s_text_block', 'Text', 'pt64 pb64 o_cc o_cc5', f'''  <div class="container">
+bye = section('s_text_block', 'Text', GAP + ' o_cc o_cc5', f'''  <div class="container">
     <div class="row align-items-center">
       <div class="col-lg-6 pt16 pb16 o_colored_level">
         <h2><span class="display-4-fs"><strong>Thank you. Visit again.</strong></span></h2>
@@ -196,25 +310,35 @@ bye = section('s_text_block', 'Text', 'pt64 pb64 o_cc o_cc5', f'''  <div class="
     </div>
   </div>''')
 
-home = (hero('The printer and the billing app, ready to work together',
-             'Thermal printers from ₹2,999. TX360 billing software from ₹499 a month. For shops, restaurants and parking.',
+PLACE = 'Panki, Palamu, Jharkhand 822122'
+place = f'''<section class="s_map pt152 pb152" data-map-type="m" data-map-zoom="13" data-snippet="s_map" data-name="Map" data-map-address="{PLACE}">
+  <div class="map_container o_not_editable">
+    <div class="css_non_editable_mode_hidden"><div class="missing_option_warning alert alert-info rounded-0 fade show d-none d-print-none o_default_snippet_text">An address must be specified for a map to be embedded</div></div>
+    <iframe class="s_map_embedded o_not_editable" src="https://maps.google.com/maps?q={urllib.parse.quote(PLACE)}&amp;t=m&amp;z=13&amp;ie=UTF8&amp;iwloc=&amp;output=embed" width="100%" height="100%" frameborder="0" scrolling="no" marginheight="0" marginwidth="0" aria-label="Map" loading="lazy"/>
+    <div class="s_map_color_filter"/>
+  </div>
+</section>
+'''
+
+home = (hero('Everything for your billing counter',
+             'Printers and scanners, the billing software that runs them, and the spare parts that keep old machines going.',
              'We send across India in 4 to 7 working days. Returns within 7 days.',
-             button('Try the demo', '#demo', 'btn-primary btn-lg') + ' ' + button('See the printers', '#printers', 'btn-outline-primary btn-lg'))
-        + demo() + printers + around + tabs() + plans + spares + faq() + bye)
+             button('Visit the shop', '/shop', 'btn-primary btn-lg') + ' ' + button('Try the billing software', '#demo', 'btn-outline-primary btn-lg'))
+        + doors + printers + around + demo() + jobs + tabs() + plans + spares + latest + photos + why + brands + faq() + bye + place)
 
 software = (hero('TX360, billing software for shops and restaurants',
                  'It bills, prints, keeps stock and khata, runs restaurant tables and parking, and shows you the day on your phone. In Hindi and English.',
                  f'Already use it? <a href="{APP}">Open TX360</a> or <a href="{APP}app.html">get the phone app</a>.',
                  button('Try the demo', '#demo', 'btn-primary btn-lg') + ' ' + button('See the plans', '#plans', 'btn-outline-primary btn-lg'))
-            + demo() + tabs() + plans + faq() + bye)
+            + demo() + jobs + tabs() + plans + faq() + bye)
 
 def service(head, body):
     return f'''      <div class="col-lg-6 pt16 pb16 o_colored_level"><h3><strong>{head}</strong></h3><p>{body}</p></div>'''
 
-services = section('s_title', 'Title', 'pt64 pb24 o_cc o_cc1', '''  <div class="container s_allow_columns">
+services = section('s_title', 'Title', HEAD + ' o_cc o_cc1', '''  <div class="container s_allow_columns">
     <h1><span class="display-4-fs"><strong>Help with your billing counter</strong></span></h1>
     <p class="lead">We sell the printer, the software and the spare parts, so one call is enough when something stops working.</p>
-  </div>''') + section('s_three_columns', 'Columns', 'pt16 pb48 o_cc o_cc1', '''  <div class="container">
+  </div>''') + section('s_three_columns', 'Columns', BODY + ' o_cc o_cc1', '''  <div class="container">
     <div class="row">
 ''' + '\n'.join([service('Choosing the right machine', 'Tell us what you sell and how many bills you make in a day. We will say which printer, scanner and cash drawer you need, and which you do not.'),
                  service('Setting it up', 'We help you connect the printer to your phone or computer and put your items, prices and GST details into TX360.'),
