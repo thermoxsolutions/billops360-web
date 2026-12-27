@@ -7,7 +7,7 @@
  * jaati hain (api.js dekhiye), service worker mein nahi.
  *************************************************************************/
 
-const VERSION = 'tx360-v2.81.1';
+const VERSION = 'tx360-v2.82.0';
 const SHELL = [
   './',
   './index.html',
@@ -56,6 +56,10 @@ const SHELL = [
   './assets/js/kotprint.js',
   './assets/js/till.js',
   './assets/js/returns.js',
+  './assets/js/papers.js',
+  './assets/js/outputs.js',
+  './assets/js/native.js',
+  './assets/js/people.js',
   './assets/img/favicon.svg'
 ];
 

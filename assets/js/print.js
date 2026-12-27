@@ -9,12 +9,16 @@
  *************************************************************************/
 
 import {
-  qty as fmtQty, fmtDateTime, escapeHtml, prettyMobile, toastErr, toastOk
+  qty as fmtQty, fmtDateTime, escapeHtml, prettyMobile, toast, toastErr, toastOk, isTouch
 } from './core.js';
 import { t as tr } from './i18n.js';
 import { prefs, setPref } from './store.js';
 import { CONFIG } from './config.js';
-import { printCanvas, printBytes, printerPrefs, ensurePrinterSetup } from './printer.js';
+import {
+  printCanvas, printBytes, printerPrefs, ensurePrinterSetup, printerSetupDone,
+  printerTrouble, printPages
+} from './printer.js';
+import { fromNode, rollBytes, rollCanvas, a4Pages } from './papers.js';
 import { printerFor, kindForStation, hasPrinters } from './printers.js';
 import { billText, kotText, busTicketText, paymentReceiptText } from './escpos-text.js';
 import {
@@ -781,6 +785,10 @@ function goesToThermal(printer) {
     || route === 'usb' || route === 'network';
 }
 
+/* Said once a minute at most for each printer: ten KOTs in a rush do not
+   need ten messages about the same printer being off. */
+let lastTold = 0;
+
 async function sendCanvas(makeCanvas, htmlFallback, opts = {}) {
   try {
     /* Characters first, a picture only when they will not do.
@@ -794,30 +802,55 @@ async function sendCanvas(makeCanvas, htmlFallback, opts = {}) {
      * cannot carry the bill - a Hindi item name, most often - and then
      * the picture is drawn instead, correct and slower, rather than a
      * receipt full of question marks. */
-    if (opts.makeText && goesToThermal(opts.printer)) {
-      const text = opts.makeText();
-      if (text) {
-        const how = await printBytes(text, opts);
-        if (how !== 'browser') toastOk(tr('Sent to the printer.'));
-        return how;
-      }
-    }
-    const canvas = makeCanvas();
-    const how = await printCanvas(canvas, opts);
-    if (how !== 'browser') toastOk(tr('Sent to the printer.'));
+    const text = opts.makeText && goesToThermal(opts.printer) ? opts.makeText() : null;
+    const how = text ? await printBytes(text, opts) : await printCanvas(makeCanvas(), opts);
+    /* Paper coming out says so by itself. Only somebody who pressed a
+       button is told, in case the printer is in another room. */
+    if (how !== 'browser' && !opts.auto) toastOk(tr('Sent to the printer.'));
     return how;
   } catch (err) {
     /* A printer that is off, out of range or out of paper must not cost
-       the shop the sale. Say what happened and fall back to the dialog. */
-    toastErr(err.message || tr('The printer did not take the job.'));
+       the shop the sale. Say what happened and offer it again. */
+    if (goesToThermal(opts.printer)) {
+      if (!opts.auto || Date.now() - lastTold > REPEAT_MS) {
+        lastTold = Date.now();
+        toast(printerTrouble(err, opts.printer), 'err', 9000, {
+          label: tr('Print again'),
+          onClick: () => sendCanvas(makeCanvas, htmlFallback, Object.assign({}, opts, { auto: false }))
+        });
+      }
+      return 'failed';
+    }
+    toastErr(printerTrouble(err, opts.printer));
     try { htmlFallback(); } catch (inner) { /* nothing more to try */ }
     return 'browser';
   }
 }
+const REPEAT_MS = 20000;
+
+/** A sheet of figures - a report, a handover - on a roll. */
+export function sendSheet(doc, size) {
+  const printer = hasPrinters() ? printerFor('BILL') : null;
+  const prefs = printer || printerPrefs();
+  return sendCanvas(
+    () => rollCanvas(doc, size),
+    () => printPages(a4Pages(doc), doc.title),
+    { drawer: false, printer,
+      makeText: () => rollBytes(doc, size, { cut: prefs.cut !== false, density: prefs.density }) }
+  );
+}
+
+export function printPagesA4(canvases, title) { return printPages(canvases, title); }
 
 /** Prints a customer bill. result = { bill, items, print } */
-export async function openPrint(result, { size, drawer, theme } = {}) {
+export async function openPrint(result, { size, drawer, theme, auto = false } = {}) {
   if (!result || !result.bill) return 'none';
+  /* A bill that prints by itself, on a phone nobody has given a printer:
+     say so and carry on, rather than stopping the counter with a form to
+     fill in while the next customer waits. */
+  if (auto && nothingToPrintOn()) {
+    return sayNoPrinter(tr('Bill saved. No printer is connected to this phone.'));
+  }
   /* Settled before anything is drawn: the answer decides the width the
      receipt is rendered at, and rendering at 80 mm for a 58 mm roll is
      what made every printout come out shrunken and grey. */
@@ -850,7 +883,7 @@ export async function openPrint(result, { size, drawer, theme } = {}) {
     () => billCanvas(result, chosen, { scale }),
     () => printHtml(receiptHtml(result, chosen, theme)),
     { drawer: drawer === undefined ? Number(result.bill.paid_cash) > 0 : drawer,
-      printer,
+      printer, auto,
       makeText: () => billText(result, chosen, {
         cut: (printer || printerPrefs()).cut !== false,
         density: (printer || printerPrefs()).density,
@@ -865,8 +898,9 @@ export async function openPrint(result, { size, drawer, theme } = {}) {
  * bar's. That is the entire reason a shop buys a second printer, and
  * until now every job went to whatever this device was pointed at.
  */
-export function printKot(kot, { cancelled = false } = {}) {
+export function printKot(kot, { cancelled = false, auto = false } = {}) {
   if (!kot) return Promise.resolve('none');
+  if (nothingToPrintOn()) return Promise.resolve(sayNoPrinter());
   const printer = hasPrinters()
     ? printerFor(kindForStation(kot && kot.station)) : null;
   const chosen = (printer && printer.width) === '58mm' ? '58mm'
@@ -874,7 +908,7 @@ export function printKot(kot, { cancelled = false } = {}) {
   return sendCanvas(
     () => kotCanvas(kot, chosen, { cancelled }),
     () => printHtml(kotHtml(kot, chosen, { cancelled })),
-    { drawer: false, printer,
+    { drawer: false, printer, auto,
       makeText: () => kotText(kot, chosen, {
         cancelled,
         cut: (printer || printerPrefs()).cut !== false,
@@ -908,33 +942,40 @@ export function printBusTicket(ticket) {
   );
 }
 
-export function printParkingTicket(ticket) {
+export function printParkingTicket(ticket, { auto = false } = {}) {
   if (!ticket) return Promise.resolve('none');
-  const chosen = paperSize(null, null) === '58mm' ? '58mm' : '80mm';
+  if (nothingToPrintOn()) return Promise.resolve(sayNoPrinter());
+  /* The counter's own printer. This never asked for it, so a shop with a
+     printer set up in Settings had its gate tickets sent to the print
+     dialog instead. */
+  const printer = hasPrinters() ? printerFor('BILL') : null;
+  const chosen = ((printer && printer.width) || paperSize(null, null)) === '58mm' ? '58mm' : '80mm';
   return sendCanvas(
     () => parkingCanvas(ticket, chosen),
     () => printHtml(parkingHtml(ticket)),
-    { drawer: false }
+    { drawer: false, printer, auto }
   );
+}
+
+/* A phone nobody has given a printer. The print button there opened a
+   picture of the ticket, or in the app nothing, and either way looked as
+   though it did not work. */
+function nothingToPrintOn() {
+  return isTouch() && !hasPrinters() && !printerSetupDone();
+}
+function sayNoPrinter(message) {
+  toast(message || tr('No printer is connected to this phone.'), 'warn', 7000, {
+    label: tr('Add a printer'), onClick: () => { location.hash = '#/settings?section=printing'; }
+  });
+  return 'none';
 }
 
 /** Prints any DOM node on A4, which is what the reports want. */
 export function printNode(node, title = 'Report') {
-  const css = `
-    @page { margin: 12mm; size: A4; }
-    body { font-family: system-ui, sans-serif; font-size: 12px; color: #111; margin: 0; }
-    h1,h2,h3 { margin: 0 0 8px; }
-    table { width: 100%; border-collapse: collapse; margin: 8px 0 16px; }
-    th, td { border: 1px solid #bbb; padding: 5px 7px; text-align: left; }
-    th { background: #f1f1f1; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
-    .ta-r { text-align: right; }
-    .stat { border: 1px solid #ddd; padding: 8px; display: inline-block; margin: 0 8px 8px 0; min-width: 130px; }
-    .stat__label { font-size: 10px; text-transform: uppercase; color: #666; }
-    .stat__value { font-size: 17px; font-weight: 700; }
-    .empty, .btn, .tabs, .chip { display: none; }
-  `;
-  printHtml(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
-    <style>${css}</style></head><body><h2>${escapeHtml(title)}</h2>${node.innerHTML}</body></html>`);
+  /* Set again for the paper it is going to, from the figures themselves.
+     It used to be the web page, on A4, whatever was in the printer - and
+     nothing at all inside the Android app. */
+  import('./outputs.js').then((m) => m.printDialog(fromNode(node, title)));
 }
 
 export function setPrintSize(size) {

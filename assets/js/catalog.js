@@ -193,16 +193,18 @@ async function renderProducts(mount, params, ctx) {
       const data = await api.request('stock_ledger_list', {
         from: from.value, to: to.value, limit: 300
       });
+      const named = new Map(localdb.rows('products').map((p) => [p.product_id, p.name]));
       clear(out).appendChild(table([
-        { label: tr('Date'), get: (r) => fmtDateTime(r.created_at) },
-        { label: tr('Product'), get: (r) => r.product_name || r.product_id },
-        { label: tr('Type'), get: (r) => badge(r.entry_type || r.type || '',
-            /IN|PURCHASE/i.test(r.entry_type || r.type || '') ? 'ok' : 'warn') },
-        { label: tr('Qty'), get: (r) => fmtQty(r.qty), align: 'right' },
+        { label: tr('Date'), get: (r) => fmtDateTime(r.at) },
+        { label: tr('Product'), get: (r) => named.get(r.product_id) || r.sku || r.product_id, class: 'is-strong' },
+        { label: tr('Type'), get: (r) => badge(String(r.type || '').replace(/_/g, ' '),
+            Number(r.qty_in) > 0 ? 'ok' : 'warn') },
+        { label: tr('Qty'), get: (r) => (Number(r.qty_in) > 0 ? `+${fmtQty(r.qty_in)}` : `-${fmtQty(r.qty_out)}`),
+          align: 'right' },
         { label: tr('Balance'), get: (r) => fmtQty(r.balance_after), align: 'right' },
         { label: tr('Ref'), get: (r) => r.ref_id || '\u2014' },
-        { label: tr('Note'), get: (r) => r.notes || r.reason || '' }
-      ], list(data, 'entries'), { empty: tr('No entries in this range.') }));
+        { label: tr('Note'), get: (r) => r.reason || '' }
+      ], list(data, 'ledger'), { empty: tr('No entries in this range.') }));
     }
 
     [from, to].forEach((n) => n.addEventListener('change', run));

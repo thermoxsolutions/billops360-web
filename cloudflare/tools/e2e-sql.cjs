@@ -95,6 +95,7 @@ globalThis.__SQL_BOOKS = BOOKS;
 
 // ------- helpers -------
 let pass=0, fail=0;
+let parkTokenForLater = '';
 /**
  * The rate limiter is real and is asserted in its own section. A test run
  * fires a year of a shop's traffic in a few seconds, so between sections we
@@ -1346,6 +1347,7 @@ console.log('\n=== 11d. MODULE SUBSCRIPTION ===');
   check('buying what you already own is refused',
         post('addon_quote', { modules: ['parking'] }, parkToken).code === 'VALIDATION_ERROR');
 
+  parkTokenForLater = parkToken;
   const order = post('addon_purchase', { modules: ['retail'], billing_cycle: 'monthly' },
                      parkToken);
   check('add-on order is created', order.ok && order.data.status === 'PENDING',
@@ -2435,6 +2437,125 @@ console.log('\n=== 12b. RETURNS: WHAT COMES BACK, AND WHERE IT SHOWS ===');
   check('a cancelled one is told to the kitchen, once', got.cancelled.length === 1
         && got.cancelled[0].kot_id === kot.kot_id, got.cancelled.length);
   check('the cancel slip is not repeated', post('kot_print_take', {}, TOKEN).data.cancelled.length === 0);
+}
+
+{
+  console.log('\n=== 12e. WHAT A TICK IN STAFF REALLY GIVES ===');
+  freshRateWindow();
+  const enter = (email) => post('login', { email, password:'Work@1234' }).data.session_token;
+  let w = post('staff_create', { full_name:'Kiran Waiter', email:'kiran@test.in', mobile:'9811133301',
+                                 role:'WAITER', password:'Work@1234', must_reset:false }, TOKEN);
+  check('a waiter is added', w.ok, w.message);
+  const KID = w.data.user.user_id;
+  let k = enter('kiran@test.in');
+  const sale = (token, key) => post('bill_create', { items:[{ product_id:PID, qty:1 }],
+    payments:{ cash:105 }, idempotency_key:key }, token);
+  check('a waiter cannot bill until ticked for it', sale(k, 'grant-1').code === 'FORBIDDEN');
+  check('a tick on a screen that is not work is refused or ignored', (() => {
+    const g = post('staff_update', { user_id:KID, granted_screens:['SETTINGS', 'STAFF', 'NOPE'], reason:'x' }, TOKEN);
+    return !g.ok || g.data.user.granted_screens.length === 0;
+  })());
+  w = post('staff_update', { user_id:KID, granted_screens:['RETAIL'], reason:'Counter duty' }, TOKEN);
+  check('the owner ticks Billing', w.ok && w.data.user.granted_screens[0] === 'RETAIL', w.message);
+  k = enter('kiran@test.in');
+  let b = sale(k, 'grant-2');
+  check('and now the waiter can bill', b.ok, b.message);
+  check('signing in tells the phone so', JSON.stringify(
+    post('login', { email:'kiran@test.in', password:'Work@1234' }).data.user.granted_screens) === '["RETAIL"]');
+  check('but cannot void it', b.ok && post('bill_void', { bill_id:b.data.bill.bill_id, reason:'Trying it on' }, k).code === 'FORBIDDEN');
+  check('nor change a setting', post('settings_update', { settings:{ 'pos.auto_print':false } }, k).code === 'FORBIDDEN');
+  check('nor tick more for themselves',
+        post('staff_update', { user_id:KID, granted_screens:['RETAIL', 'RETURNS'], reason:'me' }, k).code === 'FORBIDDEN');
+  post('staff_update', { user_id:KID, granted_screens:[], reason:'Back to tables' }, TOKEN);
+  check('taking the tick off stops the open session too', sale(k, 'grant-3').ok === false);
+  check('and it is written down', post('audit_logs_list', { action:'ACCESS_CHANGE' }, TOKEN).data.logs.length >= 1);
+  const names = post('staff_names', {}, enter('kiran@test.in'));
+  check('any of the staff can be offered the names to choose from', names.ok
+        && names.data.staff.some((p) => p.full_name === 'Kiran Waiter'));
+  check('names and roles only', names.ok && Object.keys(names.data.staff[0]).sort().join() === 'full_name,role,user_id',
+        names.ok && Object.keys(names.data.staff[0]));
+
+  console.log('\n=== 12f. A TABLE SHARED, AND WHO WAITS ON IT ===');
+  freshRateWindow();
+  const T2 = post('table_save', { section_name:'AC', table_name:'SH1', capacity:6 }, TOKEN).data.table.table_id;
+  const floor = () => post('tables_list', {}, TOKEN).data;
+  const mine = () => floor().tables.find((t) => t.table_id === T2);
+  check('sharing is off until it is switched on', post('table_part_open', { table_id:T2 }, TOKEN).ok === false);
+  post('settings_update', { settings:{ 'dining.table_parts':true, 'dining.ask_waiter':true } }, TOKEN);
+  let x = post('table_set_status', { table_id:T2, status:'OCCUPIED', guest_count:2, waiter_user_id:KID }, TOKEN);
+  check('a table is given to a waiter', x.ok && mine().waiter_name === 'Kiran Waiter', mine().waiter_name);
+  x = post('kot_create', { table_id:T2, order_type:'DINE_IN', guest_count:2, items:[{ item_id:NAAN, qty:1 }] }, TOKEN);
+  check('the ticket carries that waiter, not whoever typed it',
+        x.ok && x.data.kots[0].waiter_name === 'Kiran Waiter', x.ok && x.data.kots[0].waiter_name);
+  const part = post('table_part_open', { table_id:T2, guest_count:3 }, TOKEN);
+  check('a second party sits at it', part.ok && part.data.table.table_name === 'SH1-B', part.message);
+  const PT = part.data.table.table_id;
+  x = post('kot_create', { table_id:PT, order_type:'DINE_IN', guest_count:3, items:[{ item_id:NAAN, qty:5 }] }, TOKEN);
+  check('and orders for itself', x.ok, x.message);
+  check('the floor shows one table with two bills on it', floor().tables.filter((t) => /^SH1/.test(t.table_name)).length === 1
+        && mine().parts.length === 1 && mine().parts[0].open_amount === mine().open_amount * 5,
+        [mine().open_amount, mine().parts[0] && mine().parts[0].open_amount]);
+  const bill = post('dining_settle', { order_id:mine().parts[0].current_order_id, split_mode:'FULL', payments:{ cash:5000 } }, TOKEN);
+  check('the second party pays for its own food only', bill.ok && bill.data.items.length === 1
+        && Number(bill.data.items[0].qty) === 5, bill.message);
+  check('its place goes when it has paid, and the first party is still there',
+        mine().parts.length === 0 && mine().open_amount > 0);
+  const again = post('table_part_open', { table_id:T2 }, TOKEN);
+  check('the next party gets the same place back', again.ok && again.data.table.table_id === PT, again.message);
+
+  console.log('\n=== 12g. DELIVERIES: ONE DAY, ONE ROW, AND A WAY TO CANCEL ===');
+  freshRateWindow();
+  const send = (n) => post('kot_create', { order_type:'DELIVERY', delivery_address:n + ' Mall Road',
+    customer_name:'Buyer ' + n, customer_mobile:'987650010' + n, items:[{ item_id:NAAN, qty:n }] }, TOKEN);
+  const today = post('delivery_list', {}, TOKEN).data.orders.length;
+  const d1 = send(1), d2 = send(2), d3 = send(3);
+  check('orders go in', d1.ok && d2.ok && d3.ok, d1.message);
+  post('kot_create', { order_type:'DELIVERY', order_id:d1.data.order_id, delivery_address:'1 Mall Road',
+                       items:[{ item_id:NAAN, qty:1 }] }, TOKEN);
+  const day = (p) => post('delivery_list', p || {}, TOKEN).data;
+  const row = (d) => day().orders.find((o) => o.order_id === d.data.order_id);
+  check('an order with two tickets is one row', day().orders.length === today + 3, day().orders.length - today);
+  check('a day with nothing on it is empty, whatever today holds', day({ date:'2026-01-05' }).orders.length === 0);
+  x = post('delivery_set_status', { order_id:d1.data.order_id, status:'READY' }, TOKEN);
+  check('the counter can say the food is ready, with no kitchen screen', x.ok && row(d1).status === 'READY', x.message);
+  x = post('delivery_set_status', { order_id:d1.data.order_id, status:'OUT', rider:'Kiran Waiter' }, TOKEN);
+  check('it leaves with a named rider', x.ok && row(d1).status === 'OUT' && row(d1).rider === 'Kiran Waiter', x.message);
+  x = post('delivery_set_status', { order_id:d1.data.order_id, status:'DELIVERED' }, TOKEN);
+  check('and is delivered', x.ok && row(d1).status === 'DELIVERED', x.message);
+  check('a delivered order is not cancelled',
+        post('delivery_cancel', { order_id:d1.data.order_id, reason:'Changed mind' }, TOKEN).ok === false);
+  check('cancelling needs a reason', post('delivery_cancel', { order_id:d2.data.order_id }, TOKEN).code === 'VALIDATION_ERROR');
+  x = post('delivery_cancel', { order_id:d2.data.order_id, reason:'Item not available' }, TOKEN);
+  check('and then it is cancelled, with the reason on it', x.ok && row(d2).status === 'CANCELLED'
+        && row(d2).cancel_reason === 'Item not available', x.message);
+  check('the kitchen stops seeing it', !post('kds_feed', {}, TOKEN).data.tickets
+        .some((t) => t.order_id === d2.data.order_id));
+  const settled = post('dining_settle', { order_id:d3.data.order_id, split_mode:'FULL', payments:{ cash:9000 } }, TOKEN);
+  check('one is billed', settled.ok, settled.message);
+  check('a billed order asks for the bill to be undone first',
+        post('delivery_cancel', { order_id:d3.data.order_id, reason:'Changed mind' }, TOKEN).code === 'CONFLICT');
+  const rid = post('delivery_cancel', { order_id:d3.data.order_id, reason:'I do not want to go' }, RTOKEN);
+  check('a rider cannot cancel an order', rid.ok === false, rid.code);
+  check('the dining report opens with all of it in', post('report_dining', {}, TOKEN).ok);
+}
+
+{
+  console.log('\n=== 12h. WHO IS IN THE YARD ===');
+  freshRateWindow();
+  const y = post('parking_live_list', {}, parkTokenForLater);
+  check('the yard can be read', y.ok, y.message);
+  if (y.ok) {
+    const before = y.data.parked.length;
+    const inn = post('parking_entry', { vehicle_no:'RJ14ZZ9090', category_code:'4W' }, parkTokenForLater);
+    check('a car goes in', inn.ok, inn.message);
+    const now = post('parking_live_list', {}, parkTokenForLater).data;
+    check('and is listed under the name the screen reads', now.parked.length === before + 1
+          && now.parked.some((c) => c.vehicle_no === 'RJ14ZZ9090'), now.parked.length);
+    check('with the count of today\'s entries', now.today_entries >= 1, now.today_entries);
+    const h = post('parking_handover', { all_operators:true }, parkTokenForLater);
+    check('the handover is told person by person', h.ok && Array.isArray(h.data.operators)
+          && h.data.operators.length >= 1, h.message);
+  }
 }
 
 freshRateWindow();

@@ -6,11 +6,12 @@
  *************************************************************************/
 
 import { CONFIG } from './config.js';
+import { shouldAskToUpdate } from './native.js';
 import { t as tr, LANGS, getLang, setLang, onLangChange } from './i18n.js';
 import { api, onApi } from './api.js';
 import {
   store, loadSession, setSession, clearSession, isLoggedIn, setSettings,
-  setAccess, setFlag, can, whyNot, hasModule, prefs, setPref, subscribe
+  setAccess, setFlag, can, whyNot, hasModule, prefs, setPref, subscribe, worksOn
 } from './store.js';
 import {
   $, el, clear, ls, toast, toastErr, spinner, emptyState, modal, confirmBox, todayStr,
@@ -193,8 +194,15 @@ function isDark() {
 
 export function applyTheme() {
   const theme = prefs().theme;
-  if (theme === 'auto') document.documentElement.removeAttribute('data-theme');
-  else document.documentElement.setAttribute('data-theme', theme);
+  /* Following the device is worked out here and written down as one or the
+     other, so there is one dark set of colours and not a second copy of
+     each for "dark because the phone is". */
+  const wantsDark = theme === 'dark' || theme === 'black'
+    || (theme !== 'light' && typeof window.matchMedia === 'function'
+        && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.setAttribute('data-theme', wantsDark ? 'dark' : 'light');
+  if (theme === 'black') document.documentElement.setAttribute('data-depth', 'black');
+  else document.documentElement.removeAttribute('data-depth');
 
   /* The skin is a separate choice from light and dark, and every skin
      works in both. The whole palette hangs off two ramps, so setting
@@ -204,6 +212,17 @@ export function applyTheme() {
   else document.documentElement.setAttribute('data-skin', skin);
   if (shell && shell.themeBtn) {
     clear(shell.themeBtn).appendChild(icon(isDark() ? 'sun' : 'moon', 15));
+  }
+  /* The strip above the page, where the clock is, in the same colour. */
+  const top = getComputedStyle(document.documentElement).getPropertyValue('--bg-raised').trim();
+  if (top) {
+    for (const tag of document.querySelectorAll('meta[name="theme-color"]')) tag.setAttribute('content', top);
+  }
+}
+if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+  const device = window.matchMedia('(prefers-color-scheme: dark)');
+  if (device && device.addEventListener) {
+    device.addEventListener('change', () => { if (prefs().theme === 'auto') applyTheme(); });
   }
 }
 
@@ -242,11 +261,11 @@ export function rerenderForLanguage() {
 }
 
 function toggleTheme() {
-  const order = ['auto', 'light', 'dark'];
-  const next = order[(order.indexOf(prefs().theme) + 1) % order.length];
-  setPref('theme', next);
+  /* What the button shows is what it does: the sun for light, the moon for
+     dark. It used to step through a third setting that often looked the
+     same as the one before, so a press seemed to do nothing. */
+  setPref('theme', isDark() ? 'light' : 'dark');
   applyTheme();
-  toast(`Theme: ${next}`, 'info', 1600);
 }
 
 /* ======================================================================
@@ -281,12 +300,18 @@ function navDefs() {
      else. A counter person should never scroll the sidebar to take money,
      and an owner should always know where the knobs are: Settings. */
   add('DASHBOARD', tr('Dashboard'), 'dashboard', can('dashboard_summary'), tr('Today'));
-  add('RETAIL', tr('Billing'), 'cart', hasModule('retail') && can('bills_list'), tr('Today'));
-  add('DINING', tr('Dining'), 'dining', hasModule('dining') && can('tables_list'), tr('Today'));
+  /* Offered to whoever can do the work on it. These went by who may look,
+     which is everybody, so a waiter was given a till that could not take
+     money and a cook a floor plan he could not take an order from. */
+  add('RETAIL', tr('Billing'), 'cart',
+      hasModule('retail') && worksOn('bill_create'), tr('Today'));
+  add('DINING', tr('Dining'), 'dining',
+      hasModule('dining') && (worksOn('kot_create') || worksOn('dining_settle')), tr('Today'));
   add('KDS', tr('Kitchen'), 'fire', hasModule('dining') && can('kds_feed'), tr('Today'));
   add('DELIVERIES', tr('Deliveries'), 'ticket',
       hasModule('dining') && can('delivery_list'), tr('Today'));
-  add('PARKING', tr('Parking'), 'parking', hasModule('parking') && can('parking_live_list'), tr('Today'));
+  add('PARKING', tr('Parking'), 'parking',
+      hasModule('parking') && worksOn('parking_entry'), tr('Today'));
   add('BUS', tr('Buses'), 'bus',
       hasModule('bus') && can('bus_trips_list'), tr('Today'));
   add('SHIFT', tr('Day close'), 'clock', can('shift_current'), tr('Today'));
@@ -369,7 +394,7 @@ function updateNavChrome() {
   const tenant = store.tenant;
   shell.bizName.textContent = tenant ? tenant.business_name : CONFIG.APP_NAME;
   shell.bizSub.textContent = tenant
-    ? `${tenant.tenant_id} \u00B7 ${tenant.plan_code || 'TRIAL'}`
+    ? `${tenant.tenant_id} \u00B7 ${String(tenant.plan_code || 'TRIAL') === 'FREE_TRIAL' ? tr('Free trial') : tenant.plan_code || tr('Free trial')}`
     : tr('Platform console');
 
   const user = store.user;
@@ -545,6 +570,9 @@ async function handleRoute() {
 
   try {
     const cleanup = await def.render(mount, params, {
+      /* Two screens read this and nothing sent it: a conductor was opened
+         on the counter's page, and a rider was shown the counter's buttons. */
+      role: store.role,
       setActions: (nodes) => {
         clear(shell.actions);
         for (const node of nodes) if (node) shell.actions.appendChild(node);
@@ -729,9 +757,12 @@ async function sameShopOnly() {
   const now = (store.tenant && store.tenant.tenant_id) || '';
   const before = ls.get(LOCAL_FOR, '');
   if (now && before && before !== now) {
+    /* What arrived with the sign-in is the new shop's and stays. */
+    const came = localdb.whole('settings');
     await Promise.all([
       localdb.clearAll(), api.cache.clearAll(), photos.clearLocal()
     ].map((p) => p.catch(() => {})));
+    if (came && came.tenant && came.tenant.tenant_id === now) await localdb.put('settings', came);
   }
   if (now && before !== now) ls.set(LOCAL_FOR, now);
 }
@@ -799,6 +830,9 @@ async function refreshSession() {
  */
 let watchingWrites = false;
 async function warmCache() {
+  if (shouldAskToUpdate()) {
+    setTimeout(() => import('./outputs.js').then((m) => m.updateDialog()).catch(() => {}), 2500);
+  }
   configureSync({ apiModule: api, can });
 
   /* A write changes what the server holds; the screens read what this

@@ -122,6 +122,42 @@ export const ROUTES = {
     "write": true,
     "module": "dining"
   },
+  "delivery_set_status": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "DELIVERY",
+      "CASHIER"
+    ],
+    "write": true,
+    "module": "dining"
+  },
+  "delivery_cancel": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "DELIVERY",
+      "CASHIER"
+    ],
+    "write": true,
+    "module": "dining"
+  },
+  "staff_names": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "CASHIER",
+      "WAITER",
+      "KITCHEN",
+      "DELIVERY",
+      "PARKING_OP",
+      "CONDUCTOR",
+      "ACCOUNTANT"
+    ]
+  },
   "device_list": {
     "auth": "session",
     "roles": [
@@ -584,6 +620,17 @@ export const ROUTES = {
     "module": "dining"
   },
   "table_set_status": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "WAITER",
+      "CASHIER"
+    ],
+    "write": true,
+    "module": "dining"
+  },
+  "table_part_open": {
     "auth": "session",
     "roles": [
       "OWNER",
@@ -1402,6 +1449,62 @@ export const TENANT_ROLES = ["OWNER","MANAGER","CASHIER","WAITER","KITCHEN","DEL
 /* The screens an owner may switch off for one member of staff, generated
    from the backend's own list so the two cannot drift. */
 export const DENIABLE_SCREENS = ["DASHBOARD","REPORTS","PRODUCTS","CUSTOMERS","BILLS","RETAIL","RETURNS","DINING","KDS","DELIVERIES","PARKING","BUS","SETTINGS"];
+
+/* What a tick against a screen opens up for somebody whose role would not
+   have covered it. */
+export const SCREEN_GRANTS = {
+  "RETAIL": [
+    "bill_create",
+    "bill_hold",
+    "bill_resume",
+    "dining_settle",
+    "customer_save"
+  ],
+  "RETURNS": [
+    "sales_return_create",
+    "sales_returns_list",
+    "sales_return_get"
+  ],
+  "DINING": [
+    "kot_create",
+    "kot_cancel",
+    "table_set_status",
+    "table_merge",
+    "table_transfer",
+    "table_part_open",
+    "menu_set_sold_out"
+  ],
+  "KDS": [
+    "kds_feed",
+    "kot_set_status",
+    "kot_print_take"
+  ],
+  "DELIVERIES": [
+    "delivery_list",
+    "delivery_take",
+    "delivery_done",
+    "delivery_set_status",
+    "delivery_cancel"
+  ],
+  "PARKING": [
+    "parking_entry",
+    "parking_lookup",
+    "parking_quote",
+    "parking_exit",
+    "parking_passes_list",
+    "parking_pass_save",
+    "parking_handover"
+  ],
+  "BUS": [
+    "bus_trip_seats",
+    "bus_trip_close",
+    "bus_fare_quote",
+    "bus_ticket_issue",
+    "bus_tickets_list",
+    "bus_manifest",
+    "bus_conductor_board"
+  ]
+};
 
 export const ROLE_LABEL = {
   OWNER: 'Owner',

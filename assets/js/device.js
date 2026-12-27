@@ -24,6 +24,7 @@ import { t as tr } from './i18n.js';
 import { setSession } from './store.js';
 import api from './api.js';
 import CONFIG from './config.js';
+import * as localdb from './localdb.js';
 
 const DEVICE_KEY = 'bo360.device';
 
@@ -145,6 +146,7 @@ export function pinUsedHere() {
  * this phone is at. The PIN on the next screen is the credential.
  * ==================================================================== */
 
+const PIN_LENGTHS = 'tx360.pin_lengths';
 const SHOP_KEY = 'bo360.shop';
 
 export function knownShop() {
@@ -447,14 +449,16 @@ export function renderStaffPicker(mount, { onSignedIn, onUseEmail } = {}) {
 
   function askPin(person) {
     const dots = el('div', { class: 'pin-dots' });
+    const lengths = ls.get(PIN_LENGTHS, null) || {};
+    let known = Number(lengths[person.user_id]) || 0;
     let pin = '';
     let soon = null;
 
     const draw = () => {
       clear(dots);
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < (known || 6); i++) {
         dots.appendChild(el('span', {
-          class: `pin-dot${i < pin.length ? ' is-on' : ''}${i >= 4 && i >= pin.length ? ' is-spare' : ''}`
+          class: `pin-dot${i < pin.length ? ' is-on' : ''}${i >= (known || 4) && i >= pin.length ? ' is-spare' : ''}`
         }));
       }
     };
@@ -471,8 +475,11 @@ export function renderStaffPicker(mount, { onSignedIn, onUseEmail } = {}) {
          it could be set and never used. Another key in time and it waits
          for that one instead; six is as long as a PIN gets. */
       clearTimeout(soon);
-      if (pin.length === 6) attempt();
-      else if (pin.length >= 4) soon = setTimeout(attempt, 650);
+      /* Once somebody has signed in on this phone it knows how long their
+         PIN is, and there is nothing to wait for. Only the length is kept,
+         and only here. */
+      if (pin.length === 6 || pin.length === known) attempt();
+      else if (!known && pin.length >= 4) soon = setTimeout(attempt, 550);
     };
     for (const ch of ['1', '2', '3', '4', '5', '6', '7', '8', '9']) {
       pad.appendChild(el('button', { class: 'pin-key', type: 'button', text: ch,
@@ -498,12 +505,17 @@ export function renderStaffPicker(mount, { onSignedIn, onUseEmail } = {}) {
       go.textContent = tr('Checking\u2026');
       try {
         const data = await asDevice('device_sign_in',
-                                    { user_id: person.user_id, pin });
+                                    { user_id: person.user_id, pin,
+                                      want_settings: !localdb.whole('settings') });
+        if (data.settings_get) await localdb.put('settings', data.settings_get);
         ls.set(SHOP_KEY, Object.assign({}, knownShop(), { last_user: person.user_id }));
+        ls.set(PIN_LENGTHS, Object.assign({}, lengths, { [person.user_id]: pin.length }));
         setSession(data);
         toastOk(tr('Welcome, {name}.', { name: data.user.full_name }));
         if (onSignedIn) onSignedIn(data);
       } catch (err) {
+        /* A changed PIN may be a different length; stop assuming. */
+        known = 0;
         pin = '';
         draw();
         error.textContent = err.message;

@@ -20,6 +20,7 @@ import { ls, el, modal, toastOk, toastErr, toastWarn } from './core.js';
 import { t as tr } from './i18n.js';
 import { jobFromCanvas, chunk } from './escpos.js';
 import { routeLabel, androidBridge } from './printers.js';
+import { printClassic, printPage } from './native.js';
 import { setting, settingBool } from './store.js';
 
 const PREF_KEY = 'bo360.printer';
@@ -60,6 +61,75 @@ const PROFILES = [
 
 let device = null;
 let characteristic = null;
+
+/* ======================================================================
+ * When a printer does not answer
+ * ==================================================================== */
+
+/** Why a job did not print, in a word a sentence can be chosen by. */
+export class PrinterError extends Error {
+  constructor(code, message) { super(message || code); this.name = 'PrinterError'; this.code = code; }
+}
+
+function codeOf(err) {
+  if (err && err.code && typeof err.code === 'string') return err.code;
+  const said = `${(err && err.name) || ''} ${(err && err.message) || ''}`;
+  if (/switched off|bluetooth.*(off|disabled)|adapter/i.test(said)) return 'BT_OFF';
+  if (/nearby devices|permission|SecurityError/i.test(said)) return 'NO_PERMISSION';
+  if (/socket|timeout|timed out|broken pipe|read ret|GATT|disconnected|NetworkError|out of range|no longer in range|refused|service discovery|not connected|transferOut|device was/i
+    .test(said)) return 'NOT_REACHED';
+  return '';
+}
+
+/**
+ * What to tell the person holding the phone.
+ *
+ * "read failed, socket might closed or timeout, read ret: -1" is Android
+ * talking to a programmer. What it means at a counter is that the printer
+ * is not connected.
+ */
+export function printerTrouble(err, printer) {
+  const name = (printer && printer.name) || '';
+  switch (codeOf(err)) {
+    case 'BT_OFF': return tr('Printer not connected: Bluetooth is switched off on this phone.');
+    case 'NO_PERMISSION':
+      return tr('Printer not connected: allow “Nearby devices” for TX360 in the phone’s settings.');
+    case 'NOT_PAIRED':
+      return tr('Printer not connected: pair it in the phone’s Bluetooth settings first.');
+    case 'NOT_REACHED':
+      return name ? tr('Printer not connected: {name}. Check that it is on and near.', { name })
+                  : tr('Printer not connected. Check that it is on and near.');
+    default: return (err && err.message) || tr('The printer did not take the job.');
+  }
+}
+
+/* A printer that did not answer a moment ago will not answer now. Trying
+   it again on every bill and every KOT is what made each of them wait; a
+   job nobody pressed a button for is let go for a minute instead, and
+   anything somebody does press for is always tried. */
+const REST_MS = 60000;
+const resting = new Map();
+const keyOf = (prefs) => String((prefs && (prefs.id || prefs.address || prefs.device_name)) || 'only');
+
+export function printerResting(printer) {
+  return (resting.get(keyOf(printer || printerPrefs())) || 0) > Date.now();
+}
+
+async function tryPrinter(prefs, auto, job) {
+  const key = keyOf(prefs);
+  if (auto && (resting.get(key) || 0) > Date.now()) throw new PrinterError('NOT_REACHED');
+  try {
+    const out = await queued(() => {
+      if (auto && (resting.get(key) || 0) > Date.now()) throw new PrinterError('NOT_REACHED');
+      return job();
+    });
+    resting.delete(key);
+    return out;
+  } catch (err) {
+    if (codeOf(err)) resting.set(key, Date.now() + REST_MS);
+    throw err;
+  }
+}
 
 /**
  * Ask the two questions that decide whether a receipt comes out crisp,
@@ -523,8 +593,11 @@ async function writeAndroid(bytes, address) {
   }
   let binary = '';
   for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-  const answer = JSON.parse(bridge.print(address, btoa(binary)) || '{}');
-  if (!answer.ok) throw new Error(answer.message || tr('The printer did not take the job.'));
+  const answer = await printClassic(address, btoa(binary));
+  if (!answer.ok) {
+    throw new PrinterError(answer.code || codeOf({ message: answer.message }) || 'NOT_REACHED',
+                           answer.message);
+  }
 }
 
 /** The printers Android has already been paired with. */
@@ -536,7 +609,7 @@ export function androidPrinters() {
   return answer.devices || [];
 }
 
-export async function printBytes(bytes, { printer = null } = {}) {
+export async function printBytes(bytes, { printer = null, auto = false } = {}) {
   const prefs = printer || printerPrefs();
   const route = prefs.route || prefs.mode;
   lastPrint = { bytes: bytes.length, mode: route, paper: prefs.width,
@@ -544,15 +617,15 @@ export async function printBytes(bytes, { printer = null } = {}) {
                 at: new Date().toISOString() };
 
   if (route === 'btclassic') {
-    await queued(() => writeAndroid(bytes, prefs.address || ''));
+    await tryPrinter(prefs, auto, () => writeAndroid(bytes, prefs.address || ''));
     return 'btclassic';
   }
   if (route === 'bluetooth') {
-    await queued(() => writeBytes(bytes, prefs.id || null));
+    await tryPrinter(prefs, auto, () => writeBytes(bytes, prefs.id || null));
     return 'bluetooth';
   }
   if (route === 'usb') {
-    await queued(() => writeUsb(bytes, prefs.id || null));
+    await tryPrinter(prefs, auto, () => writeUsb(bytes, prefs.id || null));
     return 'usb';
   }
   if (route === 'network') { sendToBuiltIn(bytes, prefs.address || ''); return 'network'; }
@@ -563,7 +636,7 @@ export async function printBytes(bytes, { printer = null } = {}) {
 }
 
 export async function printCanvas(canvas, { drawer = false, cut, onBrowser,
-                                            printer = null } = {}) {
+                                            printer = null, auto = false } = {}) {
   /* A named printer wins; otherwise this device's single setup, which is
      what a counter with one printer has. */
   const prefs = printer || printerPrefs();
@@ -579,15 +652,15 @@ export async function printCanvas(canvas, { drawer = false, cut, onBrowser,
   const route = prefs.route || prefs.mode;
 
   if (route === 'btclassic') {
-    await queued(() => writeAndroid(bytes, prefs.address || ''));
+    await tryPrinter(prefs, auto, () => writeAndroid(bytes, prefs.address || ''));
     return 'btclassic';
   }
   if (route === 'bluetooth') {
-    await queued(() => writeBytes(bytes, prefs.id || null));
+    await tryPrinter(prefs, auto, () => writeBytes(bytes, prefs.id || null));
     return 'bluetooth';
   }
   if (route === 'usb') {
-    await queued(() => writeUsb(bytes, prefs.id || null));
+    await tryPrinter(prefs, auto, () => writeUsb(bytes, prefs.id || null));
     return 'usb';
   }
   if (route === 'network') {
@@ -685,7 +758,9 @@ function slipOverlay(canvas, widthMm) {
   const img = el('img', { class: 'slip__paper', src: url, alt: tr('Receipt') });
 
   const printBtn = el('button', { class: 'btn btn--primary', text: tr('Print') });
-  printBtn.addEventListener('click', () => window.print());
+  printBtn.addEventListener('click', () => {
+    if (!printPage(tr('Receipt'))) import('./outputs.js').then((m) => m.updateDialog()).catch(() => {});
+  });
 
   const bar = el('div', { class: 'slip__bar' }, [
     el('button', { class: 'btn', text: tr('Close'),
@@ -716,6 +791,47 @@ function slipOverlay(canvas, widthMm) {
   const overlay = el('div', { class: 'slip' }, [bar, img]);
   document.head.appendChild(style);
   document.body.appendChild(overlay);
+  return overlay;
+}
+
+/**
+ * Whole sheets, on the screen and straight to the print dialog.
+ *
+ * Shown rather than hidden: a phone will not print a page it is not
+ * showing, and seeing the sheet is how somebody knows it is the right one.
+ */
+export function printPages(canvases, title) {
+  const wide = canvases[0].width > canvases[0].height;
+  const style = document.createElement('style');
+  style.textContent = `
+    @media print {
+      body > *:not(.slip) { display: none !important; }
+      html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
+      .slip { position: static !important; display: block !important; background: #fff !important;
+              padding: 0 !important; overflow: visible !important; }
+      .slip__bar { display: none !important; }
+      .slip__page { width: 100% !important; margin: 0 !important; box-shadow: none !important;
+                    page-break-after: always; break-after: page; }
+      .slip__page:last-child { page-break-after: auto; break-after: auto; }
+      @page { size: A4 ${wide ? 'landscape' : 'portrait'}; margin: 0; }
+    }`;
+  const close = () => { overlay.remove(); style.remove(); };
+  const go = () => {
+    if (!printPage(title)) import('./outputs.js').then((m) => m.updateDialog()).catch(() => {});
+  };
+  const overlay = el('div', { class: 'slip slip--pages' }, [
+    el('div', { class: 'slip__bar' }, [
+      el('button', { class: 'btn', text: tr('Close'), onClick: close }),
+      el('button', { class: 'btn btn--primary', text: tr('Print'), onClick: go })
+    ]),
+    ...canvases.map((c) => el('img', { class: 'slip__page', alt: title,
+                                       src: c.toDataURL('image/jpeg', 0.9) }))
+  ]);
+  document.head.appendChild(style);
+  document.body.appendChild(overlay);
+  const images = [...overlay.querySelectorAll('img')];
+  Promise.all(images.map((i) => (i.decode ? i.decode().catch(() => {}) : null)))
+    .then(() => setTimeout(go, 80));
   return overlay;
 }
 

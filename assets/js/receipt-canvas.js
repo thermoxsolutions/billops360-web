@@ -54,7 +54,7 @@ const WEIGHT = '500';
 const LEADING = 1.18;
 
 /** A tiny layout cursor: it knows where the next line goes. */
-function sheet(width) {
+export function sheet(width) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = 64;                      /* grown as we go */

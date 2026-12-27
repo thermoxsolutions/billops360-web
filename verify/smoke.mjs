@@ -687,9 +687,9 @@ for (const [route, probe] of [['dashboard', '.hero'], ['retail', '.pos'],
                               ['bills', '.table-wrap, .empty'],
                               ['shift', '.card, .empty'],
                               ['whatsapp', '.card, .empty, .tabs'],
-                              ['reports', '.tabs'],
+                              ['reports', '.rep-list'],
                               ['settings', '.set-layout'],
-                              ['staff', '.table-wrap, .empty']]) {
+                              ['staff', '.people, .empty']]) {
   window.location.hash = '#/' + route;
   window.dispatchEvent(new window.Event('hashchange'));
   await new Promise((r) => setTimeout(r, 260));
@@ -955,22 +955,27 @@ console.log('\n=== 6d. report library ===');
   window.dispatchEvent(new window.Event('hashchange'));
   await settle(300);
   const body = doc.body.textContent || '';
-  check('report library is the default tab', /All reports|सभी रिपोर्ट/.test(body),
+  check('the reports are listed by name', /Sales by day|दिन के अनुसार/.test(body),
         body.slice(0, 160).replace(/\s+/g, ' '));
-  check('reports are grouped', doc.querySelectorAll('.nav__group-label').length >= 2);
+  check('reports are grouped', doc.querySelectorAll('.rep-list .set-group').length >= 2);
   check('every catalogue report is listed',
-        doc.querySelectorAll('.report-item').length === REPORT_CATALOGUE.reports.length,
-        String(doc.querySelectorAll('.report-item').length));
-  check('the first report is selected', !!doc.querySelector('.report-item.is-active'));
+        REPORT_CATALOGUE.reports.every((r) => [...doc.querySelectorAll('.rep-list .set-item__name')]
+          .some((n) => n.textContent === r.name)),
+        String(doc.querySelectorAll('.rep-list .set-item').length));
+  check('the first report is selected', !!doc.querySelector('.rep-list .set-item.is-active'));
   check('its rows are rendered', /21 Dec 2026|2026-12-21|21\/12\/2026/.test(body),
         body.slice(0, 400).replace(/\s+/g, ' '));
   check('money is formatted, not raw', /1,161|₹/.test(body));
-  check('totals became headline tiles', doc.querySelectorAll('.mini').length >= 2);
-  check('CSV and print are offered', /Export CSV|CSV डाउनलोड/.test(body));
+  check('totals became headline figures', !!doc.querySelector('.rep-lead__value')
+        && doc.querySelectorAll('.rep-rest .mini').length >= 2);
+  check('print, PDF, Excel and WhatsApp are offered',
+        ['Print', 'PDF', 'Excel', 'WhatsApp'].every((w) => [...doc.querySelectorAll('.outs button')]
+          .some((b) => b.textContent.includes(w))),
+        [...doc.querySelectorAll('.outs button')].map((b) => b.textContent).join(' | '));
 
   /* Switching report re-runs against the server */
   const before = calls.length;
-  const items = [...doc.querySelectorAll('.report-item')];
+  const items = [...doc.querySelectorAll('.rep-list .set-item')];
   const pl = items.find((b) => /Profit|लाभ/.test(b.textContent));
   pl.click();
   await settle(260);
@@ -981,7 +986,7 @@ console.log('\n=== 6d. report library ===');
   check('the P&L disclaimer is shown', /not a statutory/i.test(plBody));
   check('extra panels render', /Tea/.test(plBody));
 
-  const itemBtn = [...doc.querySelectorAll('.report-item')]
+  const itemBtn = [...doc.querySelectorAll('.rep-list .set-item')]
     .find((b) => /Item sales|वस्तु बिक्री/.test(b.textContent));
   itemBtn.click();
   await settle(260);
@@ -997,7 +1002,7 @@ console.log('\n=== 6d. report library ===');
   const hi = doc.body.textContent || '';
   check('report names translate', /वस्तु बिक्री|लाभ एवं हानि|दिन के अनुसार/.test(hi));
   check('report groups translate', /बिक्री|कर एवं नियंत्रण/.test(hi));
-  const plBtn = [...doc.querySelectorAll('.report-item')]
+  const plBtn = [...doc.querySelectorAll('.rep-list .set-item')]
     .find((b) => /लाभ एवं हानि/.test(b.textContent));
   if (plBtn) { plBtn.click(); await settle(300); }
   const tiles = [...doc.querySelectorAll('.mini__label')].map((n) => n.textContent);
@@ -1040,12 +1045,10 @@ console.log('\n=== 6e. settings control panel ===');
   check('no setting renders the word null',
         !/\bnull\b|\bundefined\b/.test(doc.querySelector('.set-pane').textContent));
 
-  /* A change saves itself.
+  /* A change waits for Save, and says that it is waiting.
    *
-   * It used to wait in a bar at the foot of a long page for a button
-   * nobody scrolled back to. Flick "Print a UPI QR on the bill" on,
-   * scroll away satisfied, and nothing was written - the bill printed
-   * without the QR and the setting looked untouched next time. */
+   * For a while it saved itself. A shopkeeper trying a switch to see what
+   * it did had already changed the shop for every counter in it. */
   const bar = doc.querySelector('.save-bar');
   check('nothing to save on arrival', bar.style.display === 'none');
 
@@ -1054,20 +1057,31 @@ console.log('\n=== 6e. settings control panel ===');
   sw.checked = !sw.checked;
   sw.dispatchEvent(new window.Event('change'));
   await settle(600);
-  check('flicking a switch saves it with no button pressed',
-        calls.slice(before).includes('settings_update'),
+  check('flicking a switch saves nothing by itself',
+        !calls.slice(before).includes('settings_update'),
         calls.slice(before).join(','));
-  check('and the bar reports it rather than asking',
-        /Saved|Saving/.test(bar.textContent) && !/unsaved/.test(bar.textContent),
+  check('and the bar says so and offers Save',
+        bar.style.display !== 'none' && /not saved/.test(bar.textContent)
+          && [...bar.querySelectorAll('button')].some((b) => /Save/.test(b.textContent)),
         bar.textContent);
+  const saveBtn = () => [...bar.querySelectorAll('button')].find((b) => /^Save/.test(b.textContent.trim()));
+
+  /* Put back the way it was, there is nothing left to save. */
+  sw.checked = !sw.checked;
+  sw.dispatchEvent(new window.Event('change'));
+  await settle(60);
+  check('undoing it by hand takes the bar away', bar.style.display === 'none', bar.textContent);
 
   /* Only what changed goes up - never the whole form. */
   const sel = doc.querySelector('.set-row select');
   const before2 = calls.length;
   sel.value = '58MM';
   sel.dispatchEvent(new window.Event('change'));
+  await settle(60);
+  check('a dropdown waits for Save too', !calls.slice(before2).includes('settings_update'));
+  saveBtn().click();
   await settle(600);
-  check('choosing from a dropdown saves it too',
+  check('pressing Save sends it',
         calls.slice(before2).includes('settings_update'),
         calls.slice(before2).join(','));
   const sent = payloads['settings_update'];

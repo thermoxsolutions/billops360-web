@@ -1991,11 +1991,12 @@ function api_tablesList_(payload, ctx) {
      handful on a busy evening, against every ticket the kitchen has
      ever printed. */
   var kotRows = ctx.repo.blank(TT.KOT, 'bill_id');
+  var looseKots = [];      /* sent to the kitchen, unbilled, and on no table */
   for (var k = 0; k < kotRows.length; k++) {
     var kot = kotRows[k];
     var tid = str_(kot.table_id);
-    if (!tid) continue;
     var st = str_(kot.status);
+    if (!tid) { if (st !== 'CANCELLED') looseKots.push(kot); continue; }
     if (st === 'CANCELLED' || str_(kot.bill_id)) continue;
     liveKots[tid] = (liveKots[tid] || 0) + 1;
     var lines = jsonParse_(kot.items_json, []);
@@ -2008,12 +2009,14 @@ function api_tablesList_(payload, ctx) {
       liveAmount[tid] = round2_((liveAmount[tid] || 0) + qty * round2_(num_(line.price) + addon));
     }
   }
+  var names = staffNameMap_(ctx);
+  var parts = {};           /* table_id -> the other parties sitting at it */
   for (var i = 0; i < rows.length; i++) {
     var t = rows[i];
     if (!bool_(t.is_active) && !payload.include_inactive) continue;
-    sections[str_(t.section_name)] = true;
+    if (!str_(t.part_of)) sections[str_(t.section_name)] = true;
     var since = parseIso_(t.occupied_since);
-    out.push({
+    var entry = {
       table_id: str_(t.table_id), section_name: str_(t.section_name),
       table_name: str_(t.table_name), capacity: num_(t.capacity),
       status: str_(t.status) || 'FREE', current_order_id: str_(t.current_order_id),
@@ -2022,8 +2025,22 @@ function api_tablesList_(payload, ctx) {
       open_amount: liveAmount[str_(t.table_id)] || 0,
       waiter_user_id: str_(t.waiter_user_id), occupied_since: str_(t.occupied_since),
       occupied_minutes: since ? diffMinutes_(since, ctx.now) : 0,
+      waiter_name: names[str_(t.waiter_user_id)] || '',
       merged_into: str_(t.merged_into), sort_order: num_(t.sort_order),
+      part_of: str_(t.part_of), notes: str_(t.notes),
       is_active: bool_(t.is_active)
+    };
+    /* A second party is shown inside the table it sits at, never as a
+       table of its own: the room has not grown one. */
+    if (entry.part_of) {
+      (parts[entry.part_of] = parts[entry.part_of] || []).push(entry);
+    } else {
+      out.push(entry);
+    }
+  }
+  for (var pt = 0; pt < out.length; pt++) {
+    out[pt].parts = (parts[out[pt].table_id] || []).sort(function (a, b) {
+      return a.table_name < b.table_name ? -1 : 1;
     });
   }
   out.sort(function (a, b) {
@@ -2034,8 +2051,113 @@ function api_tablesList_(payload, ctx) {
   for (var j = 0; j < out.length; j++) {
     if (counts[out[j].status] !== undefined) counts[out[j].status]++;
   }
+  /* Yesterday's forgotten takeaway is a question for the day's report, not
+     something to keep on the floor plan. */
+  var since24 = nowIso_(addMinutes_(ctx.now, -24 * 60));
+  var loose = {}, looseOut = [];
+  for (var lk = 0; lk < looseKots.length; lk++) {
+    if (str_(looseKots[lk].placed_at) < since24) continue;
+    var oid = str_(looseKots[lk].order_id);
+    if (!loose[oid]) { loose[oid] = []; looseOut.push(oid); }
+    loose[oid].push(looseKots[lk]);
+  }
   return ok_({ tables: out, sections: Object.keys(sections).sort(),
+               off_table: looseOut.map(function (id) {
+                 var first = loose[id][0], view = deliveryView_(loose[id]);
+                 return { order_id: id, order_type: str_(first.order_type),
+                          order_token: str_(first.order_token), kot_no: view.kot_no,
+                          customer_name: view.customer_name, customer_mobile: view.customer_mobile,
+                          delivery_address: view.address, delivery_rider: view.rider,
+                          amount: view.amount, placed_at: view.placed_at };
+               }),
                counts: counts, count: out.length });
+}
+
+/** Who is who, by id. One small table, read once per request. */
+function staffNameMap_(ctx) {
+  if (ctx._staffNames) return ctx._staffNames;
+  var users = Repo_Master().query(MT.USERS, function (u) {
+    return str_(u.tenant_id) === ctx.tenant_id;
+  });
+  var map = {};
+  for (var i = 0; i < users.length; i++) map[str_(users[i].user_id)] = str_(users[i].full_name);
+  ctx._staffNames = map;
+  return map;
+}
+
+/** The member of staff a request names, or whoever is signed in. */
+function waiterFor_(ctx, userId) {
+  var id = str_(userId);
+  var name = id ? staffNameMap_(ctx)[id] : '';
+  /* An id that is nobody here is ignored rather than written down. */
+  return name ? { id: id, name: name }
+              : { id: ctx.session.user_id, name: str_(ctx.session.full_name) };
+}
+
+/**
+ * ACTION table_part_open - another party sits down at a table in use.
+ *
+ * Strangers share a table, and each wants their own bill. They get A1-B,
+ * A1-C and so on: a table like any other as far as orders, tickets and
+ * bills go, which is what keeps the first party's food off the second
+ * party's bill. It goes away when it is paid.
+ */
+function api_tablePartOpen_(payload, ctx) {
+  requireFields_(payload, ['table_id']);
+  var repo = ctx.repo;
+  if (!bool_(setting_(settingsMap_(ctx), 'dining.table_parts', false))) {
+    throw appError_(CODE.VALIDATION_ERROR,
+      'Sharing a table is switched off. Turn it on in Settings, Dining.');
+  }
+  var replay = str_(payload.idempotency_key);
+  var home = repo.findOne(TT.TABLES, 'table_id', str_(payload.table_id));
+  if (!home) throw appError_(CODE.VALIDATION_ERROR, 'Table not found.');
+  if (str_(home.part_of)) home = repo.findOne(TT.TABLES, 'table_id', str_(home.part_of));
+
+  var rows = repo.findAll(TT.TABLES, 'part_of', str_(home.table_id));
+  var used = {}, spare = null;
+  for (var i = 0; i < rows.length; i++) {
+    if (bool_(rows[i].is_active)) used[str_(rows[i].table_name)] = true;
+  }
+  var name = '';
+  for (var c = 0; c < 25 && !name; c++) {
+    var tryName = str_(home.table_name) + '-' + String.fromCharCode(66 + c);
+    if (!used[tryName]) name = tryName;
+  }
+  if (!name) throw appError_(CODE.VALIDATION_ERROR, 'That table has too many parties on it.');
+  /* The one that was here before with this name is used again, so a busy
+     table does not leave a hundred spent rows behind it. */
+  for (var j = 0; j < rows.length; j++) {
+    if (str_(rows[j].table_name) === name) spare = rows[j];
+  }
+  var waiter = waiterFor_(ctx, payload.waiter_user_id);
+  var record = {
+    section_name: str_(home.section_name), table_name: name,
+    capacity: num_(home.capacity), status: 'OCCUPIED', current_order_id: '',
+    current_kot_count: 0, guest_count: num_(payload.guest_count, 1),
+    waiter_user_id: waiter.id, occupied_since: nowIso_(ctx.now), merged_into: '',
+    is_active: true, sort_order: num_(home.sort_order), notes: replay,
+    part_of: str_(home.table_id)
+  };
+  if (spare) {
+    repo.updateWhere(TT.TABLES, 'table_id', str_(spare.table_id), record);
+    record.table_id = str_(spare.table_id);
+  } else {
+    record.table_id = newId_('TBL', 5);
+    repo.append(TT.TABLES, record);
+  }
+  invalidateTenantCache_(ctx.tenant_id, 'tables');
+  record.waiter_name = waiter.name;
+  record.parts = [];
+  return ok_({ table: record }, {}, name + ' is open.');
+}
+
+/** A second party has gone. Its table goes with it. */
+function closePart_(repo, tableId) {
+  repo.updateWhere(TT.TABLES, 'table_id', str_(tableId), {
+    status: 'FREE', current_order_id: '', current_kot_count: 0, guest_count: 0,
+    occupied_since: '', merged_into: '', waiter_user_id: '', is_active: false
+  });
 }
 
 function api_tableSave_(payload, ctx) {
@@ -2079,8 +2201,14 @@ function api_tableSetStatus_(payload, ctx) {
   var patch = { status: status };
   if (status === 'OCCUPIED' && !str_(table.occupied_since)) {
     patch.occupied_since = nowIso_(ctx.now);
-    patch.waiter_user_id = str_(payload.waiter_user_id) || ctx.session.user_id;
+    patch.waiter_user_id = waiterFor_(ctx, payload.waiter_user_id).id;
     patch.guest_count = num_(payload.guest_count, num_(table.guest_count));
+  } else if (status === str_(table.status) || status === 'OCCUPIED') {
+    /* Somebody else has taken the table over, or two more sat down. */
+    if (str_(payload.waiter_user_id)) {
+      patch.waiter_user_id = waiterFor_(ctx, payload.waiter_user_id).id;
+    }
+    if (num_(payload.guest_count) > 0) patch.guest_count = num_(payload.guest_count);
   }
   /* Clearing a table is how its food stops being anybody's job. Only
      FREE was guarded, so a table could be marked for clearing with a
@@ -2114,6 +2242,7 @@ function api_tableSetStatus_(payload, ctx) {
     }
     patch.occupied_since = ''; patch.current_order_id = ''; patch.current_kot_count = 0;
     patch.guest_count = 0; patch.waiter_user_id = ''; patch.merged_into = '';
+    if (str_(table.part_of)) patch.is_active = false;
   }
   repo.updateRow(TT.TABLES, rowNum, patch);
   return ok_({ table_id: table.table_id, status: status }, {}, 'Table marked ' + status + '.');
@@ -2500,6 +2629,10 @@ function api_kotCreate_(payload, ctx) {
   }
 
   var lines = buildKotLines_(ctx, payload.items);
+  /* Whoever is serving: the one named on this ticket, else the one the
+     table was opened for, else whoever is holding the phone. */
+  var waiter = waiterFor_(ctx, str_(payload.waiter_user_id)
+                               || (table ? str_(table.waiter_user_id) : ''));
 
   /* A table that is already open owns its order, and the till's minted id
      does not get to override it.
@@ -2576,8 +2709,8 @@ function api_kotCreate_(payload, ctx) {
         table_name: table ? str_(table.table_name)
                           : (orderToken ? typeDef.short + ' ' + orderToken : typeDef.name),
         section_name: table ? str_(table.section_name) : typeDef.name,
-        waiter_user_id: str_(payload.waiter_user_id) || ctx.session.user_id,
-        waiter_name: ctx.session.full_name,
+        waiter_user_id: waiter.id,
+        waiter_name: waiter.name,
         station: station,
         items_json: jsonString_(byStation[station]),
         status: 'NEW',
@@ -2605,7 +2738,7 @@ function api_kotCreate_(payload, ctx) {
       status: 'KOT_SENT', current_order_id: orderId,
       current_kot_count: round,
       guest_count: num_(payload.guest_count, num_(table.guest_count)),
-      waiter_user_id: str_(payload.waiter_user_id) || ctx.session.user_id,
+      waiter_user_id: waiter.id,
       occupied_since: str_(table.occupied_since) || nowIso_(ctx.now)
     });
   }
@@ -2652,8 +2785,8 @@ function expandKot_(k) {
     guest_count: num_(k.guest_count), customer_name: str_(k.customer_name),
     customer_mobile: str_(k.customer_mobile), bill_id: str_(k.bill_id),
     order_token: str_(k.order_token), delivery_address: str_(k.delivery_address),
-    delivery_mobile: str_(k.delivery_mobile), printed_at: str_(k.printed_at),
-    notes: str_(k.notes)
+    delivery_mobile: str_(k.delivery_mobile), delivery_rider: str_(k.delivery_rider),
+    printed_at: str_(k.printed_at), notes: str_(k.notes)
   };
 }
 
@@ -3088,6 +3221,8 @@ function api_diningSettle_(payload, ctx) {
   if (fullyClosed && str_(first.table_id)) {
     var tRows = repo.findAllRows(TT.TABLES, 'current_order_id', orderId);
     for (var r = 0; r < tRows.length; r++) {
+      var settledTable = repo.getRow(TT.TABLES, tRows[r]);
+      if (str_(settledTable.part_of)) { closePart_(repo, settledTable.table_id); continue; }
       repo.updateRow(TT.TABLES, tRows[r], {
         status: 'CLEANING', current_order_id: '', current_kot_count: 0,
         guest_count: 0, occupied_since: '', merged_into: '', waiter_user_id: ''
@@ -3610,8 +3745,13 @@ function api_parkingLiveList_(payload, ctx) {
     });
   }
   out.sort(function (a, b) { return b.minutes_parked - a.minutes_parked; });
+  var today = todayStr_(ctx.now), todayIn = 0;
+  var recent = repo.query(TT.PARK_TICKETS, function (t) {
+    return str_(t.entry_at).substring(0, 10) === today;
+  });
+  todayIn = recent.length;
   return ok_({
-    parked: out, count: out.length,
+    parked: out, count: out.length, today_entries: todayIn,
     overstay_count: out.filter(function (o) { return o.is_overstay; }).length,
     server_time: nowIso_(ctx.now)
   });
@@ -3756,21 +3896,44 @@ function api_parkingHandover_(payload, ctx) {
     pass_exits: 0, free_exits: 0, lost_tickets: 0, still_parked: 0, overstay: 0
   };
   var rows = [];
+  var everyone = str_(payload.all_operators) === 'true';
+  /* One line for each person who worked the gate, because a handover is
+     between people: who let how many in, and who is holding how much. */
+  var names = staffNameMap_(ctx);
+  var byUser = {};
+  var person = function (id) {
+    var key = str_(id) || 'NA';
+    if (!byUser[key]) {
+      byUser[key] = { user_id: key, full_name: names[key] || (key === 'NA' ? 'Not recorded' : key),
+                      entries: 0, exits: 0, cash: 0, upi: 0, card: 0, total: 0 };
+    }
+    return byUser[key];
+  };
 
   for (var i = 0; i < tickets.length; i++) {
     var t = tickets[i];
     var entryDay = str_(t.entry_at).substring(0, 10);
     var exitDay = str_(t.exit_at).substring(0, 10);
 
-    if (entryDay >= from && entryDay <= to && str_(t.entry_user_id) === userId) summary.entries++;
+    if (entryDay >= from && entryDay <= to
+        && (everyone || str_(t.entry_user_id) === userId)) {
+      summary.entries++;
+      person(t.entry_user_id).entries++;
+    }
     if (str_(t.status) === 'PARKED') { summary.still_parked++; if (bool_(t.is_overstay)) summary.overstay++; }
     if (!exitDay || exitDay < from || exitDay > to) continue;
-    if (str_(t.exit_user_id) !== userId && str_(payload.all_operators) !== 'true') continue;
+    if (str_(t.exit_user_id) !== userId && !everyone) continue;
 
     summary.exits++;
     var fare = num_(t.total_fare);
     summary.collected = round2_(summary.collected + fare);
     var mode = str_(t.payment_mode);
+    var op = person(t.exit_user_id);
+    op.exits++;
+    op.total = round2_(op.total + fare);
+    if (mode === 'CASH') op.cash = round2_(op.cash + fare);
+    else if (mode === 'UPI') op.upi = round2_(op.upi + fare);
+    else if (mode === 'CARD') op.card = round2_(op.card + fare);
     if (mode === 'CASH') summary.cash = round2_(summary.cash + fare);
     else if (mode === 'UPI') summary.upi = round2_(summary.upi + fare);
     else if (mode === 'CARD') summary.card = round2_(summary.card + fare);
@@ -3788,6 +3951,8 @@ function api_parkingHandover_(payload, ctx) {
 
   return ok_({
     operator_user_id: userId, range: { from: from, to: to },
+    operators: Object.keys(byUser).map(function (k) { return byUser[k]; })
+      .sort(function (a, b) { return b.total - a.total; }),
     summary: summary,
     summary_display: {
       collected: formatInr_(summary.collected), cash: formatInr_(summary.cash),

@@ -44,6 +44,10 @@ export const TENANT_ROLES = ${JSON.stringify(TENANT_ROLES)};
    from the backend's own list so the two cannot drift. */
 export const DENIABLE_SCREENS = ${JSON.stringify(deniableScreens_())};
 
+/* What a tick against a screen opens up for somebody whose role would not
+   have covered it. */
+export const SCREEN_GRANTS = ${JSON.stringify(SCREEN_GRANTS, null, 2)};
+
 export const ROLE_LABEL = {
   OWNER: 'Owner',
   MANAGER: 'Manager',
@@ -75,7 +79,7 @@ if (unlabelled.length) {
   console.error('ROLE_LABEL is missing: ' + unlabelled.join(', '));
   process.exit(1);
 }
-fs.writeFileSync('/home/claude/billing-ops-saas/frontend/assets/js/routes.js', out);
+fs.writeFileSync(nodePath.join(__dirname, '..', 'assets', 'js', 'routes.js'), out);
 console.log('routes.js written:', Object.keys(map).length, 'actions,', out.length, 'chars');
 
 /* ---- consts.js ---- */
@@ -131,7 +135,7 @@ export const STATION_OPTIONS = KOT_STATIONS.map((s) => (
   typeof s === 'string' ? { value: s, label: s } : { value: s.code, label: s.name || s.code }
 ));
 `;
-fs.writeFileSync('/home/claude/billing-ops-saas/frontend/assets/js/consts.js', consts);
+fs.writeFileSync(nodePath.join(__dirname, '..', 'assets', 'js', 'consts.js'), consts);
 console.log('consts.js written:', consts.length, 'chars');
 console.log('  business types:', BUSINESS_TYPES.length, '| units:', UNITS.length,
             '| states:', GST_STATES.length, '| parking cats:', PARKING_CATEGORIES.length,

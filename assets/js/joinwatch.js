@@ -12,7 +12,7 @@
  * poor place for something needed at the counter.
  */
 
-import { el, toastOk, toastErr } from './core.js';
+import { el, toastOk, toastErr, asDate } from './core.js';
 import { t as tr } from './i18n.js';
 import { store, isLoggedIn } from './store.js';
 import api from './api.js';
@@ -104,7 +104,7 @@ function draw(req) {
   ]);
   main.prepend(bar);
 
-  const left = new Date(req.expires_at).getTime() - Date.now();
+  const left = asDate(req.expires_at).getTime() - Date.now();
   if (Number.isFinite(left)) expiry = setTimeout(hide, Math.max(0, left));
 }
 

@@ -391,8 +391,20 @@ function api_deviceSignIn_(payload, ctx) {
      land. Sending only the session and the user signed the waiter in to
      an app with no business name and no Dining in the menu, which from
      the floor is indistinguishable from the login not working. */
+  /* A phone that holds nothing yet asks for the settings along with it.
+     It cannot draw a screen without them, and fetching them afterwards
+     was a second wait after "Welcome". */
+  var settings = null;
+  if (bool_(payload.want_settings)) {
+    var as = {};
+    for (var k in ctx) if (ctx.hasOwnProperty(k)) as[k] = ctx[k];
+    as.role = str_(user.role);
+    as.user_id = str_(user.user_id);
+    settings = api_settingsGet_({}, as).data;
+  }
   return ok_({
     session_token: made.token,
+    settings_get: settings,
     user: publicUser_(user),
     tenant: publicTenant_(ctx.tenant),
     access: ctx.access,
@@ -602,61 +614,137 @@ function api_staffSetPin_(payload, ctx) {
  * DELIVERED - and a list that shows a rider only what is theirs to do.
  *****************************************************************************/
 
-/** ACTION delivery_list - what is waiting, what is out, what is done today. */
-function api_deliveryList_(payload, ctx) {
-  /* A rider only ever cares about today; yesterday's deliveries are the
-     shop's history, not their round. */
-  var today = todayStr_(ctx.now);
-  var rows = ctx.repo.readAll(TT.KOT);
-  var mine = str_(payload.mine_only) === 'true' || payload.mine_only === true;
+/* Where an order has got to, from the least finished of its tickets. */
+var DELIVERY_RANK = { NEW: 0, PREPARING: 1, READY: 2, SERVED: 2, OUT: 3, DELIVERED: 4 };
 
-  var out = [];
+/**
+ * ACTION delivery_list - one day's deliveries.
+ *
+ * Today unless a day is named. It is one day at a time because a list of
+ * every delivery there has ever been is one nobody can find tonight's
+ * orders in. An order taken just before midnight is still tonight's work
+ * after it, so anything unfinished from the last twelve hours stays on
+ * today's list until somebody finishes it.
+ *
+ * One line per order, not per kitchen ticket: an order with something from
+ * the tandoor and something from the bar is two tickets and one trip.
+ */
+function api_deliveryList_(payload, ctx) {
+  var today = todayStr_(ctx.now);
+  var day = /^\d{4}-\d{2}-\d{2}$/.test(str_(payload.date)) ? str_(payload.date) : today;
+  var carry = nowIso_(addMinutes_(ctx.now, -12 * 60));
+  var mine = str_(payload.mine_only) === 'true' || payload.mine_only === true;
+  var me = str_(ctx.session.full_name);
+
+  var from = day === today && carry.substring(0, 10) < today ? carry.substring(0, 10) : day;
+  var rows = ctx.repo.between(TT.KOT, 'placed_at', from, day + 'T23:59:59');
+
+  var orders = {}, keys = [];
   for (var i = 0; i < rows.length; i++) {
     var k = rows[i];
     if (str_(k.order_type) !== 'DELIVERY') continue;
-    if (str_(k.status) === 'CANCELLED') continue;
-    if (str_(k.placed_at).substring(0, 10) !== today) continue;
+    var id = str_(k.order_id) || str_(k.kot_id);
+    if (!orders[id]) { orders[id] = []; keys.push(id); }
+    orders[id].push(k);
+  }
 
+  var out = [];
+  for (var n = 0; n < keys.length; n++) {
+    var o = deliveryView_(orders[keys[n]]);
+    var placedDay = o.placed_at.substring(0, 10);
+    var unfinished = o.status !== 'DELIVERED' && o.status !== 'CANCELLED';
+    if (placedDay !== day && !(day === today && unfinished && o.placed_at >= carry)) continue;
     /* A rider sees everything unclaimed plus whatever is already theirs;
        an order somebody else is carrying is not their problem. */
-    var rider = str_(k.delivery_rider);
-    if (mine && rider && rider !== str_(ctx.session.full_name)) continue;
-
-    var items = jsonParse_(k.items_json, []) || [];
-    var amount = 0;
-    for (var j = 0; j < items.length; j++) {
-      var addon = 0;
-      var adds = items[j].addons || [];
-      for (var a = 0; a < adds.length; a++) addon += num_(adds[a].price);
-      amount = round2_(amount + num_(items[j].qty) * round2_(num_(items[j].price) + addon));
-    }
-
-    out.push({
-      kot_id: str_(k.kot_id), kot_no: str_(k.kot_no), order_id: str_(k.order_id),
-      order_token: str_(k.order_token), status: str_(k.status),
-      customer_name: str_(k.customer_name), customer_mobile: str_(k.delivery_mobile)
-                                            || str_(k.customer_mobile),
-      address: str_(k.delivery_address), rider: rider,
-      item_count: items.length, amount: amount,
-      placed_at: str_(k.placed_at), ready_at: str_(k.ready_at),
-      billed: !!str_(k.bill_id)
-    });
+    if (mine && o.rider && o.rider !== me) continue;
+    out.push(o);
   }
-
   out.sort(function (a, b) { return a.placed_at < b.placed_at ? 1 : -1; });
 
-  var counts = { COOKING: 0, READY: 0, OUT: 0, DELIVERED: 0 };
+  var counts = { COOKING: 0, READY: 0, OUT: 0, DELIVERED: 0, CANCELLED: 0 };
+  var amount = 0;
   for (var c = 0; c < out.length; c++) {
-    var st = out[c].status;
-    if (st === 'OUT') counts.OUT++;
-    else if (st === 'DELIVERED') counts.DELIVERED++;
-    else if (st === 'READY') counts.READY++;
-    else counts.COOKING++;
+    counts[out[c].status]++;
+    if (out[c].status !== 'CANCELLED') amount = round2_(amount + out[c].amount);
   }
-
-  return ok_({ orders: out, counts: counts, count: out.length,
-               me: str_(ctx.session.full_name) });
+  return ok_({ orders: out, counts: counts, count: out.length, amount: amount,
+               date: day, today: today, me: me });
 }
+
+/** One delivery, put together from its kitchen tickets. */
+function deliveryView_(kots) {
+  var live = kots.filter(function (k) { return str_(k.status) !== 'CANCELLED'; });
+  var use = live.length ? live : kots;
+  var head = use[0];
+  var items = [], amount = 0, rank = 9, reason = '', rider = '';
+  for (var i = 0; i < use.length; i++) {
+    var k = use[i];
+    var st = DELIVERY_RANK[str_(k.status)];
+    if (st !== undefined && st < rank) rank = st;
+    if (!rider) rider = str_(k.delivery_rider);
+    if (!reason) reason = str_(k.cancel_reason);
+    var lines = jsonParse_(k.items_json, []) || [];
+    for (var j = 0; j < lines.length; j++) {
+      var addon = 0, adds = lines[j].addons || [];
+      for (var a = 0; a < adds.length; a++) addon += num_(adds[a].price);
+      var qty = live.length ? round2_(num_(lines[j].qty) - num_(lines[j].cancelled_qty))
+                            : num_(lines[j].qty);
+      if (qty <= 0) continue;
+      items.push({ name: str_(lines[j].name) + (str_(lines[j].variant) ? ' (' + str_(lines[j].variant) + ')' : ''),
+                   qty: qty });
+      amount = round2_(amount + qty * round2_(num_(lines[j].price) + addon));
+    }
+  }
+  var status = !live.length ? 'CANCELLED'
+    : rank >= 4 ? 'DELIVERED' : rank === 3 ? 'OUT' : rank === 2 ? 'READY' : 'COOKING';
+  return {
+    order_id: str_(head.order_id), kot_id: str_(head.kot_id),
+    kot_no: use.map(function (k) { return str_(k.kot_no); }).join(', '),
+    order_token: str_(head.order_token), status: status,
+    started: rank >= 1,
+    customer_name: str_(head.customer_name),
+    customer_mobile: str_(head.delivery_mobile) || str_(head.customer_mobile),
+    address: str_(head.delivery_address), rider: rider,
+    items: items, item_count: items.length, amount: amount,
+    placed_at: str_(head.placed_at), ready_at: str_(head.ready_at),
+    out_at: str_(head.out_at), delivered_at: str_(head.delivered_at),
+    cancel_reason: live.length ? '' : reason,
+    billed: use.some(function (k) { return !!str_(k.bill_id); }),
+    bill_id: str_(head.bill_id)
+  };
+}
+
+/** Every live ticket of the order a request names, and the order itself. */
+function deliveryOrder_(payload, ctx) {
+  var repo = ctx.repo;
+  var orderId = str_(payload.order_id);
+  if (!orderId) {
+    requireFields_(payload, ['kot_id']);
+    var one = repo.findOne(TT.KOT, 'kot_id', str_(payload.kot_id));
+    if (!one) throw appError_(CODE.NOT_FOUND, 'That order is not here.');
+    orderId = str_(one.order_id);
+  }
+  var kots = repo.findAll(TT.KOT, 'order_id', orderId);
+  if (!kots.length) throw appError_(CODE.NOT_FOUND, 'That order is not here.');
+  if (str_(kots[0].order_type) !== 'DELIVERY') {
+    throw appError_(CODE.VALIDATION_ERROR, 'That is not a delivery order.');
+  }
+  var view = deliveryView_(kots);
+  if (view.status === 'CANCELLED') throw appError_(CODE.CONFLICT, 'That order was cancelled.');
+  return {
+    view: view,
+    live: kots.filter(function (k) { return str_(k.status) !== 'CANCELLED'; })
+  };
+}
+
+function deliveryWrite_(ctx, order, patch) {
+  for (var i = 0; i < order.live.length; i++) {
+    ctx.repo.updateWhere(TT.KOT, 'kot_id', str_(order.live[i].kot_id), patch);
+  }
+}
+
+/** Whether this person runs the counter rather than carrying the food. */
+function runsDeliveries_(ctx) { return ctx.role !== ROLE.DELIVERY; }
 
 /**
  * ACTION delivery_take - a rider picks an order up.
@@ -666,67 +754,127 @@ function api_deliveryList_(payload, ctx) {
  * when a customer rings.
  */
 function api_deliveryTake_(payload, ctx) {
-  requireFields_(payload, ['kot_id']);
-  var repo = ctx.repo;
-  var rowNum = repo.findRow(TT.KOT, 'kot_id', str_(payload.kot_id));
-  if (!rowNum) throw appError_(CODE.NOT_FOUND, 'That order is not here.');
-  var kot = repo.getRow(TT.KOT, rowNum);
-
-  if (str_(kot.order_type) !== 'DELIVERY') {
-    throw appError_(CODE.VALIDATION_ERROR, 'That is not a delivery order.');
-  }
-  if (str_(kot.status) === 'CANCELLED') {
-    throw appError_(CODE.CONFLICT, 'That order was cancelled.');
-  }
-  if (str_(kot.status) === 'DELIVERED') {
+  var order = deliveryOrder_(payload, ctx);
+  if (order.view.status === 'DELIVERED') {
     throw appError_(CODE.CONFLICT, 'That order has already been delivered.');
   }
-
-  var held = str_(kot.delivery_rider);
-  var me = str_(ctx.session.full_name);
-  if (held && held !== me) {
+  var held = order.view.rider;
+  /* Named by the counter, or taken by whoever is asking. */
+  var rider = runsDeliveries_(ctx) && str_(payload.rider)
+    ? str_(payload.rider).substring(0, 60) : str_(ctx.session.full_name);
+  if (held && held !== rider && !runsDeliveries_(ctx)) {
     throw appError_(CODE.CONFLICT, held + ' already has that order.');
   }
-
-  repo.updateRow(TT.KOT, rowNum, {
-    status: 'OUT', delivery_rider: me, served_at: nowIso_(ctx.now)
-  });
-
-  tenantAudit_(ctx, { module: 'DINING', action: 'DELIVERY_TAKEN', entity: 'KOT',
-                      entity_id: str_(kot.kot_id), new_value: me });
-
-  return ok_({ kot_id: str_(kot.kot_id), status: 'OUT', rider: me },
-             {}, 'Order ' + str_(kot.kot_no) + ' is with you.');
+  deliveryWrite_(ctx, order, { status: 'OUT', delivery_rider: rider,
+                               out_at: nowIso_(ctx.now), served_at: nowIso_(ctx.now) });
+  tenantAudit_(ctx, { module: 'DINING', action: 'DELIVERY_TAKEN', entity: 'ORDER',
+                      entity_id: order.view.order_id, old_value: held, new_value: rider });
+  return ok_({ order_id: order.view.order_id, kot_id: order.view.kot_id,
+               status: 'OUT', rider: rider },
+             {}, rider === str_(ctx.session.full_name)
+                   ? 'Order ' + order.view.kot_no + ' is with you.'
+                   : 'Order ' + order.view.kot_no + ' is with ' + rider + '.');
 }
 
 /** ACTION delivery_done - the customer has it. */
 function api_deliveryDone_(payload, ctx) {
-  requireFields_(payload, ['kot_id']);
-  var repo = ctx.repo;
-  var rowNum = repo.findRow(TT.KOT, 'kot_id', str_(payload.kot_id));
-  if (!rowNum) throw appError_(CODE.NOT_FOUND, 'That order is not here.');
-  var kot = repo.getRow(TT.KOT, rowNum);
-
-  if (str_(kot.status) === 'CANCELLED') {
-    throw appError_(CODE.CONFLICT, 'That order was cancelled.');
-  }
-  var held = str_(kot.delivery_rider);
+  var order = deliveryOrder_(payload, ctx);
+  var held = order.view.rider;
   var me = str_(ctx.session.full_name);
-  /* A manager closing up has to be able to finish an order the rider
-     forgot to mark; a rider may only close their own. */
-  if (held && held !== me && ctx.role !== ROLE.OWNER && ctx.role !== ROLE.MANAGER) {
+  /* The counter has to be able to finish an order the rider forgot to
+     mark; a rider may only close their own. */
+  if (held && held !== me && !runsDeliveries_(ctx)) {
     throw appError_(CODE.FORBIDDEN, held + ' has that order, not you.');
   }
-
-  repo.updateRow(TT.KOT, rowNum, {
-    status: 'DELIVERED', served_at: str_(kot.served_at) || nowIso_(ctx.now)
-  });
-
-  tenantAudit_(ctx, { module: 'DINING', action: 'DELIVERY_DONE', entity: 'KOT',
-                      entity_id: str_(kot.kot_id), new_value: me });
-
-  return ok_({ kot_id: str_(kot.kot_id), status: 'DELIVERED' },
+  deliveryWrite_(ctx, order, { status: 'DELIVERED', delivered_at: nowIso_(ctx.now),
+                               served_at: str_(order.live[0].served_at) || nowIso_(ctx.now) });
+  tenantAudit_(ctx, { module: 'DINING', action: 'DELIVERY_DONE', entity: 'ORDER',
+                      entity_id: order.view.order_id, new_value: me });
+  return ok_({ order_id: order.view.order_id, kot_id: order.view.kot_id, status: 'DELIVERED' },
              {}, 'Marked delivered.');
+}
+
+/**
+ * ACTION delivery_set_status - the counter says where an order has got to.
+ *
+ * A kitchen with no screen has nobody to press Start cooking and Mark
+ * ready, so an order sat at "Cooking" for ever and no rider could take it.
+ * Whoever is at the counter can move it instead - and name the rider.
+ */
+function api_deliverySetStatus_(payload, ctx) {
+  requireFields_(payload, ['status']);
+  var status = oneOf_(payload.status, ['PREPARING', 'READY', 'OUT', 'DELIVERED'], 'status');
+  if (!runsDeliveries_(ctx) && status !== 'OUT' && status !== 'DELIVERED') {
+    throw appError_(CODE.FORBIDDEN, 'The kitchen or the counter marks that.');
+  }
+  if (status === 'OUT') return api_deliveryTake_(payload, ctx);
+  if (status === 'DELIVERED') return api_deliveryDone_(payload, ctx);
+
+  var order = deliveryOrder_(payload, ctx);
+  if (order.view.status === 'DELIVERED') {
+    throw appError_(CODE.CONFLICT, 'That order has already been delivered.');
+  }
+  var patch = { status: status };
+  if (status === 'PREPARING') patch.preparing_at = nowIso_(ctx.now);
+  if (status === 'READY') patch.ready_at = nowIso_(ctx.now);
+  if (payload.rider !== undefined) patch.delivery_rider = str_(payload.rider).substring(0, 60);
+  deliveryWrite_(ctx, order, patch);
+  tenantAudit_(ctx, { module: 'DINING', action: 'DELIVERY_STATUS', entity: 'ORDER',
+                      entity_id: order.view.order_id, old_value: order.view.status,
+                      new_value: status });
+  return ok_({ order_id: order.view.order_id, status: status }, {},
+             status === 'READY' ? 'Ready to go out.' : 'Being cooked.');
+}
+
+/**
+ * ACTION delivery_cancel - the order is off, and why.
+ *
+ * The customer rang, the item had run out, nobody answered the door. It
+ * could not be said anywhere, so the order went on being shown to riders.
+ * The reason is asked for and kept: it is on the day's list and in the log.
+ */
+function api_deliveryCancel_(payload, ctx) {
+  requireFields_(payload, ['reason']);
+  var reason = str_(payload.reason).substring(0, 200);
+  if (reason.length < 3) throw appError_(CODE.VALIDATION_ERROR, 'Say why it is cancelled.');
+  if (ctx.role === ROLE.DELIVERY) {
+    throw appError_(CODE.FORBIDDEN, 'Ask the counter to cancel it.');
+  }
+  var order = deliveryOrder_(payload, ctx);
+  if (order.view.status === 'DELIVERED') {
+    throw appError_(CODE.CONFLICT, 'That order has already been delivered. Use a return instead.');
+  }
+  /* Money that has been billed is undone as a bill, or the sale would stay
+     in the books with no food behind it. */
+  for (var i = 0; i < order.live.length; i++) {
+    var billId = str_(order.live[i].bill_id);
+    if (!billId) continue;
+    var bill = ctx.repo.findOne(TT.BILLS, 'bill_id', billId);
+    if (bill && str_(bill.bill_status) === 'COMPLETED'
+        && num_(bill.returned_amount) < num_(bill.net_amount)) {
+      throw appError_(CODE.CONFLICT, 'Bill ' + str_(bill.invoice_no)
+        + ' is already made for this order. Void or return that bill first, then cancel.');
+    }
+  }
+  var approver = ctx.session.user_id;
+  if (ctx.role !== ROLE.OWNER && ctx.role !== ROLE.MANAGER) {
+    approver = requireManagerPin_(ctx, payload.manager_pin);
+  }
+  for (var j = 0; j < order.live.length; j++) {
+    var lines = jsonParse_(order.live[j].items_json, []) || [];
+    for (var n = 0; n < lines.length; n++) lines[n].cancelled_qty = num_(lines[n].qty);
+    ctx.repo.updateWhere(TT.KOT, 'kot_id', str_(order.live[j].kot_id), {
+      status: 'CANCELLED', cancelled_at: nowIso_(ctx.now), cancel_reason: reason,
+      approved_by: approver, items_json: jsonString_(lines)
+    });
+  }
+  tenantAudit_(ctx, { module: 'DINING', action: 'DELIVERY_CANCEL', entity: 'ORDER',
+                      entity_id: order.view.order_id, old_value: order.view.status,
+                      new_value: 'CANCELLED', reason: reason });
+  return ok_({ order_id: order.view.order_id, status: 'CANCELLED',
+               kots: order.live.map(function (k) {
+                 return expandKot_(ctx.repo.findOne(TT.KOT, 'kot_id', str_(k.kot_id)));
+               }) }, {}, 'Order cancelled.');
 }
 
 /******************************************************************************

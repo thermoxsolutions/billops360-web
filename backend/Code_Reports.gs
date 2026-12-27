@@ -632,7 +632,7 @@ function api_reportCustomerAnalysis_(payload, ctx) {
 /** Waiter performance and how fast the kitchen actually turns orders around. */
 function api_reportDining_(payload, ctx) {
   var range = resolveRange_(payload, ctx);
-  var kots = ctx.repo.between(TT.KOT, 'created_at', range.from, range.to + 'T23:59:59');
+  var kots = ctx.repo.between(TT.KOT, 'placed_at', range.from, range.to + 'T23:59:59');
   var byWaiter = {};
   var prepTotal = 0;
   var prepCount = 0;

@@ -100,8 +100,12 @@ export class Tenant extends DurableObject {
    * Worker's secrets, never anything checked in.
    */
   props() {
+    /* Worked out once for as long as this object is awake. The secrets do
+       not change under it, and hashing the super admin's password again
+       on every single request was a third of the time each one took. */
+    if (this.fixedProps) return Object.assign({}, this.fixedProps);
     const e = this.env;
-    return {
+    this.fixedProps = {
       MASTER_SHEET_ID: 'master',
       SAAS_DB_FOLDER_ID: 'na',
       SUPER_ADMIN_EMAIL: e.SUPER_ADMIN_EMAIL || '',
@@ -126,6 +130,34 @@ export class Tenant extends DurableObject {
       ANTHROPIC_API_KEY: e.ANTHROPIC_API_KEY || '',
       REPORT_FEED_KEY: e.REPORT_FEED_KEY || ''
     };
+    return Object.assign({}, this.fixedProps);
+  }
+
+  /**
+   * The business id the directory has already written down for this shop.
+   *
+   * Every reply that carried the id sent the Worker back to the directory
+   * twice to write down what was already there. The directory is a long
+   * way from the counter, and signing in waited for both.
+   */
+  settledId() {
+    if (this.settled === undefined) {
+      this.ctx.storage.sql.exec(
+        'CREATE TABLE IF NOT EXISTS _object (key TEXT PRIMARY KEY, value TEXT)');
+      const row = this.ctx.storage.sql
+        .exec("SELECT value FROM _object WHERE key = 'settled_id'").toArray()[0];
+      this.settled = row ? String(row.value) : '';
+    }
+    return this.settled;
+  }
+
+  async settleId(id) {
+    this.settledId();
+    this.settled = String(id || '');
+    this.ctx.storage.sql.exec(
+      "INSERT INTO _object (key, value) VALUES ('settled_id', ?) "
+      + 'ON CONFLICT(key) DO UPDATE SET value = excluded.value', this.settled);
+    return true;
   }
 
   async call(body) {
@@ -162,6 +194,7 @@ export class Tenant extends DurableObject {
     if (outbox.length || mails.length) {
       this.ctx.waitUntil(this.flush(outbox, mails));
     }
+    if (envelope && envelope.ok) envelope.settled_id = this.settledId();
     return envelope;
   }
 
@@ -782,6 +815,9 @@ export default {
     const stub = env.TENANT.get(env.TENANT.idFromName(tenantId), HOME);
     const inner = stripped;
     let envelope = await stub.call(inner);
+    /* For the Worker alone; it never leaves the building. */
+    const settledId = (envelope && envelope.settled_id) || '';
+    if (envelope) delete envelope.settled_id;
 
     /* A fresh session has to be findable on the next request, and a
        session that was just signed out has to stop being findable.
@@ -820,7 +856,7 @@ export default {
     const knownAs = envelope && envelope.ok && envelope.data
       && (envelope.data.tenant_id
           || (envelope.data.tenant && envelope.data.tenant.tenant_id));
-    if (knownAs && String(knownAs) !== tenantId) {
+    if (knownAs && String(knownAs) !== tenantId && String(knownAs) !== settledId) {
       const d2 = dir(env);
       await d2.put('tenant', tenantId, tenantId);
       const holder = await d2.claimShop(String(knownAs), tenantId);
@@ -830,8 +866,11 @@ export default {
            reply on its way out says the new one. */
         const own = await d2.shopIdFor(tenantId);
         await stub.renumber(String(knownAs), own);
+        await stub.settleId(own);
         envelope = JSON.parse(JSON.stringify(envelope)
           .split('"' + String(knownAs) + '"').join('"' + own + '"'));
+      } else {
+        await stub.settleId(String(knownAs));
       }
     }
 

@@ -28,6 +28,13 @@
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
+    <!-- Asked by name whether they are here, so a report can be sent to
+         the right one. Android 11 hides other apps unless they are listed. -->
+    <queries>
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+    </queries>
+
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
@@ -49,5 +56,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Lends a report to WhatsApp. Not open to anybody: an app gets
+             the one file it was handed, for as long as it was handed it. -->
+        <provider
+            android:name=".FileShare"
+            android:authorities="com.thermoxsolutions.billops360.files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

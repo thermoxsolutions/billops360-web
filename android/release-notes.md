@@ -1,3 +1,20 @@
+### 1.1.0
+
+**Install this one over the old app. Nothing is lost, and nobody is signed out.**
+
+- **Printing no longer freezes the screen.** With the printer off or out of
+  range the old app stopped dead for up to twelve seconds on every bill and
+  every KOT. It now prints behind the screen and says plainly when the printer
+  cannot be reached.
+- **More printers connect.** "read failed, socket might closed or timeout" came
+  from printers that were switched on but do not answer the usual way. The app
+  now tries the two other ways as well.
+- **Reports, the shift handover and the Z report print**, and can be saved or
+  sent to WhatsApp or WhatsApp Business as a PDF or an Excel file.
+- The Call button, WhatsApp links and UPI open in their own apps.
+- An item's photo can be taken or chosen from inside the app, and the barcode
+  camera works.
+
 ### 1.0.4
 
 The app is now called **TX360**. Nothing else changed: it is the same app, and

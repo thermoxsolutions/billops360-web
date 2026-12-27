@@ -15,12 +15,14 @@ import { menuForType } from './order-types.js';
 import * as localdb from './localdb.js';
 import * as photos from './photos.js';
 import { registerView, go } from './app.js';
-import { can, whyNot, settingBool, settingNum, chargesGst } from './store.js';
+import { can, whyNot, settingBool, settingNum, chargesGst, store } from './store.js';
 import {
   appendAll, el, clear, input, select, field, table, money, qty as fmtQty, badge,
   toastOk, toastErr, toastWarn, modal, pinBox, emptyState, spinner, registerPanel,
-  debounce, round2, humanDuration, fmtTime, normalizeMobile, prettyMobile, takeFocus
+  debounce, round2, humanDuration, fmtTime, normalizeMobile, prettyMobile, takeFocus,
+  todayStr, addDays, asDate
 } from './core.js';
+import { staffNames, riderPicker } from './people.js';
 import { icon } from './icons.js';
 import { openPrint, printKot } from './print.js';
 import { afterSend, afterCancel } from './kotprint.js';
@@ -43,12 +45,15 @@ function foodWord(type) {
  * ==================================================================== */
 
 async function renderDining(mount, params, ctx) {
+  /* Had before anybody taps a table, so choosing the waiter never waits. */
+  staffNames().catch(() => {});
   let tables = [];
   let sections = [];
   let activeSection = '';
   let timer = null;
 
   const sectionRow = el('div', { class: 'pos__cats', style: 'border-radius:11px' });
+  const loose = el('div', { class: 'loose' });
   const grid = el('div', { class: 'tables-grid mt-4' });
   const counts = el('div', { class: 'floorstats mb-3' });
 
@@ -58,6 +63,7 @@ async function renderDining(mount, params, ctx) {
       sections = (data && data.sections) || [];
       drawCounts((data && data.counts) || {});
       drawSections();
+      drawLoose((data && data.off_table) || []);
       drawGrid();
     };
     /* Which tables are seated changes minute to minute, so this still asks
@@ -99,6 +105,26 @@ async function renderDining(mount, params, ctx) {
     ]);
   }
 
+  /* Takeaway and delivery orders that have gone to the kitchen and not
+     been billed. They have no tile to tap, so once their screen was closed
+     there was no way back to one. */
+  function drawLoose(orders) {
+    clear(loose);
+    if (!orders.length) return;
+    loose.appendChild(el('p', { class: 'loose__title', text: tr('Orders without a table') }));
+    loose.appendChild(el('div', { class: 'loose__row' }, orders.map((o) => el('button', {
+      class: 'looseone', type: 'button',
+      onClick: () => orderScreen({ table_id: '', table_name: o.order_token || tr('Order'),
+                                   order_type: o.order_type, order_id: o.order_id,
+                                   customer_name: o.customer_name, customer_mobile: o.customer_mobile,
+                                   delivery_address: o.delivery_address, delivery_rider: o.delivery_rider }, load)
+    }, [
+      el('span', { class: 'looseone__no', text: o.order_token || o.kot_no }),
+      el('span', { class: 'faint', text: `${o.order_type === 'DELIVERY' ? tr('Delivery') : tr('Takeaway')}${o.customer_name ? ' \u00B7 ' + o.customer_name : ''}` }),
+      el('strong', { text: money(o.amount) })
+    ]))));
+  }
+
   function drawSections() {
     clear(sectionRow);
     const mk = (label, value) => el('button', {
@@ -127,30 +153,39 @@ async function renderDining(mount, params, ctx) {
     }
 
     for (const t of visible) {
-      const status = String(t.status || 'FREE');
+      const parts = t.parts || [];
+      /* One tile for the table however many are sharing it: it is as busy
+         as the busiest of them and owes what they all owe. */
+      const own = String(t.status || 'FREE');
+      const status = own === 'FREE' && parts.length ? parts[0].status : own;
       const sharesName = nameCount[t.table_name] > 1 && t.section_name;
       const busy = status !== 'FREE';
-      const kots = Number(t.pending_kots) || 0;
-      const owed = Number(t.open_amount) || 0;
+      const sum = (key) => parts.reduce((n, p) => n + (Number(p[key]) || 0), Number(t[key]) || 0);
+      const kots = sum('pending_kots');
+      const owed = round2(sum('open_amount'));
+      const guests = sum('guest_count');
+      const parties = parts.length + (own === 'FREE' ? 0 : 1);
 
       /* The tile is the floor plan. Standing at the table a waiter needs
          three things off it without tapping: who is sitting there, how
          many tickets the kitchen still has, and what the table owes. */
       const tile = el('div', { class: `tbl tbl--${status}` }, [
-        el('button', { class: 'tbl__face', onClick: () => openTable(t) }, [
+        el('button', { class: 'tbl__face', onClick: () => tapTable(t) }, [
           el('div', { class: 'tbl__name', text: t.table_name }),
           sharesName
             ? el('div', { class: 'tbl__sec', text: t.section_name })
             : null,
           el('div', { class: 'tbl__meta',
-                      text: busy ? tr('{n} guests', { n: t.guest_count || 0 })
-                                 : tr('{n} seats', { n: t.capacity || 0 }) }),
+                      text: !busy ? tr('{n} seats', { n: t.capacity || 0 })
+                        : parties > 1 ? tr('{n} parties', { n: parties }) : guestsText(guests) }),
+          busy && parties < 2 && t.waiter_name && askWaiter()
+            ? el('div', { class: 'tbl__meta', text: t.waiter_name }) : null,
           busy && owed > 0
             ? el('div', { class: 'tbl__amt', text: money(owed) })
             : null,
-          busy && t.occupied_since
+          busy && parties < 2 && t.occupied_since
             ? el('div', { class: 'tbl__meta',
-                          text: humanDuration((Date.now() - new Date(t.occupied_since)) / 60000) })
+                          text: humanDuration((Date.now() - asDate(t.occupied_since)) / 60000) })
             : null
         ]),
         kots > 0
@@ -162,7 +197,11 @@ async function renderDining(mount, params, ctx) {
            and hunting for the button. From the floor it is one tap. */
         busy && owed > 0 && can('dining_settle')
           ? el('button', { class: 'tbl__bill', text: tr('Bill'),
-                           onClick: (ev) => { ev.stopPropagation(); billTable(t, ev.currentTarget); } })
+                           onClick: (ev) => {
+                             ev.stopPropagation();
+                             if (parts.length) partiesDialog(t, true);
+                             else billTable(t, ev.currentTarget);
+                           } })
           : null
       ]);
       grid.appendChild(tile);
@@ -198,11 +237,65 @@ async function renderDining(mount, params, ctx) {
     }
   }
 
+  /* A table two parties may share asks which of them this is about. One
+     that is empty has nothing to ask. */
+  function tapTable(t) {
+    const shared = (t.parts || []).length > 0;
+    if (shared || (String(t.status) !== 'FREE' && settingBool('dining.table_parts', false))) {
+      partiesDialog(t);
+    } else openTable(t);
+  }
+
+  function partiesDialog(t, toBill) {
+    const parties = [t].concat(t.parts || []);
+    const one = (p) => {
+      const free = String(p.status) === 'FREE';
+      const owes = Number(p.open_amount) || 0;
+      return el('button', { class: 'pickbill', type: 'button', onClick: () => {
+        dialog.close(true);
+        if (toBill && owes) billTable(p); else openTable(p);
+      } }, [
+        el('span', { class: 'pickbill__main' }, [
+          el('strong', { text: p.table_name }),
+          el('span', { class: 'faint', text: free ? tr('Free')
+            : [guestsText(p.guest_count), p.waiter_name].filter(Boolean).join(' \u00B7 ') })
+        ]),
+        el('strong', { text: free ? '' : money(owes) })
+      ]);
+    };
+    const dialog = modal({
+      title: toBill ? tr('Whose bill at {name}?', { name: t.table_name })
+                    : tr('Who at {name}?', { name: t.table_name }), width: '420px',
+      body: el('div', { class: 'stack--tight' }, [
+        ...parties.filter((p) => !toBill || Number(p.open_amount)).map(one),
+        !toBill && can('table_part_open') && settingBool('dining.table_parts', false)
+          && String(t.status) !== 'FREE'
+          ? el('button', { class: 'btn btn--block mt-3', type: 'button', onClick: () => { dialog.close(true); addParty(t); } },
+               [icon('plus', 15), tr('Another customer at this table')])
+          : null
+      ]),
+      actions: [{ label: tr('Close'), class: 'btn--ghost' }]
+    });
+  }
+
+  async function addParty(t) {
+    const who = await askGuests(Object.assign({}, t, { capacity: 1 }));
+    if (who === null) return;
+    try {
+      const got = await api.request('table_part_open', {
+        table_id: t.table_id, guest_count: who.guests, waiter_user_id: who.waiter_user_id });
+      load();
+      orderScreen(got.table, load);
+    } catch (err) { toastErr(err.message); }
+  }
+
   async function openTable(t) {
     if (String(t.status) !== 'FREE') { orderScreen(t, load); return; }
     if (!can('kot_create')) { toastErr(whyNot('kot_create')); return; }
-    const guests = await askGuests(t);
-    if (guests === null) return;
+    const who = await askGuests(t);
+    if (who === null) return;
+    const guests = who.guests;
+    if (who.waiter_user_id) { t.waiter_user_id = who.waiter_user_id; t.waiter_name = who.waiter_name; }
 
     /* Marking the table occupied is a write, and a write costs five to
        nine seconds. The waiter was made to stand through all of it before
@@ -216,7 +309,8 @@ async function renderDining(mount, params, ctx) {
     t.guest_count = guests;
     orderScreen(t, load);
     api.tryRequest('table_set_status',
-      { table_id: t.table_id, status: 'OCCUPIED', guest_count: guests })
+      { table_id: t.table_id, status: 'OCCUPIED', guest_count: guests,
+        waiter_user_id: who.waiter_user_id })
       .then(() => load())
       .catch(() => {});
   }
@@ -251,7 +345,7 @@ async function renderDining(mount, params, ctx) {
 
   drawActions();
 
-  appendAll(clear(mount), [counts, sectionRow, grid]);
+  appendAll(clear(mount), [counts, loose, sectionRow, grid]);
 
   /* Off the device. Awaiting the server here held the whole table map
      behind a two-second round trip for a list of four words. */
@@ -272,18 +366,62 @@ async function renderDining(mount, params, ctx) {
   return () => clearInterval(timer);
 }
 
-function askGuests(t) {
+/* Nothing at all rather than "0 guests": nobody was asked. */
+const guestsText = (n) => (!Number(n) ? '' : Number(n) === 1 ? tr('1 guest') : tr('{n} guests', { n: Number(n) }));
+
+const askWaiter = () => settingBool('dining.ask_waiter', false);
+
+/** The people who wait at tables first, then everybody else. */
+async function waiterSelect(current) {
+  const people = await staffNames();
+  const first = people.filter((p) => p.role === 'WAITER');
+  const rest = people.filter((p) => p.role !== 'WAITER');
+  const opt = (p) => el('option', { value: p.user_id, text: p.full_name });
+  const me = (store.user && store.user.user_id) || '';
+  const has = (id) => people.some((p) => p.user_id === id);
+  const start = has(current) ? current : first.some((p) => p.user_id === me) ? me : '';
+  const box = el('select', { class: 'input' }, [
+    /* Left for the counter to choose. Putting the first name in the list
+       there gave every table to whoever comes first in the alphabet. */
+    start ? null : el('option', { value: '', text: tr('Choose a waiter') }),
+    first.length ? el('optgroup', { label: tr('Waiters') }, first.map(opt)) : null,
+    rest.length ? el('optgroup', { label: tr('Other staff') }, rest.map(opt)) : null
+  ]);
+  box.value = start;
+  return { box, name: () => (people.find((p) => p.user_id === box.value) || {}).full_name || '' };
+}
+
+/** How many, and who is looking after them. Null if it was called off. */
+async function askGuests(t) {
+  const guests = Math.max(1, Number(t.capacity) || 2);
+  let n = Math.min(guests, 4);
+  const waiter = askWaiter() ? await waiterSelect(t.waiter_user_id) : null;
   return new Promise((resolve) => {
-    const guests = input({ type: 'number', min: '1', class: 'input input--num input--big',
-                           value: String(t.capacity || 2) });
+    /* One tap for the usual table; a keyboard for the wedding party. */
+    const other = input({ type: 'number', inputmode: 'numeric', min: '1', max: '99',
+                          class: 'input', placeholder: tr('More than 6: type it here') });
+    const row = el('div', { class: 'guests' });
+    const draw = () => {
+      clear(row);
+      for (let i = 1; i <= 6; i++) {
+        row.appendChild(el('button', { class: `guest${n === i && !other.value ? ' is-on' : ''}`, type: 'button',
+                                       text: String(i), onClick: () => { n = i; other.value = ''; draw(); } }));
+      }
+    };
+    draw();
+    other.addEventListener('input', draw);
     modal({
-      title: `${t.table_name} \u00B7 ${tr('how many guests?')}`, width: '340px',
-      body: el('div', {}, [field(tr('Guests'), guests)]),
+      title: `${t.table_name} \u00B7 ${tr('how many guests?')}`, width: '380px',
+      body: el('div', {}, [row, el('div', { class: 'mt-2' }, [other]),
+        waiter ? el('div', { class: 'mt-4' }, [field(tr('Waiter'), waiter.box)]) : null]),
       onClose: (v) => { if (v !== true) resolve(null); },
       actions: [
         { label: tr('Cancel'), class: 'btn--ghost', onClick: (c) => { c(null); resolve(null); } },
         { label: tr('Start order'), class: 'btn--primary', onClick: (c) => {
-            c(true); resolve(Number(guests.value) || 1);
+            c(true);
+            resolve({ guests: Number(other.value) || n,
+                      waiter_user_id: waiter ? waiter.box.value : '',
+                      waiter_name: waiter ? waiter.name() : '' });
           } }
       ]
     });
@@ -312,7 +450,8 @@ async function orderScreen(t, onClose) {
   let orderTypes = [];
   /* A table means dine-in. Anything else starts as whatever opened it. */
   let orderType = t.order_type || (t.table_id ? 'DINE_IN' : 'TAKEAWAY');
-  const delivery = { name: '', address: '', rider: '', mobile: '' };
+  const delivery = { name: t.customer_name || '', address: t.delivery_address || '',
+                     rider: t.delivery_rider || '', mobile: t.customer_mobile || '' };
   const draft = [];
 
   const search = input({ placeholder: tr('Search the menu...') });
@@ -362,6 +501,10 @@ async function orderScreen(t, onClose) {
         el('span', { class: 'ordbar__name', text: t.table_name }),
         el('span', { class: 'ordbar__sub', id: 'ord-sub' })
       ]),
+      t.table_id && askWaiter() ? el('button', {
+        class: 'ordbar__waiter', type: 'button', id: 'ord-waiter',
+        onClick: () => changeWaiter()
+      }, [icon('user', 14), el('span', { text: t.waiter_name || tr('Waiter') })]) : null,
       stepRow,
       el('div', { class: 'spacer' }),
       el('div', { class: 'ordbar__total' }, [
@@ -387,6 +530,28 @@ async function orderScreen(t, onClose) {
     ])
   ]);
   const sheet = cartSheet(cartNode, { title: () => t.table_name });
+
+  async function changeWaiter() {
+    const pick = await waiterSelect(t.waiter_user_id);
+    modal({
+      title: tr('Waiter for {name}', { name: t.table_name }), width: '360px',
+      body: field(tr('Waiter'), pick.box),
+      actions: [
+        { label: tr('Cancel'), class: 'btn--ghost' },
+        { label: tr('Save'), class: 'btn--primary', onClick: async (close) => {
+            t.waiter_user_id = pick.box.value;
+            t.waiter_name = pick.name();
+            panel.querySelector('#ord-waiter span').textContent = t.waiter_name;
+            close(true);
+            try {
+              await api.request('table_set_status', { table_id: t.table_id,
+                status: String(t.status) === 'FREE' ? 'OCCUPIED' : t.status,
+                waiter_user_id: t.waiter_user_id });
+            } catch (err) { toastErr(err.message); }
+          } }
+      ]
+    });
+  }
 
   let unregister = () => {};
   function closePanel() {
@@ -564,7 +729,7 @@ async function orderScreen(t, onClose) {
     }
   }
 
-  function deliveryDialog() {
+  async function deliveryDialog() {
     const def = orderTypes.find((x) => x.key === orderType);
     const wantsAddress = !!(def && def.needs_address);
 
@@ -576,7 +741,7 @@ async function orderScreen(t, onClose) {
     const mob = input({ value: delivery.mobile, inputmode: 'tel', autocomplete: 'tel' });
     const addr = el('textarea', { class: 'input', rows: 3 });
     addr.value = delivery.address;
-    const rider = input({ value: delivery.rider });
+    const rider = wantsAddress ? await riderPicker(delivery.rider) : null;
 
     modal({
       title: wantsAddress ? tr('Delivery details') : tr('Customer'), width: '440px',
@@ -586,7 +751,7 @@ async function orderScreen(t, onClose) {
         field(tr('Customer mobile'), mob),
         wantsAddress ? field(tr('Address'), addr,
                              { hint: tr('Where the order has to reach.') }) : null,
-        wantsAddress ? field(tr('Rider'), rider, { hint: tr('Optional.') }) : null
+        rider ? rider.node : null
       ]),
       actions: [
         { label: tr('Cancel'), class: 'btn--ghost', value: false },
@@ -600,7 +765,7 @@ async function orderScreen(t, onClose) {
             delivery.name = custName.value.trim();
             delivery.mobile = mob.value.trim();
             delivery.address = wantsAddress ? addr.value.trim() : delivery.address;
-            delivery.rider = wantsAddress ? rider.value.trim() : delivery.rider;
+            delivery.rider = rider ? rider.value() : delivery.rider;
             drawTypes();
             close(true);
           } }
@@ -739,8 +904,12 @@ async function orderScreen(t, onClose) {
   }
 
   function addDraft(m) {
-    const variants = parseJson(m.variants_json, []);
-    if (variants.length) { variantDialog(m, variants, pushDraft); return; }
+    /* The server sends them opened out. This read the packed column the
+       database keeps, which never leaves it, so Half and Full were on the
+       menu and could not be ordered. */
+    const variants = Array.isArray(m.variants) ? m.variants : [];
+    const addons = Array.isArray(m.addons) ? m.addons : [];
+    if (variants.length || addons.length) { choicesDialog(m, variants, addons, pushDraft); return; }
     pushDraft({ item_id: m.item_id, code: m.code, name: m.name, qty: 1,
                 price: Number(m.price) || 0, variant: '', addons: [], notes: '',
                 gst_rate: Number(m.gst_rate) || 0, station: m.station || '' });
@@ -748,7 +917,8 @@ async function orderScreen(t, onClose) {
 
   function pushDraft(line) {
     const same = draft.find((d) => d.item_id === line.item_id
-                                && d.variant === line.variant && !d.notes && !line.notes);
+                                && d.variant === line.variant && !d.notes && !line.notes
+                                && JSON.stringify(d.addons || []) === JSON.stringify(line.addons || []));
     if (same) same.qty = round2(same.qty + line.qty);
     else draft.push(line);
     drawDraft();
@@ -763,8 +933,9 @@ async function orderScreen(t, onClose) {
     draft.forEach((line, index) => {
       draftBox.appendChild(el('div', { class: 'line' }, [
         el('div', { class: 'line__name',
-                    text: line.name + (line.variant ? ` (${line.variant})` : '') }),
-        el('div', { class: 'line__amt', text: money(round2(line.qty * line.price)) }),
+                    text: line.name + (line.variant ? ` (${line.variant})` : '')
+                          + (line.addons || []).map((a) => ` + ${a.name}`).join('') }),
+        el('div', { class: 'line__amt', text: money(round2(line.qty * unitPrice(line))) }),
         el('button', { class: 'line__edit', type: 'button',
                        onClick: () => noteDialog(line, drawDraft) }, [
           line.notes ? el('span', { class: 'kot-line__note', text: line.notes }) : null,
@@ -805,10 +976,11 @@ async function orderScreen(t, onClose) {
       const left = line.remaining_qty === undefined ? Number(line.qty) || 0
                                                     : Number(line.remaining_qty) || 0;
       runningBox.appendChild(el('div', { class: `line${line.pending ? ' line--pending' : ''}` }, [
-        el('div', { class: 'line__name', text: line.name }),
-        el('div', { class: 'line__amt', text: money(round2(left * line.price)) }),
+        el('div', { class: 'line__name', text: line.name + (line.variant ? ` (${line.variant})` : '')
+                                               + (line.addons || []).map((a) => ` + ${a.name}`).join('') }),
+        el('div', { class: 'line__amt', text: money(round2(left * unitPrice(line))) }),
         el('div', { class: 'line__meta' }, [
-          el('span', { text: `${fmtQty(left)} \u00D7 ${money(line.price)}` }),
+          el('span', { text: `${fmtQty(left)} \u00D7 ${money(unitPrice(line))}` }),
           line.status ? badge(statusLabel(line.status),
                               line.status === 'READY' ? 'ok' : 'warn') : null
         ])
@@ -839,7 +1011,7 @@ async function orderScreen(t, onClose) {
       const bits = [];
       if (orderType) bits.push(typeName(orderType));
       if (kots.length) bits.push(tr('{n} KOT', { n: kots.length }));
-      if (Number(t.guest_count) > 0) bits.push(tr('{n} guests', { n: t.guest_count }));
+      if (Number(t.guest_count) > 0) bits.push(guestsText(t.guest_count));
       sub.textContent = bits.join('  \u00B7  ');
     }
     drawSteps();
@@ -874,7 +1046,7 @@ async function orderScreen(t, onClose) {
     sheet.update({
       count: draft.length || openLines.length,
       total: hasDraft
-        ? round2(draft.reduce((sum, d) => sum + d.qty * d.price, 0)) : owed,
+        ? round2(draft.reduce((sum, d) => sum + d.qty * unitPrice(d), 0)) : owed,
       next: hasDraft
         ? { label: tr('Send KOT'), disabled: !can('kot_create'), onClick: sendKot }
         : { label: tr('Settle / Bill'), disabled: !canSettle, onClick: settle }
@@ -939,6 +1111,7 @@ async function orderScreen(t, onClose) {
       table_id: t.table_id || '',
       order_type: orderType,
       guest_count: t.guest_count || 0,
+      waiter_user_id: t.waiter_user_id || '',
       delivery_address: delivery.address,
       delivery_rider: delivery.rider,
       delivery_mobile: delivery.mobile,
@@ -1013,24 +1186,46 @@ async function orderScreen(t, onClose) {
   takeFocus(search);
 }
 
-function parseJson(raw, fallback) {
-  if (!raw) return fallback;
-  if (typeof raw === 'object') return raw;
-  try { return JSON.parse(raw); } catch (err) { return fallback; }
+/** One of a line, with everything that was added to it. */
+function unitPrice(line) {
+  return round2((Number(line.price) || 0)
+    + (line.addons || []).reduce((n, a) => n + (Number(a.price) || 0), 0));
 }
 
-function variantDialog(m, variants, onPick) {
-  const body = el('div', { class: 'stack--tight' },
-    variants.map((v) => el('button', {
-      class: 'btn btn--ghost btn--block', style: 'justify-content:space-between',
-      onClick: () => {
-        dialog.close(true);
-        onPick({ item_id: m.item_id, code: m.code, name: m.name, qty: 1,
-                 price: Number(v.price) || 0, variant: v.name, addons: [], notes: '',
-                 gst_rate: Number(m.gst_rate) || 0, station: m.station || '' });
-      }
-    }, [el('span', { text: v.name }), el('span', { text: money(v.price) })])));
-  const dialog = modal({ title: m.name, body, width: '380px' });
+/** Half or full, and what goes on top. */
+function choicesDialog(m, variants, addons, onPick) {
+  let chosen = variants.length ? variants[0] : null;
+  const extra = new Set();
+  const add = el('button', { class: 'btn btn--primary btn--lg btn--block mt-4', type: 'button',
+    onClick: () => {
+      dialog.close(true);
+      onPick({ item_id: m.item_id, code: m.code, name: m.name, qty: 1,
+               price: Number(chosen ? chosen.price : m.price) || 0, variant: chosen ? chosen.name : '',
+               addons: addons.filter((a) => extra.has(a.name)), notes: '',
+               gst_rate: Number(m.gst_rate) || 0, station: m.station || '' });
+    } });
+  const body = el('div', {});
+  const draw = () => {
+    clear(body);
+    if (variants.length) {
+      body.appendChild(el('div', { class: 'choices' }, variants.map((v) => el('button', {
+        class: `choice${chosen === v ? ' is-on' : ''}`, type: 'button', onClick: () => { chosen = v; draw(); }
+      }, [el('span', { text: v.name }), el('strong', { text: money(v.price) })]))));
+    }
+    if (addons.length) {
+      body.appendChild(el('p', { class: 'field__label mt-4', text: tr('Add to it') }));
+      body.appendChild(el('div', { class: 'choices' }, addons.map((a) => el('button', {
+        class: `choice${extra.has(a.name) ? ' is-on' : ''}`, type: 'button',
+        onClick: () => { if (extra.has(a.name)) extra.delete(a.name); else extra.add(a.name); draw(); }
+      }, [el('span', { text: a.name }), el('strong', { text: `+ ${money(a.price)}` })]))));
+    }
+    const total = (Number(chosen ? chosen.price : m.price) || 0)
+      + addons.filter((a) => extra.has(a.name)).reduce((n, a) => n + (Number(a.price) || 0), 0);
+    add.textContent = tr('Add \u00B7 {amount}', { amount: money(total) });
+    body.appendChild(add);
+  };
+  draw();
+  const dialog = modal({ title: m.name, body, width: '400px' });
 }
 
 function noteDialog(line, redraw) {
@@ -1161,7 +1356,7 @@ function settleDialog(orderId, t, openLines, onDone, known) {
   /* Set once the dialog has been taken off screen, so a refusal arriving
      afterwards knows to speak through a toast instead of an error line
      nobody can see. */
-  let closed = false;
+  let closed = false, saving = null;
   const mode = select([
     { value: 'FULL', label: tr('Whole bill') },
     { value: 'ITEMS', label: tr('Split by item') },
@@ -1380,14 +1575,16 @@ function settleDialog(orderId, t, openLines, onDone, known) {
             const pending = api.request('dining_settle', payload);
             closed = true;
             close(true);
-            toastOk(tr('Settling the table\u2026'));
+            saving = toastOk(tr('Settling the table\u2026'));
             onDone();
             const result = await pending;
+            saving();
             toastOk(tr('Bill created: {no}', { no: (result.bill && result.bill.invoice_no) || '' }));
-            if (settingBool('pos.auto_print', true)) openPrint(result);
+            if (settingBool('pos.auto_print', true)) openPrint(result, { auto: true });
             onDone();
             return;
           } catch (err) {
+            if (saving) saving();
             if (err instanceof ApiError && err.isQueued) {
               if (!closed) close(true);
               toastWarn(err.message); onDone(); return;
@@ -1468,7 +1665,7 @@ async function renderKds(mount, params, ctx) {
   let timer = null;
 
   const board = el('div', { class: 'kds mt-4' });
-  const counts = el('div', { class: 'grid grid--stats mb-3' });
+  const counts = el('div', { class: 'grid grid--stats grid--four mb-3' });
   const stationRow = el('div', { class: 'pos__cats', style: 'border-radius:11px' });
 
   function drawStations() {
@@ -1537,16 +1734,31 @@ async function renderKds(mount, params, ctx) {
   return () => { clearInterval(timer); if (typeof offWrote === 'function') offWrote(); };
 }
 
+function typeLabel(type) {
+  return { DINE_IN: tr('Dine-in'), TAKEAWAY: tr('Takeaway'), DELIVERY: tr('Delivery'),
+           COUNTER: tr('Counter') }[type] || '';
+}
+
 function ticketCard(k, onChange) {
   const status = String(k.status || 'NEW');
   const next = status === 'NEW' ? 'PREPARING' : (status === 'PREPARING' ? 'READY' : '');
   const nextLabel = status === 'NEW' ? tr('Start cooking')
                   : (status === 'PREPARING' ? tr('Mark ready') : tr('Served'));
 
+  /* Where the food goes is what the kitchen calls out, so it leads; the
+     ticket number is for finding the ticket. */
+  const place = k.table_id ? tr('Table {name}', { name: k.table_name })
+    : k.order_token ? `${k.order_type === 'DELIVERY' ? tr('Delivery') : tr('Takeaway')} ${k.order_token}`
+      : (k.table_name || typeLabel(k.order_type));
+  const under = [k.kot_no, k.table_id ? k.section_name : k.customer_name, k.waiter_name,
+                 Number(k.kot_round) > 1 ? tr('Round {n}', { n: k.kot_round }) : ''].filter(Boolean);
+
   return el('div', { class: `kot-card is-${status}${k.is_late ? ' is-late' : ''}` }, [
     el('div', { class: 'kot-card__head' }, [
-      el('span', { class: 'kot-card__no', text: k.kot_no || '' }),
-      el('span', { class: 'faint', text: k.table_name || k.order_type || '' }),
+      el('div', { class: 'kot-card__where' }, [
+        el('span', { class: 'kot-card__table', text: place }),
+        el('span', { class: 'kot-card__no', text: under.join('  \u00B7  ') })
+      ]),
       el('span', { class: 'kot-card__age',
                    text: humanDuration(k.waiting_minutes || 0) })
     ]),
@@ -1556,20 +1768,37 @@ function ticketCard(k, onChange) {
           el('span', { class: 'kot-line__qty', text: fmtQty(i.qty) }),
           el('span', { text: i.name + (i.variant ? ` (${i.variant})` : '') })
         ]),
+        ...(i.addons || []).map((a) => el('div', { class: 'kot-line__note', text: `+ ${a.name || a}` })),
         (i.note || i.notes) ? el('div', { class: 'kot-line__note', text: `** ${i.note || i.notes}` }) : null
       ]))),
     el('div', { class: 'kot-card__foot' }, [
       next && can('kot_set_status') ? el('button', {
         class: 'btn btn--primary btn--sm btn--block', text: nextLabel,
-        onClick: async () => {
+        onClick: async (ev) => {
+          /* The ticket moves on under the cook's finger; the server hears
+             about it behind. */
+          const was = k.status;
+          const card = ev.currentTarget.closest('.kot-card');
+          k.status = next;
+          const moved = ticketCard(k, onChange);
+          if (card) card.replaceWith(moved);
           try {
             await api.request('kot_set_status', { kot_id: k.kot_id, status: next });
             onChange();
-          } catch (err) { toastErr(err.message); }
+          } catch (err) {
+            k.status = was;
+            moved.replaceWith(ticketCard(k, onChange));
+            toastErr(err.message);
+          }
         }
       }) : el('span', { class: 'faint', text: tr('Ready') }),
-      el('button', { class: 'btn btn--sm', title: tr('Print'), onClick: () => printKot(k) },
-         [icon('print', 14)])
+      el('button', { class: 'btn btn--sm', type: 'button',
+                     onClick: (ev) => {
+                       const btn = ev.currentTarget;
+                       btn.disabled = true;
+                       Promise.resolve(printKot(k)).finally(() => { btn.disabled = false; });
+                     } },
+         [icon('print', 14), tr('Print')])
     ])
   ]);
 }
@@ -1579,136 +1808,240 @@ function ticketCard(k, onChange) {
  * ==================================================================== */
 
 /* ======================================================================
- * Deliveries - the rider's screen
+ * Deliveries - the rider's screen, and the counter's
  * ----------------------------------------------------------------------
- * One list, big rows, three things on each: where it goes, who it is for,
- * and the one button that is next. A rider is holding a phone in one hand
- * and a bag in the other, usually outside, often in the dark.
+ * One day at a time, one row to an order, and on each row the button that
+ * is next. A rider is holding a phone in one hand and a bag in the other,
+ * usually outside, often in the dark. The counter sees the same list with
+ * the two things a rider cannot do: say the food is ready when there is no
+ * kitchen screen to say it, and call an order off.
  * ==================================================================== */
 
+const DELIVERY_STAGES = () => [
+  ['', tr('All')], ['COOKING', tr('Cooking')], ['READY', tr('Ready')],
+  ['OUT', tr('Out')], ['DELIVERED', tr('Delivered')], ['CANCELLED', tr('Cancelled')]
+];
+
 async function renderDeliveries(mount, params, ctx) {
-  const list = el('div', { class: 'stack' });
-  /* Four numbers a rider glances at, not four cards they scroll past. */
-  const counts = el('div', { class: 'deliv-counts' });
-  const onlyMine = el('input', { type: 'checkbox', class: 'switch__input' });
-  onlyMine.checked = ctx.role === 'DELIVERY';
-
-  const head = el('div', { class: 'btn-row mb-3' }, [
-    el('label', { class: 'check' }, [
-      onlyMine, el('span', { text: tr('Only mine') })
-    ]),
-    el('button', { class: 'btn', text: tr('Refresh'), onClick: () => load() })
-  ]);
-  mount.append(counts, head, list);
-  onlyMine.addEventListener('change', () => load());
-
+  staffNames().catch(() => {});
+  const rider = ctx.role === 'DELIVERY';
+  let day = todayStr();
+  let stage = '';
+  let data = null;
   let timer = null;
-  await load();
-  /* The kitchen marks things ready while the rider is out; the list has
-     to notice without being asked. */
-  timer = setInterval(() => load().catch(() => {}), 20000);
 
-  async function load() {
-    let data;
+  const list = el('div', { class: 'stack' });
+  const stages = el('div', { class: 'chips deliv-stages' });
+  const days = el('div', { class: 'deliv-days' });
+  const onlyMine = el('input', { type: 'checkbox' });
+  onlyMine.checked = rider;
+  onlyMine.addEventListener('change', () => load());
+  const picked = input({ type: 'date', max: todayStr(), 'aria-label': tr('Date') });
+  picked.value = day;
+  picked.addEventListener('change', () => { if (picked.value) setDay(picked.value); });
+
+  function setDay(d) { day = d; stage = ''; picked.value = d; drawDays(); load(true); }
+  function drawDays() {
+    const today = todayStr(), before = addDays(today, -1);
+    const mk = (label, d) => el('button', { class: `chip${day === d ? ' is-on' : ''}`, type: 'button',
+                                            text: label, onClick: () => setDay(d) });
+    clear(days).append(mk(tr('Today'), today), mk(tr('Yesterday'), before), picked);
+  }
+
+  ctx.setActions([
+    el('button', { class: 'btn btn--sm', title: tr('Refresh'), 'aria-label': tr('Refresh'),
+                   onClick: () => load() }, [icon('refresh', 15)])
+  ]);
+  mount.append(days, stages,
+    rider ? el('label', { class: 'check mb-3' }, [onlyMine, el('span', { text: tr('Only mine') })]) : el('span'),
+    list);
+  drawDays();
+  await load(true);
+  /* The kitchen marks things ready while the rider is out; the list has
+     to notice without being asked. A day that is over does not change. */
+  timer = setInterval(() => { if (day === todayStr()) load().catch(() => {}); }, 20000);
+
+  async function load(fresh) {
+    if (fresh) clear(list).appendChild(spinner());
+    const asked = day;
     try {
-      data = await api.request('delivery_list', { mine_only: onlyMine.checked });
+      const got = await api.request('delivery_list', { date: day, mine_only: onlyMine.checked },
+                                    { quiet: !fresh });
+      if (asked !== day) return;
+      data = got;
     } catch (err) {
-      clear(list).appendChild(el('p', { class: 'banner banner--err', text: err.message }));
+      if (fresh || !data) clear(list).appendChild(el('p', { class: 'banner banner--err', text: err.message }));
       return;
     }
-    const c = data.counts || {};
-    clear(counts).append(
-      stat(tr('Cooking'), c.COOKING || 0),
-      stat(tr('Ready to pick up'), c.READY || 0),
-      stat(tr('Out for delivery'), c.OUT || 0),
-      stat(tr('Delivered'), c.DELIVERED || 0)
-    );
+    draw();
+  }
 
-    clear(list);
-    /* Every other screen reads its rows through a helper that tolerates
-       an answer without them. This one went straight for .length, so a
-       reply of any other shape - an older server, a partial failure, a
-       cached answer - took the screen out with a type error instead of
-       showing an empty day. */
+  function draw() {
     const orders = Array.isArray(data.orders) ? data.orders : [];
-    if (!orders.length) {
-      list.appendChild(emptyState(tr('No deliveries today.'),
+    const counts = data.counts || {};
+    clear(stages);
+    for (const [key, label] of DELIVERY_STAGES()) {
+      const n = key ? Number(counts[key]) || 0 : orders.length;
+      if (key && !n && stage !== key) continue;
+      stages.appendChild(el('button', {
+        class: `chip${stage === key ? ' is-on' : ''}`, type: 'button',
+        onClick: () => { stage = key; draw(); }
+      }, [el('span', { text: label }), el('span', { class: 'chip__n', text: String(n) })]));
+    }
+    /* What still has to be done first, what is over underneath it. */
+    const over = (o) => o.status === 'DELIVERED' || o.status === 'CANCELLED';
+    const shown = orders.filter((o) => !stage || o.status === stage).sort((a, b) => over(a) - over(b));
+    clear(list);
+    if (!shown.length) {
+      list.appendChild(emptyState(day === todayStr() ? tr('No deliveries today.') : tr('No deliveries on this day.'),
         tr('Orders with an address on them show up here.')));
       return;
     }
-    for (const o of orders) list.appendChild(row(o, data.me));
+    for (const o of shown) list.appendChild(row(o));
   }
 
-  function stat(label, n) {
-    return el('div', { class: `deliv-count${n ? ' is-live' : ''}` }, [
-      el('span', { class: 'deliv-count__n', text: String(n) }),
-      el('span', { class: 'deliv-count__label', text: label })
-    ]);
-  }
-
-  function row(o, me) {
-    const ready = o.status === 'READY';
-    const out = o.status === 'OUT';
-    const done = o.status === 'DELIVERED';
+  function row(o) {
+    const me = data.me;
+    const done = o.status === 'DELIVERED', off = o.status === 'CANCELLED';
     const mine = o.rider && o.rider === me;
+    const button = (label, cls, act) => el('button', { class: `btn ${cls}`, type: 'button', text: label, onClick: act });
 
-    const act = done
-      ? el('span', { class: 'badge badge--ok', text: tr('Delivered') })
-      : out
-        ? el('button', { class: 'btn btn--primary btn--lg',
-                         text: mine ? tr('Delivered') : tr('Mark delivered'),
-                         onClick: (ev) => move(ev, 'delivery_done', o) })
-        : el('button', { class: 'btn btn--primary btn--lg', text: tr('Pick up'),
-                         disabled: !ready,
-                         title: ready ? '' : tr('The kitchen has not finished it yet.'),
-                         onClick: (ev) => move(ev, 'delivery_take', o) });
+    const next = [];
+    if (o.status === 'COOKING' && !rider && can('delivery_set_status')) {
+      next.push(button(tr('Food is ready'), 'btn--primary', (ev) => move(ev, o, { status: 'READY' })));
+    }
+    if (o.status === 'COOKING' && rider) next.push(el('span', { class: 'faint', text: tr('The kitchen has not finished it yet.') }));
+    if (o.status === 'READY') {
+      next.push(rider ? button(tr('Pick up'), 'btn--primary', (ev) => move(ev, o, { status: 'OUT' }))
+                      : button(tr('Give to rider'), 'btn--primary', () => riderDialog(o)));
+    }
+    if (o.status === 'OUT' && (!rider || mine)) {
+      next.push(button(tr('Delivered'), 'btn--primary', (ev) => move(ev, o, { status: 'DELIVERED' })));
+    }
+    const more = [];
+    if (o.customer_mobile && !off) {
+      more.push(el('a', { class: 'btn', href: `tel:${o.customer_mobile}` }, [icon('phone', 15), tr('Call')]));
+    }
+    if (!o.billed && !off && can('dining_settle')) {
+      more.push(button(tr('Bill'), '', (ev) => billOrder(ev, o)));
+    }
+    if (!done && !off && !rider && can('delivery_cancel')) {
+      more.push(button(tr('Cancel'), 'btn--quietred', () => cancelDialog(o)));
+    }
 
-    return el('div', { class: `deliv${done ? ' deliv--done' : ''}` }, [
+    const times = [[tr('Ordered'), o.placed_at], [tr('Left'), o.out_at], [tr('Delivered'), o.delivered_at]]
+      .filter(([, at]) => at).map(([word, at]) => `${word} ${fmtTime(at)}`).join('  \u00B7  ');
+
+    return el('div', { class: `deliv is-${o.status}` }, [
       el('div', { class: 'deliv__main' }, [
         el('div', { class: 'deliv__top' }, [
-          el('span', { class: 'deliv__token',
-                       text: o.order_token || o.kot_no || '' }),
-          badge(stageWord(o.status), done ? 'ok' : out ? 'warn' : ready ? 'ok' : 'muted'),
-          o.rider ? el('span', { class: 'deliv__rider',
-                                 text: tr('with {name}', { name: o.rider }) }) : null
+          el('span', { class: 'deliv__token', text: o.order_token || o.kot_no || '' }),
+          badge(stageWord(o.status), off ? 'err' : done || o.status === 'READY' ? 'ok' : 'warn'),
+          el('strong', { class: 'deliv__amt', text: money(o.amount) })
         ]),
+        el('div', { class: 'deliv__who', text: [o.customer_name, prettyMobile(o.customer_mobile)].filter(Boolean).join('  \u00B7  ') }),
         el('div', { class: 'deliv__addr', text: o.address || tr('No address on this order') }),
-        el('div', { class: 'deliv__meta', text: [
-          o.customer_name, prettyMobile(o.customer_mobile),
-          o.item_count === 1 ? tr('1 item') : tr('{n} items', { n: o.item_count }),
-          money(o.amount)
-        ].filter(Boolean).join('  \u00B7  ') })
+        el('div', { class: 'deliv__items', text: (o.items || []).map((i) => `${fmtQty(i.qty)} \u00D7 ${i.name}`).join(', ') }),
+        el('div', { class: 'deliv__meta', text: [times, o.rider ? tr('with {name}', { name: o.rider }) : ''].filter(Boolean).join('  \u00B7  ') }),
+        off && o.cancel_reason ? el('div', { class: 'deliv__why', text: tr('Cancelled: {why}', { why: o.cancel_reason }) }) : null
       ]),
-      el('div', { class: 'deliv__act' }, [
-        o.customer_mobile
-          ? el('a', { class: 'btn', href: `tel:${o.customer_mobile}`, text: tr('Call') })
-          : null,
-        act
-      ])
+      next.length || more.length ? el('div', { class: 'deliv__act' }, [
+        ...next, more.length ? el('div', { class: 'deliv__more' }, more) : null
+      ]) : null
     ]);
   }
 
   function stageWord(status) {
-    if (status === 'DELIVERED') return tr('Delivered');
-    if (status === 'OUT') return tr('Out for delivery');
-    if (status === 'READY') return tr('Ready to pick up');
-    return tr('Cooking');
+    return { DELIVERED: tr('Delivered'), OUT: tr('Out for delivery'), READY: tr('Ready to pick up'),
+             CANCELLED: tr('Cancelled') }[status] || tr('Cooking');
   }
 
-  async function move(ev, action, o) {
-    const btn = ev.currentTarget;
-    const was = btn.textContent;
-    btn.disabled = true;
-    btn.textContent = tr('\u2026');
+  async function move(ev, o, what) {
+    const btn = ev && ev.currentTarget;
+    if (btn) { btn.disabled = true; btn.classList.add('is-busy'); }
+    /* The row moves on now; if the server says no, the next load puts it
+       back and says why. */
+    const was = Object.assign({}, o);
+    Object.assign(o, { status: what.status, rider: what.rider || (what.status === 'OUT' && rider ? data.me : o.rider) });
+    recount();
     try {
-      const res = await api.request(action, { kot_id: o.kot_id });
-      toastOk(res && res.message ? res.message : tr('Done.'));
-      await load();
+      await api.request('delivery_set_status', Object.assign({ order_id: o.order_id }, what));
+      load();
     } catch (err) {
+      Object.assign(o, was);
+      recount();
       toastErr(err.message);
-      btn.disabled = false;
-      btn.textContent = was;
     }
+  }
+  function recount() {
+    const c = {};
+    for (const o of data.orders) c[o.status] = (c[o.status] || 0) + 1;
+    data.counts = c;
+    draw();
+  }
+
+  async function riderDialog(o) {
+    const pick = await riderPicker(o.rider);
+    modal({
+      title: tr('Who is taking {no}?', { no: o.order_token || o.kot_no }), width: '400px',
+      body: el('div', {}, [pick.node]),
+      actions: [
+        { label: tr('Cancel'), class: 'btn--ghost' },
+        { label: tr('Send it out'), class: 'btn--primary', onClick: (close) => {
+            const name = pick.value();
+            if (!name) { toastErr(tr('Choose a rider.')); return; }
+            close(true);
+            move(null, o, { status: 'OUT', rider: name });
+          } }
+      ]
+    });
+  }
+
+  async function billOrder(ev, o) {
+    const btn = ev.currentTarget;
+    btn.disabled = true;
+    try {
+      const state = await api.request('order_get', { order_id: o.order_id });
+      if (!state.open_lines || !state.open_lines.length) { toastErr(tr('Nothing left to bill on this order.')); return; }
+      settleDialog(o.order_id, { table_name: o.order_token || tr('Delivery'), order_type: 'DELIVERY',
+                                 customer_name: o.customer_name, customer_mobile: o.customer_mobile },
+                   state.open_lines, () => load());
+    } catch (err) { toastErr(err.message); } finally { btn.disabled = false; }
+  }
+
+  function cancelDialog(o) {
+    const why = input({ placeholder: tr('Why is it cancelled?'), maxlength: '200' });
+    const error = el('div', { class: 'banner banner--err', style: 'display:none' });
+    const manages = ctx.role === 'OWNER' || ctx.role === 'MANAGER';
+    modal({
+      title: tr('Cancel {no}', { no: o.order_token || o.kot_no }), width: '460px',
+      body: el('div', {}, [
+        el('p', { class: 'modal__text', text: `${o.customer_name || tr('Customer')} \u00B7 ${money(o.amount)}` }),
+        field(tr('Reason'), why),
+        el('div', { class: 'chips mt-2' }, [tr('Item not available'), tr('Customer cancelled'),
+          tr('Customer not reachable'), tr('Wrong address'), tr('Ordered twice')].map((word) =>
+          el('button', { class: 'chip', type: 'button', text: word, onClick: () => { why.value = word; } }))),
+        error
+      ]),
+      actions: [
+        { label: tr('Keep the order'), class: 'btn--ghost' },
+        { label: tr('Cancel the order'), class: 'btn--danger', onClick: async (close) => {
+            if (why.value.trim().length < 3) { showErr(error, tr('Say why it is cancelled.')); return; }
+            const payload = { order_id: o.order_id, reason: why.value.trim() };
+            if (!manages) {
+              payload.manager_pin = await pinBox(tr('Manager PIN to cancel this order'));
+              if (!payload.manager_pin) return;
+            }
+            try {
+              const got = await api.request('delivery_cancel', payload);
+              close(true);
+              toastOk(tr('Order cancelled.'));
+              for (const k of got.kots || []) afterCancel(k).catch(() => {});
+              load();
+            } catch (err) { showErr(error, err.message); }
+          } }
+      ]
+    });
   }
 
   return () => { if (timer) clearInterval(timer); };

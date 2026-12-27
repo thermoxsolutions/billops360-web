@@ -11,7 +11,7 @@
 import { CONFIG } from './config.js';
 import { t as tr } from './i18n.js';
 import { ls } from './core.js';
-import { ROUTES } from './routes.js';
+import { ROUTES, SCREEN_GRANTS } from './routes.js';
 
 const subscribers = new Set();
 
@@ -210,8 +210,14 @@ export function canWrite() {
   return state.access.can_write !== false;
 }
 
+/** Work the owner has given this person on top of their role. */
+function grantedTo(action) {
+  const given = (state.user && state.user.granted_screens) || [];
+  return given.some((key) => (SCREEN_GRANTS[key] || []).indexOf(action) > -1);
+}
+
 /** Ek action is user ke liye allowed hai ya nahi (UI gating). */
-export function can(action) {
+export function can(action, { whileLocked = false } = {}) {
   const route = ROUTES[action];
   if (!route) return false;
   if (route.auth === 'none') return true;
@@ -223,14 +229,20 @@ export function can(action) {
   if (state.is_super_admin && !state.tenant) return false;
 
   if (route.module && !hasModule(route.module)) return false;
-  if (route.roles && route.roles.indexOf(store.role) === -1) return false;
-  if (route.write && !canWrite()) return false;
+  if (route.roles && route.roles.indexOf(store.role) === -1 && !grantedTo(action)) return false;
+  if (route.write && !whileLocked && !canWrite()) return false;
 
   /* Read-only Support View: Super Admin tenant ke andar likh nahi sakta */
   if (state.is_super_admin && route.write) return false;
 
   return true;
 }
+
+/**
+ * Whether this is this person's work, leaving aside a trial that has run
+ * out: a shop that has to renew still sees its own screens.
+ */
+export function worksOn(action) { return can(action, { whileLocked: true }); }
 
 /** Jab action allowed nahi hai to kyun - saaf wajah. */
 export function whyNot(action) {
@@ -241,8 +253,8 @@ export function whyNot(action) {
   if (route.module && !hasModule(route.module)) {
     return tr('This module ({module}) is not enabled on your plan.', { module: route.module });
   }
-  if (route.roles && route.roles.indexOf(store.role) === -1) {
-    return tr('Your role ({role}) does not have permission for this.', { role: store.role });
+  if (route.roles && route.roles.indexOf(store.role) === -1 && !grantedTo(action)) {
+    return tr('You are not set up for this. The owner can tick it for you in Settings, Staff.');
   }
   if (state.is_super_admin && route.write) {
     return tr('Support View is read-only - you cannot make changes from here.');
@@ -271,10 +283,14 @@ export function navModules() {
 /* The four looks a shop can pick from. Light and dark are a separate
    choice: every skin works in both. */
 export const SKINS = [
-  { id: 'default',    name: 'Emerald',            blurb: 'The standard look. Suits any trade.' },
-  { id: 'restaurant', name: 'Restaurant',         blurb: 'Warm tones, for dine-in and takeaway.' },
-  { id: 'retail',     name: 'Retail & grocery',   blurb: 'Bright and clean, for the counter.' },
-  { id: 'services',   name: 'Services & parking', blurb: 'Cool and plain, built for a kiosk.' }
+  { id: 'default',    name: 'Green',  dot: '#16804f' },
+  { id: 'retail',     name: 'Blue',   dot: '#2563eb' },
+  { id: 'red',        name: 'Red',    dot: '#d32f2f' },
+  { id: 'restaurant', name: 'Orange', dot: '#d9541e' },
+  { id: 'services',   name: 'Purple', dot: '#6d46ee' },
+  { id: 'teal',       name: 'Teal',   dot: '#0f7a8a' },
+  { id: 'pink',       name: 'Pink',   dot: '#cf3280' },
+  { id: 'gold',       name: 'Gold',   dot: '#e0a526' }
 ];
 
 const defaultPrefs = {

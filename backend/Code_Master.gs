@@ -284,7 +284,8 @@ function createSession_(user, opts) {
     /* Carried on the session so the per-person screen rules cost nothing
        to enforce: without this every single request would read a row
        from the master sheet before it could do anything. */
-    denied_screens: jsonParse_(user.denied_screens, []) || []
+    denied_screens: jsonParse_(user.denied_screens, []) || [],
+    granted_screens: jsonParse_(user.granted_screens, []) || []
   }, APP.CACHE_TTL.SESSION);
 
   return { token: raw, session: session };
@@ -1053,7 +1054,8 @@ function publicUser_(user) {
     status: user.status, has_pin: !!str_(user.pin_hash),
     pin_only: bool_(user.pin_only),
     last_login_at: str_(user.last_login_at),
-    denied_screens: jsonParse_(user.denied_screens, []) || []
+    denied_screens: jsonParse_(user.denied_screens, []) || [],
+    granted_screens: jsonParse_(user.granted_screens, []) || []
   };
 }
 
@@ -1594,12 +1596,49 @@ function api_staffCreate_(payload, ctx) {
        a reset code. */
     user.pin_only = true;
   }
+  if (payload.denied_screens !== undefined) {
+    user.denied_screens = jsonString_(screenList_(payload.denied_screens, deniableScreens_()));
+  }
+  if (payload.granted_screens !== undefined) {
+    user.granted_screens = jsonString_(
+      screenList_(payload.granted_screens, Object.keys(SCREEN_GRANTS)));
+  }
   repo.append(MT.USERS, user);
 
   tenantAudit_(ctx, { module: 'STAFF', action: 'STAFF_CREATE', entity: 'USER',
                       entity_id: user.user_id,
                       new_value: role + ' / ' + (pinOnly ? 'PIN only' : email) });
   return ok_({ user: publicUser_(user) }, {}, str_(payload.full_name) + ' can now sign in.');
+}
+
+/** A list of screens somebody sent, checked against the ones there are. */
+function screenList_(wanted, allowed) {
+  var clean = [];
+  for (var d = 0; d < (wanted || []).length; d++) {
+    var screen = str_(wanted[d]).toUpperCase();
+    if (allowed.indexOf(screen) === -1) {
+      throw appError_(CODE.VALIDATION_ERROR, 'There is no screen called ' + screen + '.');
+    }
+    if (clean.indexOf(screen) === -1) clean.push(screen);
+  }
+  return clean;
+}
+
+/**
+ * ACTION staff_names - who works here, by name and role and nothing else.
+ *
+ * For choosing a waiter at a table or a rider for an order. Any member of
+ * staff may read it: it is what they can see by looking round the shop.
+ */
+function api_staffNames_(payload, ctx) {
+  var users = Repo_Master().query(MT.USERS, function (u) {
+    return str_(u.tenant_id) === ctx.tenant_id && str_(u.status) === 'ACTIVE';
+  });
+  var out = users.map(function (u) {
+    return { user_id: str_(u.user_id), full_name: str_(u.full_name), role: str_(u.role) };
+  });
+  out.sort(function (a, b) { return a.full_name.toLowerCase() < b.full_name.toLowerCase() ? -1 : 1; });
+  return ok_({ staff: out, count: out.length });
 }
 
 function api_staffUpdate_(payload, ctx) {
@@ -1631,24 +1670,31 @@ function api_staffUpdate_(payload, ctx) {
      their role already allows. The owner's own access is not theirs to
      restrict - that would be a way to lock the only full account out of
      its own settings. */
-  if (payload.denied_screens !== undefined) {
+  if (payload.denied_screens !== undefined || payload.granted_screens !== undefined) {
     if (user.role === ROLE.OWNER) {
       throw appError_(CODE.FORBIDDEN, 'The owner always has the whole app.');
     }
-    var wanted = payload.denied_screens || [];
-    var allowed = deniableScreens_();
-    var clean = [];
-    for (var d = 0; d < wanted.length; d++) {
-      var screen = str_(wanted[d]).toUpperCase();
-      if (allowed.indexOf(screen) === -1) {
-        throw appError_(CODE.VALIDATION_ERROR, 'There is no screen called ' + screen + '.');
-      }
-      if (clean.indexOf(screen) === -1) clean.push(screen);
+    if (payload.denied_screens !== undefined) {
+      patch.denied_screens = jsonString_(screenList_(payload.denied_screens, deniableScreens_()));
     }
-    patch.denied_screens = jsonString_(clean);
+    if (payload.granted_screens !== undefined) {
+      patch.granted_screens = jsonString_(
+        screenList_(payload.granted_screens, Object.keys(SCREEN_GRANTS)));
+    }
     /* The rule rides on the session, so an open one has to be dropped or
-       the change would not take effect until they next signed in. */
-    revokeUserSessions_(str_(user.user_id));
+       the change would not take effect until they next signed in. Saving
+       a phone number is not a change to it, and used to sign them out
+       all the same. */
+    var before = [jsonString_(jsonParse_(user.denied_screens, []) || []),
+                  jsonString_(jsonParse_(user.granted_screens, []) || [])];
+    if ((patch.denied_screens !== undefined && patch.denied_screens !== before[0])
+        || (patch.granted_screens !== undefined && patch.granted_screens !== before[1])) {
+      revokeUserSessions_(str_(user.user_id));
+      tenantAudit_(ctx, { module: 'STAFF', action: 'ACCESS_CHANGE', entity: 'USER',
+                          entity_id: str_(user.user_id), old_value: before.join(' '),
+                          new_value: (patch.denied_screens || before[0]) + ' '
+                                     + (patch.granted_screens || before[1]) });
+    }
   }
 
   repo.updateRow(MT.USERS, rowNum, patch);

@@ -184,9 +184,17 @@ function dateLocale() {
   }
 }
 
+/** A time from the server. It writes India's clock with no zone on it, and a
+    phone set to another zone read that as its own: five and a half hours
+    out on every bill, and a table that had just sat down shown for hours. */
+export function asDate(value) {
+  return new Date(typeof value === 'string' && /^\d{4}-\d\d-\d\d[T ][\d:.]+$/.test(value)
+    ? `${value.replace(' ', 'T')}+05:30` : value);
+}
+
 export function fmtDate(value) {
   if (!value) return '';
-  const d = new Date(value);
+  const d = asDate(value);
   if (isNaN(d.getTime())) return String(value);
   return new Intl.DateTimeFormat(dateLocale(), {
     timeZone: CONFIG.TIMEZONE, day: '2-digit', month: 'short', year: 'numeric'
@@ -195,7 +203,7 @@ export function fmtDate(value) {
 
 export function fmtTime(value) {
   if (!value) return '';
-  const d = new Date(value);
+  const d = asDate(value);
   if (isNaN(d.getTime())) return String(value);
   return new Intl.DateTimeFormat(dateLocale(), {
     timeZone: CONFIG.TIMEZONE, hour: '2-digit', minute: '2-digit', hour12: true
@@ -204,7 +212,7 @@ export function fmtTime(value) {
 
 export function fmtDateTime(value) {
   if (!value) return '';
-  const d = new Date(value);
+  const d = asDate(value);
   if (isNaN(d.getTime())) return String(value);
   return `${fmtDate(d)}, ${fmtTime(d)}`;
 }
@@ -249,6 +257,16 @@ export function sleep(ms) {
 
 export function download(filename, content, mime = 'application/octet-stream') {
   const blob = content instanceof Blob ? content : new Blob([content], { type: mime });
+  /* A page inside the Android app has nowhere to put a download, and says
+     nothing about it. The app saves it instead. */
+  const app = typeof window !== 'undefined' && window.TX360App;
+  if (app && typeof app.saveFile === 'function') {
+    const reader = new FileReader();
+    reader.onload = () => app.saveFile(filename, blob.type || mime,
+                                       String(reader.result).split(',')[1] || '');
+    reader.readAsDataURL(blob);
+    return;
+  }
   const url = URL.createObjectURL(blob);
   const a = el('a', { href: url, download: filename });
   document.body.appendChild(a);
@@ -286,11 +304,19 @@ function toastHost() {
   return host;
 }
 
-export function toast(message, kind = 'info', ms = 3800) {
+export function toast(message, kind = 'info', ms = 3800, action = null) {
   const node = el('div', { class: `toast toast--${kind}` }, [
     el('span', { class: 'toast__dot' }),
-    el('span', { class: 'toast__msg', text: message })
+    el('span', { class: 'toast__msg', text: message }),
+    action ? el('button', { class: 'toast__act', type: 'button', text: action.label,
+                            onClick: () => action.onClick() }) : null
   ]);
+  /* The same thing said twice is one thing. Three tickets failing on one
+     printer used to stack the same sentence three deep over the screen. */
+  for (const old of toastHost().children) {
+    if (old.querySelector('.toast__msg')
+        && old.querySelector('.toast__msg').textContent === String(message)) old.remove();
+  }
   toastHost().appendChild(node);
   requestAnimationFrame(() => node.classList.add('is-in'));
   const kill = () => {
@@ -325,7 +351,7 @@ export function busy(button, isBusy, labelWhenBusy) {
 
 export const toastOk = (m) => toast(m, 'ok');
 export const toastErr = (m) => toast(m, 'err', 5200);
-export const toastWarn = (m) => toast(m, 'warn', 4600);
+export const toastWarn = (m, ms = 4600) => toast(m, 'warn', ms);
 
 /* ======================================================================
  * 5. Modal / confirm / prompt

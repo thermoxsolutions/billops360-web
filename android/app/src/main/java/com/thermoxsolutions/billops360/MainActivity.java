@@ -3,22 +3,30 @@ package com.thermoxsolutions.billops360;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.MediaStore;
 import android.view.KeyEvent;
 import android.view.View;
+import android.webkit.DownloadListener;
 import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * BillOps360 on Android.
+ * TX360 on Android.
  *
  * The shop is the web application, loaded from where it already lives.
  * It is not copied in here, and that is the point: a change pushed to the
@@ -35,6 +43,12 @@ public class MainActivity extends Activity {
     private static final String HOME = "https://thermoxsolutions.github.io/billops360-web/";
 
     private WebView web;
+
+    /* The page is waiting for a picture, and where the camera was told to
+       put one. */
+    private static final int PICK = 7;
+    private ValueCallback<Uri[]> waiting;
+    private Uri photo;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -61,10 +75,26 @@ public class MainActivity extends Activity {
 
         /* The printer bridge. The name is what the web side looks for to
            know it is running in here rather than in a browser. */
-        web.addJavascriptInterface(new BtBridge(), "BillOpsBT");
+        web.addJavascriptInterface(new BtBridge(web), "BillOpsBT");
+        web.addJavascriptInterface(new AppBridge(this, web), "TX360App");
 
-        /* Everything stays in this window; nothing opens a browser. */
-        web.setWebViewClient(new WebViewClient());
+        /* The shop stays in this window. A phone number, a WhatsApp chat,
+           a UPI payment and anybody else's website open in the app that is
+           for them - in here they were an error page over the till. */
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return leaves(request.getUrl(), request.isForMainFrame());
+            }
+        });
+
+        web.setDownloadListener(new DownloadListener() {
+            @Override
+            public void onDownloadStart(String url, String agent, String disposition,
+                                        String mime, long length) {
+                if (url.startsWith("http")) openElsewhere(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            }
+        });
 
         web.setWebChromeClient(new WebChromeClient() {
             @Override
@@ -74,10 +104,104 @@ public class MainActivity extends Activity {
                    asked a second time for the same camera helps nobody. */
                 runOnUiThread(() -> request.grant(request.getResources()));
             }
+
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> answer,
+                                             FileChooserParams wants) {
+                /* A photograph of an item. Without this the button for it
+                   did nothing in here. */
+                if (waiting != null) waiting.onReceiveValue(null);
+                waiting = answer;
+                try {
+                    startActivityForResult(chooser(wants), PICK);
+                    return true;
+                } catch (ActivityNotFoundException err) {
+                    waiting = null;
+                    return false;
+                }
+            }
         });
 
         askForBluetooth();
         web.loadUrl(HOME);
+    }
+
+    /** Whether an address belongs to some other app, and if so, opens it there. */
+    private boolean leaves(Uri uri, boolean wholePage) {
+        String scheme = String.valueOf(uri.getScheme()).toLowerCase();
+        if (scheme.equals("http") || scheme.equals("https")) {
+            String host = String.valueOf(uri.getHost()).toLowerCase();
+            /* The payment page is part of the shop, and so are its frames. */
+            if (!wholePage || host.equals(Uri.parse(HOME).getHost())
+                    || host.equals("razorpay.com") || host.endsWith(".razorpay.com")) return false;
+            openElsewhere(new Intent(Intent.ACTION_VIEW, uri));
+            return true;
+        }
+        if (scheme.equals("about") || scheme.equals("blob") || scheme.equals("data")
+                || scheme.equals("javascript")) return false;
+        try {
+            Intent to = scheme.equals("intent")
+                    ? Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME)
+                    : new Intent(Intent.ACTION_VIEW, uri);
+            /* A page may ask for an app that offers itself to pages, and
+               may not name a private part of one. */
+            to.addCategory(Intent.CATEGORY_BROWSABLE);
+            to.setComponent(null);
+            to.setSelector(null);
+            openElsewhere(to);
+        } catch (Exception err) {
+            android.widget.Toast.makeText(this, "That link does not work here.",
+                    android.widget.Toast.LENGTH_LONG).show();
+        }
+        return true;
+    }
+
+    private void openElsewhere(Intent to) {
+        try {
+            to.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(to);
+        } catch (ActivityNotFoundException err) {
+            android.widget.Toast.makeText(this, "No app on this phone can open that.",
+                    android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** The gallery, with the camera beside it. */
+    private Intent chooser(WebChromeClient.FileChooserParams wants) {
+        Intent files = wants.createIntent();
+        Intent both = Intent.createChooser(files, null);
+        photo = null;
+        boolean pictures = false;
+        for (String type : wants.getAcceptTypes()) {
+            if (type != null && type.startsWith("image")) pictures = true;
+        }
+        if (pictures && checkSelfPermission(Manifest.permission.CAMERA)
+                == PackageManager.PERMISSION_GRANTED) {
+            File dir = new File(getCacheDir(), FileShare.FOLDER);
+            dir.mkdirs();
+            photo = FileShare.uriFor(new File(dir, "photo-" + System.currentTimeMillis() + ".jpg"));
+            Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            camera.putExtra(MediaStore.EXTRA_OUTPUT, photo);
+            camera.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            camera.setClipData(android.content.ClipData.newRawUri("photo", photo));
+            both.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[] { camera });
+        }
+        return both;
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK || waiting == null) return;
+        Uri[] picked = null;
+        if (result == RESULT_OK) {
+            picked = WebChromeClient.FileChooserParams.parseResult(result, data);
+            if ((picked == null || picked.length == 0) && photo != null) picked = new Uri[] { photo };
+        }
+        waiting.onReceiveValue(picked);
+        waiting = null;
+        photo = null;
     }
 
     /**
@@ -95,6 +219,9 @@ public class MainActivity extends Activity {
         } else {
             wanted.add(Manifest.permission.ACCESS_FINE_LOCATION);
         }
+        /* Declared from the first version and never asked for, so scanning a
+           barcode in the app was refused by Android without a word. */
+        wanted.add(Manifest.permission.CAMERA);
 
         List<String> missing = new ArrayList<>();
         for (String one : wanted) {

@@ -287,7 +287,8 @@ CREATE TABLE IF NOT EXISTS "Dining_Sections_Tables" (
   "merged_into",
   "is_active",
   "sort_order",
-  "notes"
+  "notes",
+  "part_of"
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "ux_Dining_Sections_Tables_table_id" ON "Dining_Sections_Tables" ("table_id");
 CREATE INDEX IF NOT EXISTS "ix_Dining_Sections_Tables_status" ON "Dining_Sections_Tables" ("status");
@@ -353,7 +354,9 @@ CREATE TABLE IF NOT EXISTS "KOT_Orders" (
   "idempotency_key",
   "notes",
   "printed_at",
-  "cancel_printed_at"
+  "cancel_printed_at",
+  "out_at",
+  "delivered_at"
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "ux_KOT_Orders_order_id" ON "KOT_Orders" ("order_id");
 CREATE INDEX IF NOT EXISTS "ix_KOT_Orders_kot_id" ON "KOT_Orders" ("kot_id");

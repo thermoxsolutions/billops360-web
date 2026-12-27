@@ -31,6 +31,7 @@ import { openPrint } from './print.js';
 import { onGun, scanOnce, scanSupported } from './scan.js';
 import { billLines, returnDialog } from './returns.js';
 import { stepper, itemTile, applyTillView, viewToggle, cartSheet } from './till.js';
+import { staffNames, riderPicker } from './people.js';
 
 /* ======================================================================
  * Cart state
@@ -175,6 +176,7 @@ function mayChangePrice() {
 }
 
 async function renderPos(mount) {
+  staffNames().catch(() => {});
   let products = [];
   let categories = [];
   let activeCat = '';
@@ -431,7 +433,7 @@ async function renderPos(mount) {
       sheet.toggle(false);
       return;
     }
-    if (result.print && settingBool('pos.auto_print', true)) openPrint(result);
+    if (result.print && settingBool('pos.auto_print', true)) openPrint(result, { auto: true });
     refreshProducts();                          /* stock moved; catch up */
   }
 
@@ -585,22 +587,22 @@ async function renderPos(mount) {
     }
   }
 
-  function deliveryDialog() {
+  async function deliveryDialog() {
     const addr = el('textarea', { class: 'input', rows: 3 });
     addr.value = cart.delivery.address;
-    const rider = input({ value: cart.delivery.rider });
+    const rider = await riderPicker(cart.delivery.rider);
     modal({
       title: tr('Delivery details'), width: '440px',
       body: el('div', {}, [
         field(tr('Address'), addr, { hint: tr('Where the order has to reach.') }),
-        field(tr('Rider'), rider, { hint: tr('Optional.') })
+        rider.node
       ]),
       actions: [
         { label: tr('Cancel'), class: 'btn--ghost', value: false },
         { label: tr('Save'), class: 'btn--primary', onClick: (close) => {
             if (!addr.value.trim()) { toastErr(tr('A delivery needs an address.')); return; }
             cart.delivery.address = addr.value.trim();
-            cart.delivery.rider = rider.value.trim();
+            cart.delivery.rider = rider.value();
             drawTypes();
             close(true);
           } }
@@ -827,7 +829,7 @@ function paymentDialog(totals, onDone, onRestore) {
   /* The dialog closes before the server answers, so this records whether
      it is still on screen; after it has gone, a refusal has to speak
      through a toast instead of the dialog's error line. */
-  let closed = false;
+  let closed = false, saving = null;
   const net = totals.net;
   const cash = input({ type: 'number', step: '0.01', class: 'input input--num input--big',
                        value: String(net) });
@@ -1012,13 +1014,15 @@ function paymentDialog(totals, onDone, onRestore) {
             const pending = api.request('bill_create', payload);
             close(true);
             closed = true;
-            toastOk(tr('Saving the bill\u2026'));
+            saving = toastOk(tr('Saving the bill\u2026'));
             onDone({});                       /* clears the cart right away */
             const result = await pending;
+            saving();
             toastOk(tr('Bill created: {no}', { no: (result.bill && (result.bill.invoice_no || result.bill.bill_no)) || '' }));
             onDone(result);                   /* prints once it has landed */
             return;
           } catch (err) {
+            if (saving) saving();
             if (err instanceof ApiError && err.code === 'FORBIDDEN'
                 && /pin/i.test(err.message || '')) {
               const pin = await pinBox(tr('This discount needs a manager PIN'));

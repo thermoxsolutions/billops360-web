@@ -173,6 +173,12 @@ function SETTINGS_GROUPS_() {
           help: 'For one counter device: open Settings, Printers on it and switch on "Print every KOT here".' },
         { key: 'dining.table_required', label: 'Every order must name a table',
           type: 'BOOL', def: false, help: 'Turn off if you also do takeaway from the same screen.' },
+        { key: 'dining.ask_waiter', label: 'Choose the waiter when a table is opened',
+          type: 'BOOL', def: false,
+          help: 'A drop-down of your staff. The name prints on the KOT and counts in the waiter report.' },
+        { key: 'dining.table_parts', label: 'Allow more than one party at a table',
+          type: 'BOOL', def: false,
+          help: 'Two customers sharing table A1 get A1 and A1-B, each with its own order and bill.' },
         { key: 'dining.service_charge_enabled', label: 'Add a service charge', type: 'BOOL', def: false },
         { key: 'dining.service_charge_pct', label: 'Service charge', type: 'NUMBER',
           def: 0, min: 0, max: 20, unit: '%' },
@@ -243,19 +249,6 @@ function SETTINGS_GROUPS_() {
           type: 'BOOL', def: false },
         { key: 'notify.email', label: 'Send alerts to', type: 'EMAIL', def: '',
           help: 'Leave blank to use the owner sign-in email.' }
-      ]
-    },
-    {
-      key: 'app', name: 'Appearance', icon: 'palette',
-      blurb: 'How the app looks for anyone who has not chosen for themselves.',
-      settings: [
-        { key: 'app.theme', label: 'Theme', type: 'SELECT', def: 'DARK',
-          options: [['DARK', 'Dark'], ['LIGHT', 'Light']] },
-        { key: 'app.language', label: 'Language', type: 'SELECT', def: 'en',
-          options: [['en', 'English'], ['hi', 'हिन्दी']] },
-        { key: 'app.rows_per_page', label: 'Rows per page in lists', type: 'SELECT', def: 25,
-          options: [[25, '25'], [50, '50'], [100, '100']] },
-        { key: 'app.sound_on_save', label: 'Beep when a bill is saved', type: 'BOOL', def: false }
       ]
     }
   ];

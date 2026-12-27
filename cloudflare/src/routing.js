@@ -372,5 +372,7 @@ export async function adminRoute(action, body, env, from) {
 }
 
 export function reply(envelope) {
+  /* A note from a shop's object to the Worker. Nobody outside sees it. */
+  if (envelope && envelope.settled_id !== undefined) delete envelope.settled_id;
   return new Response(JSON.stringify(envelope), { headers: JSON_HEADERS });
 }

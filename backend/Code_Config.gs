@@ -239,7 +239,10 @@ MASTER_SCHEMA[MT.USERS] = [
   /* Set for somebody who works here but has no email address of their
      own. They sign in by PIN on a shop phone and by nothing else; the
      address on the row is a placeholder that cannot receive mail. */
-  'pin_only'
+  'pin_only',
+  /* Work an owner has given this person beyond what their role covers: a
+     waiter who also takes money, a cashier who also runs the gate. */
+  'granted_screens'
 ];
 MASTER_SCHEMA[MT.SESSIONS] = [
   'session_id', 'token_hash', 'user_id', 'tenant_id', 'role', 'email',
@@ -366,7 +369,11 @@ TENANT_SCHEMA[TT.RETURNS] = [
 TENANT_SCHEMA[TT.TABLES] = [
   'table_id', 'section_name', 'table_name', 'capacity', 'status',
   'current_order_id', 'current_kot_count', 'guest_count', 'waiter_user_id',
-  'occupied_since', 'merged_into', 'is_active', 'sort_order', 'notes'
+  'occupied_since', 'merged_into', 'is_active', 'sort_order', 'notes',
+  /* Set on a second party sitting at the same table: A1-B belongs to A1.
+     It is a table in every other way - its own order, tickets and bill -
+     and it goes away when it is paid. */
+  'part_of'
 ];
 TENANT_SCHEMA[TT.MENU] = [
   /* product_id ties a menu line back to the catalogue row it came from.
@@ -388,7 +395,9 @@ TENANT_SCHEMA[TT.KOT] = [
   /* When the kitchen's paper came out, and when the slip saying to stop
      did. Written as a ticket is handed to a printer, so two counters
      cannot both print it and a restart does not print it again. */
-  'printed_at', 'cancel_printed_at'
+  'printed_at', 'cancel_printed_at',
+  /* When the rider left with it and when the customer had it. */
+  'out_at', 'delivered_at'
 ];
 TENANT_SCHEMA[TT.PARK_RATES] = [
   'rate_id', 'category_code', 'category_name', 'rate_type', 'flat_rate',
@@ -1952,7 +1961,8 @@ function handleRequest_(body) {
   /* A Super Admin inside a read-only Support View bypasses the tenant role
      matrix for reads only; every write is refused a few lines below. */
   var supportView = (session.role === ROLE.SUPER_ADMIN && session.scope === 'SUPPORT_READONLY');
-  if (!supportView && route.roles && route.roles.indexOf(session.role) === -1) {
+  if (!supportView && route.roles && route.roles.indexOf(session.role) === -1
+      && !screenGrants_(action, sessionGrantedScreens_(session))) {
     throw appError_(CODE.FORBIDDEN,
       'Your role (' + session.role + ') is not allowed to perform this action.');
   }
@@ -2019,6 +2029,47 @@ var SCREEN_ACTIONS = {
   BUS:        ['bus_'],
   SETTINGS:   ['settings_update']
 };
+
+/**
+ * What ticking a screen for somebody lets them do, when their role alone
+ * would not.
+ *
+ * The staff screen has always shown a tick beside every part of the app,
+ * and ticking one did nothing for a person whose role left it out: a
+ * waiter ticked for Billing saw the till, filled a bill, and found Take
+ * payment dead. A tick now means what it says.
+ *
+ * Only day-to-day work can be given this way. Voiding a bill, changing a
+ * price in the catalogue, settings, staff and exports stay with the role.
+ */
+var SCREEN_GRANTS = {
+  RETAIL:     ['bill_create', 'bill_hold', 'bill_resume', 'dining_settle', 'customer_save'],
+  RETURNS:    ['sales_return_create', 'sales_returns_list', 'sales_return_get'],
+  DINING:     ['kot_create', 'kot_cancel', 'table_set_status', 'table_merge', 'table_transfer',
+               'table_part_open', 'menu_set_sold_out'],
+  KDS:        ['kds_feed', 'kot_set_status', 'kot_print_take'],
+  DELIVERIES: ['delivery_list', 'delivery_take', 'delivery_done', 'delivery_set_status',
+               'delivery_cancel'],
+  PARKING:    ['parking_entry', 'parking_lookup', 'parking_quote', 'parking_exit',
+               'parking_passes_list', 'parking_pass_save', 'parking_handover'],
+  BUS:        ['bus_trip_seats', 'bus_trip_close', 'bus_fare_quote', 'bus_ticket_issue',
+               'bus_tickets_list', 'bus_manifest', 'bus_conductor_board']
+};
+
+function screenGrants_(action, granted) {
+  for (var i = 0; i < (granted || []).length; i++) {
+    var opens = SCREEN_GRANTS[str_(granted[i])];
+    if (opens && opens.indexOf(action) !== -1) return true;
+  }
+  return false;
+}
+
+function sessionGrantedScreens_(session) {
+  if (session.granted_screens !== undefined) return session.granted_screens || [];
+  var user = Repo_Master().findOne(MT.USERS, 'user_id', str_(session.user_id));
+  session.granted_screens = user ? (jsonParse_(user.granted_screens, []) || []) : [];
+  return session.granted_screens;
+}
 
 /** The screens an owner may switch off for one member of staff. */
 function deniableScreens_() {
@@ -2113,6 +2164,12 @@ function ROUTES_() {
                                 write: true, fn: api_deliveryTake_ },
     'delivery_done':          { auth: 'session', roles: RIDERS, module: 'dining',
                                 write: true, fn: api_deliveryDone_ },
+    'delivery_set_status':    { auth: 'session', roles: RIDERS, module: 'dining',
+                                write: true, fn: api_deliverySetStatus_ },
+    'delivery_cancel':        { auth: 'session', roles: RIDERS, module: 'dining',
+                                write: true, fn: api_deliveryCancel_ },
+    /* Names only, for the boxes that ask who is serving and who is riding. */
+    'staff_names':            { auth: 'session', roles: ALL, fn: api_staffNames_ },
     'device_list':            { auth: 'session', roles: MGMT, fn: api_deviceList_ },
     'device_revoke':          { auth: 'session', roles: MGMT, fn: api_deviceRevoke_ },
     'device_requests':        { auth: 'session', roles: MGMT, fn: api_deviceRequests_ },
@@ -2181,6 +2238,7 @@ function ROUTES_() {
     'tables_list':            { auth: 'session', module: 'dining', roles: ALL, fn: api_tablesList_ },
     'table_save':             { auth: 'session', module: 'dining', roles: MGMT, write: true, fn: api_tableSave_ },
     'table_set_status':       { auth: 'session', module: 'dining', roles: FLOOR, write: true, fn: api_tableSetStatus_ },
+    'table_part_open':        { auth: 'session', module: 'dining', roles: FLOOR, write: true, fn: api_tablePartOpen_ },
     'table_merge':            { auth: 'session', module: 'dining', roles: FLOOR, write: true, fn: api_tableMerge_ },
     'table_transfer':         { auth: 'session', module: 'dining', roles: FLOOR, write: true, fn: api_tableTransfer_ },
     'menu_list':              { auth: 'session', module: 'dining', roles: ALL, fn: api_menuList_ },

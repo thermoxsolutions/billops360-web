@@ -22,7 +22,8 @@ import {
 import { icon } from './icons.js';
 import { drawChart } from './charts.js';
 import { sparkline, hourBars, columnChart, propBars, deltaOf, deltaChip } from './spark.js';
-import { printNode } from './print.js';
+import { outputButtons, offerOutputs } from './outputs.js';
+import { fromNode, leadColumn } from './papers.js';
 
 function list(data, key) {
   if (!data) return [];
@@ -51,18 +52,34 @@ const PERIOD_CHIPS = [
     payload: () => ({ range: 'FY' }) }
 ];
 
-function periodChips(onChange, initial = 'TODAY') {
+function periodChips(onChange, initial = 'TODAY', dates = false) {
   let active = PERIOD_CHIPS.find((p) => p.key === initial) || PERIOD_CHIPS[0];
-  const node = el('div', { class: 'chips' }, PERIOD_CHIPS.map((p) => el('button', {
-    class: 'chip' + (p.key === active.key ? ' is-on' : ''),
+  const from = input({ type: 'date', value: addDays(todayStr(), -30), 'aria-label': tr('From') });
+  const to = input({ type: 'date', value: todayStr(), 'aria-label': tr('To') });
+  const pick = el('div', { class: 'field-row field-row--2 chips-dates', style: 'display:none' }, [from, to]);
+  /* A month that is over, a festival, the days a manager was away: none of
+     them is one of the five windows. */
+  const own = { key: 'OWN', label: 'Pick dates', against: '',
+                payload: () => ({ from: from.value, to: to.value }) };
+  const row = el('div', { class: 'chips' }, PERIOD_CHIPS.concat(dates ? [own] : []).map((p) => el('button', {
+    class: 'chip' + (p.key === active.key ? ' is-on' : ''), type: 'button',
     text: tr(p.label),
     onClick: (ev) => {
       active = p;
-      for (const c of node.querySelectorAll('.chip')) c.classList.remove('is-on');
+      for (const c of row.querySelectorAll('.chip')) c.classList.remove('is-on');
       ev.currentTarget.classList.add('is-on');
+      pick.style.display = p === own ? '' : 'none';
       onChange(active.payload());
     }
   })));
+  for (const d of [from, to]) {
+    d.addEventListener('change', () => {
+      if (!from.value || !to.value) return;
+      if (from.value > to.value) { if (d === from) to.value = from.value; else from.value = to.value; }
+      onChange(active.payload());
+    });
+  }
+  const node = dates ? el('div', {}, [row, pick]) : row;
   return { node, payload: () => active.payload(), against: () => tr(active.against) };
 }
 
@@ -237,7 +254,7 @@ async function renderDashboard(mount, params, ctx) {
                                         String(x.status) !== 'CLEANING').length;
       const cleaning = tables.filter((x) => String(x.status) === 'CLEANING').length;
       const kots = tables.reduce((a, x) => a + (Number(x.pending_kots) || 0), 0);
-      const onFloor = tables.reduce((a, x) => a + (Number(x.amount_due || x.running_total) || 0), 0);
+      const onFloor = tables.reduce((a, x) => a + (Number(x.open_amount) || 0), 0);
 
       cells.push(liveCell(tr('Tables busy'), `${busy}/${tables.length}`, busy ? 'hot' : ''));
       if (kots) cells.push(liveCell(tr('KOTs pending'), String(kots), 'hot'));
@@ -279,462 +296,390 @@ async function renderDashboard(mount, params, ctx) {
 }
 
 /* ======================================================================
- * Reports hub
+ * Reports
  * ==================================================================== */
 
+/* Totals that no column carries a label for. Without these the tile
+   would read "Cogs", which is neither English nor translatable. */
+const TOTAL_LABELS = {
+  sales: 'Sales', cogs: 'Cost of goods sold', gross_profit: 'Gross profit',
+  expenses: 'Expenses', net_profit: 'Net profit', tax_collected: 'Tax collected',
+  margin_pct: 'Margin %', balance_due: 'Outstanding', credit_limit: 'Limit',
+  at_cost: 'Value at cost', at_retail: 'Value at retail',
+  potential_profit: 'Potential profit', void_value: 'Value voided',
+  discount_value: 'Discount given', discounted: 'Discounted bills',
+  voids: 'Voids', closing: 'Closing cash', cash_in: 'Cash in',
+  cash_out: 'Cash out', revenue: 'Revenue', tickets: 'Tickets',
+  free: 'Free exits', overstay: 'Overstays', lost: 'Lost tickets',
+  kots: 'KOTs', guests: 'Guests', cancelled: 'Cancelled', visits: 'Visits',
+  entries: 'Entries', items: 'Lines', bills: 'Bills', net: 'Net',
+  gross: 'Gross', taxable: 'Taxable', tax: 'Tax', discount: 'Discount',
+  qty: 'Qty', stock: 'Stock', value: 'Purchase value', profit: 'Profit',
+  cost: 'Cost', average: 'Avg bill', cash: 'Cash', upi: 'UPI',
+  card: 'Card', credit: 'Credit', returns: 'Returns', cgst: 'CGST', sgst: 'SGST',
+  igst: 'IGST', cess: 'Cess'
+};
+/* Which figure a report is opened for, in the order they are looked for. */
+const LEAD_TOTALS = ['net_profit', 'net', 'revenue', 'closing', 'balance_due', 'at_cost', 'value',
+                     'sales', 'void_value', 'kots'];
+
+const NUMERIC = new Set(['money', 'qty', 'int', 'pct']);
+
+function guessType(k) {
+  if (/pct|percent/.test(k)) return 'pct';
+  if (/count|bills|visits|entries|tickets|voids|items|kots|guests|cancelled|free|overstay|lost|discounted$/.test(k)) return 'int';
+  if (/qty|stock$/.test(k)) return 'qty';
+  return 'money';
+}
+
+function fmtCell(value, type) {
+  if (value === true) return tr('Yes');
+  if (value === '' || value === null || value === undefined || value === false) return '\u2014';
+  if (type === 'money') return money(value);
+  if (type === 'pct') return `${value}%`;
+  if (type === 'qty') return fmtQty(value);
+  if (type === 'date') return fmtDate(value);
+  return String(value);
+}
+
+function rangeText(range) {
+  if (!range || !range.from) return '';
+  if (range.preset === 'SNAPSHOT') return tr('As on {date}', { date: fmtDate(range.to || range.from) });
+  return range.from === range.to ? fmtDate(range.from)
+                                 : `${fmtDate(range.from)} \u2013 ${fmtDate(range.to)}`;
+}
+
+/** The smaller tables some reports carry under the main one. */
+function extraTables(data) {
+  const out = [];
+  const add = (title, cols, rows) => {
+    if (!rows || !rows.length) return;
+    out.push({ title: tr(title),
+               cols: cols.map(([key, label, type]) => ({ key, label: tr(label), type: type || 'text' })),
+               rows: rows.map((r) => cols.map(([key]) => (typeof key === 'function' ? key(r) : r[key]))) });
+  };
+  if (data.buckets) {
+    add('By age', [['label', 'Bucket'], ['amount', 'Amount', 'money']], [
+      { label: '0-30', amount: data.buckets.current }, { label: '31-60', amount: data.buckets.d31 },
+      { label: '61-90', amount: data.buckets.d61 }, { label: '90+', amount: data.buckets.d90 }]);
+  }
+  add('Passes expiring soon', [['vehicle_no', 'Vehicle'], ['holder', 'Holder'], ['mobile', 'Mobile'],
+    ['end_date', 'Ends', 'date'], ['days_left', 'Days left', 'int']], data.expiring_passes);
+  add('By table', [['table', 'Table'], ['covers', 'Covers', 'int'], ['net', 'Net', 'money']], data.tables);
+  add('Expenses by head', [['head', 'Head'], ['amount', 'Amount', 'money']], data.expense_heads);
+  add('By GST rate', [[(r) => `${Number(r.gst_rate) || 0}%`, 'Rate'], ['taxable', 'Taxable', 'money'],
+    ['cgst', 'CGST', 'money'], ['sgst', 'SGST', 'money'], ['igst', 'IGST', 'money']], data.by_rate);
+  add('HSN / SAC summary', [[(r) => (r.hsn_code && r.hsn_code !== 'NA' ? r.hsn_code : tr('No HSN')), 'HSN'],
+    [(r) => `${Number(r.gst_rate) || 0}%`, 'Rate'], ['qty', 'Qty', 'qty'],
+    ['taxable_value', 'Taxable', 'money'], ['cgst_amount', 'CGST', 'money'],
+    ['sgst_amount', 'SGST', 'money'], ['igst_amount', 'IGST', 'money'],
+    ['total', 'Total', 'money']], data.hsn_summary);
+  if (data.b2b && data.b2c && data.b2c.count !== undefined) {
+    add('B2B vs B2C', [['type', 'Type'], ['count', 'Bills', 'int'], ['taxable', 'Taxable', 'money'],
+      ['tax', 'Tax', 'money']], [Object.assign({ type: tr('B2B (with GSTIN)') }, data.b2b),
+                                 Object.assign({ type: 'B2C' }, data.b2c)]);
+  } else if (data.b2c) {
+    add('B2C summary', [['bills', 'Bills', 'int'], ['taxable', 'Taxable', 'money'], ['cgst', 'CGST', 'money'],
+      ['sgst', 'SGST', 'money'], ['igst', 'IGST', 'money'], ['net', 'Net', 'money']], [data.b2c]);
+  }
+  return out;
+}
+
+/** One report, as the sheet that is printed, saved and sent. */
+function reportSheet(data, def) {
+  const cols = data.columns || [];
+  const totals = data.totals || {};
+  const byKey = Object.fromEntries(cols.map((c) => [c.key, c]));
+  const lead = LEAD_TOTALS.find((k) => typeof totals[k] === 'number');
+  const pairs = Object.keys(totals).filter((k) => typeof totals[k] === 'number')
+    .map((k) => ({ key: k, value: totals[k], strong: k === lead,
+                   label: tr(TOTAL_LABELS[k] || (byKey[k] && byKey[k].label)
+                             || k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())),
+                   type: (byKey[k] && byKey[k].type) || guessType(k) }));
+  const tables = [];
+  if (cols.length && (data.rows || []).length) {
+    tables.push({
+      title: '',
+      cols: cols.map((c) => ({ key: c.key, label: tr(c.label), type: c.type || 'text' })),
+      rows: data.rows.map((r) => cols.map((c) => {
+        const v = r[c.key];
+        return v === true ? tr('Yes') : v === false || v === null || v === undefined ? '' : v;
+      })),
+      total: Object.keys(totals).length ? cols.map((c, i) => (i === 0 ? tr('Total')
+        : typeof totals[c.key] === 'number' && NUMERIC.has(c.type) ? totals[c.key] : '')) : null
+    });
+  }
+  const notes = [data.note, data.disclaimer];
+  if (data.busiest_hour) notes.push(tr('Busiest hour: {hour}', { hour: data.busiest_hour }));
+  if (data.avg_prep_minutes !== undefined) {
+    notes.push(tr('Average kitchen prep: {n} minutes across {timed} timed KOTs, {late} over 20 minutes.',
+      { n: data.avg_prep_minutes, timed: data.kots_timed, late: data.late_kots }));
+  }
+  return { title: tr(def.name), sub: [rangeText(data.range)].filter(Boolean),
+           pairs, tables: tables.concat(extraTables(data)), notes: notes.filter(Boolean) };
+}
+
+const GROUP_ICON = { Sales: 'chart', Stock: 'box', Customers: 'people', Operations: 'dining',
+                     'Tax & control': 'receipt', 'More': 'gear' };
+
 async function renderReports(mount, params, ctx) {
-  let tab = params.tab || 'library';
-  const body = el('div', { class: 'mt-4' });
-  const tabsRow = el('div', { class: 'tabs' });
-
-  const TABS = [
-    ['library', 'All reports'],
-    ['gst', 'GST summary'],
-    ['pack', 'Claude report pack'],
-    ['ai', 'AI analyst'],
-    ['audit', 'Audit log'],
-    ['export', 'Export & backup']
-  ];
-
-  function drawTabs() {
-    clear(tabsRow);
-    for (const [key, label] of TABS) {
-      if (key === 'ai' && !can('ask_ai_analyst')) continue;
-      if (key === 'audit' && !can('audit_logs_list')) continue;
-      tabsRow.appendChild(el('button', {
-        class: `tab${tab === key ? ' is-on' : ''}`, text: tr(label),
-        onClick: () => { tab = key; drawTabs(); draw(); }
-      }));
+  /* The list of reports never changes during a shift, so it is held on
+     the device and the screen opens at once. */
+  let catalogue = localdb.rows('reports_catalog');
+  if (!catalogue.length) {
+    clear(mount).appendChild(spinner());
+    try {
+      const got = await api.request('reports_catalog', {});
+      catalogue = (got && got.reports) || [];
+      if (catalogue.length) await localdb.put('reports_catalog', got);
+    } catch (err) {
+      clear(mount).appendChild(emptyState(tr('Could not load.'), err.message));
+      return undefined;
     }
   }
+  /* Only what this person may open. A name that answers "not allowed" is
+     worse than no name. */
+  const all = catalogue.filter((r) => can(r.key));
+  if (can('gst_summary')) {
+    all.push({ key: 'gst_summary', name: 'GST summary', group: 'Tax & control', chart: 'none',
+               description: 'Tax collected by rate and by HSN, for your return.' });
+  }
+  const own = [
+    ['audit', 'audit_logs_list', 'Audit log', 'Who changed what, and when.', 'shield', drawAudit],
+    ['export', 'export_csv', 'Export & backup', 'Take your data out whenever you want.', 'download', drawExport],
+    ['ai', 'ask_ai_analyst', 'AI analyst', 'Ask a question about your sales in plain words.', 'chat', drawAi],
+    ['pack', 'report_pack', 'Claude report pack', 'An anonymised summary to paste into Claude.', 'list', drawPack]
+  ].filter(([, action]) => can(action));
+  for (const [key, , name, description, ico, draw] of own) {
+    all.push({ key, name, description, group: 'More', icon: ico, draw });
+  }
+  if (!all.length) {
+    clear(mount).appendChild(emptyState(tr('No reports available.')));
+    return undefined;
+  }
+
+  const groups = [];
+  for (const r of all) {
+    let g = groups.find((x) => x.name === r.group);
+    if (!g) { g = { name: r.group, items: [] }; groups.push(g); }
+    g.items.push(r);
+  }
+
+  /* On a phone the names are one screen and the report another, the way
+     Settings is. Twenty names wrapped into a cloud above every report
+     meant scrolling past all of them to read a single figure. */
+  const narrow = () => (typeof window !== 'undefined' && window.matchMedia
+    ? window.matchMedia('(max-width: 920px)').matches : false);
+  const asked = { gst: 'gst_summary', library: '' }[params.tab] !== undefined
+    ? { gst: 'gst_summary', library: '' }[params.tab] : (params.tab || params.report || '');
+  let active = all.find((r) => r.key === asked) || (narrow() ? null : all[0]);
+
+  const listBox = el('aside', { class: 'set-list rep-list' });
+  const pane = el('section', { class: 'set-pane rep-pane' });
+  const layout = el('div', { class: 'set-layout rep-layout' }, [
+    el('div', { class: 'set-side' }, [listBox]),
+    el('div', { class: 'set-panecol' }, [
+      el('button', { class: 'set-back', type: 'button', onClick: () => showList() },
+         [icon('chevron-left', 16), el('span', { text: tr('All reports') })]),
+      pane
+    ])
+  ]);
+  let listAt = 0;
+  const scroller = () => mount.closest('.view') || mount;
+  function showList() { layout.classList.remove('is-pane'); scroller().scrollTop = listAt; }
+  function open(r) {
+    if (!layout.classList.contains('is-pane')) listAt = scroller().scrollTop;
+    active = r;
+    drawList();
+    if (narrow()) { layout.classList.add('is-pane'); scroller().scrollTop = 0; }
+    draw();
+  }
+
+  function drawList() {
+    clear(listBox);
+    for (const g of groups) {
+      listBox.appendChild(el('p', { class: 'set-group', text: tr(g.name) }));
+      for (const r of g.items) {
+        listBox.appendChild(el('button', {
+          class: `set-item${active && r.key === active.key ? ' is-active' : ''}`, type: 'button',
+          onClick: () => open(r)
+        }, [
+          el('span', { class: 'set-item__ico' }, [icon(r.icon || GROUP_ICON[r.group] || 'chart', 18)]),
+          el('span', { class: 'set-item__text' }, [
+            el('span', { class: 'set-item__name', text: tr(r.name) }),
+            el('span', { class: 'set-item__blurb', text: tr(r.description) })
+          ]),
+          el('span', { class: 'set-item__go' }, [icon('chevron-right', 16)])
+        ]));
+      }
+    }
+  }
+
+  let turn = 0;
+  const controls = periodChips(() => run(), '30D', true);
+  const body = el('div', { class: 'mt-4' });       /* the four odd ones draw in here */
+  let out = null;
 
   async function draw() {
-    clear(body).appendChild(spinner());
-    try {
-      if (tab === 'library') await drawLibrary();
-      else if (tab === 'gst') await drawGst();
-      else if (tab === 'pack') await drawPack();
-      else if (tab === 'ai') drawAi();
-      else if (tab === 'audit') await drawAudit();
-      else drawExport();
-    } catch (err) {
-      clear(body).appendChild(emptyState(tr('Could not load.'), err.message));
-    }
-  }
-
-  /* ---- The report library ----
-     Every report returns { columns, rows, totals, range }, so one renderer
-     covers all of them. Adding a report on the server makes it appear here
-     with no frontend change. */
-  async function drawLibrary() {
-    /* The list of reports never changes during a shift, so it is held on
-       the device and the screen opens at once. */
-    let reports = localdb.rows('reports_catalog');
-    if (!reports.length) {
-      const catalogue = await api.request('reports_catalog', {});
-      reports = (catalogue && catalogue.reports) || [];
-      if (reports.length) await localdb.put('reports_catalog', catalogue);
-    }
-    if (!reports.length) {
-      clear(body).appendChild(emptyState(tr('No reports available.')));
+    if (!active) return;
+    turn += 1;
+    const head = el('div', { class: 'rep-head' }, [
+      el('h3', { text: tr(active.name) }), el('p', { class: 'faint', text: tr(active.description) })
+    ]);
+    if (active.draw) {
+      clear(pane).append(head, clear(body));
+      body.appendChild(spinner());
+      try { await active.draw(); }
+      catch (err) { clear(body).appendChild(emptyState(tr('Could not load.'), err.message)); }
       return;
     }
+    out = el('div', { class: 'mt-3' });
+    clear(pane).append(head, controls.node, out);
+    const on = controls.node.querySelector('.chip.is-on');
+    if (on) on.parentNode.scrollLeft = on.offsetLeft - (on.parentNode.clientWidth - on.offsetWidth) / 2;
+    await run();
+  }
 
-    const groups = [];
-    for (const r of reports) {
-      let g = groups.find((x) => x.name === r.group);
-      if (!g) { g = { name: r.group, items: [] }; groups.push(g); }
-      g.items.push(r);
+  async function run() {
+    const mine = ++turn;
+    const def = active;
+    clear(out).appendChild(spinner());
+    try {
+      const data = await api.request(def.key, controls.payload());
+      if (mine === turn) paint(data, def);
+    } catch (err) {
+      if (mine === turn) clear(out).appendChild(emptyState(tr('Could not load.'), err.message));
     }
+  }
 
-    let active = reports[0];
-    const listBox = el('aside', { class: 'report-list' });
-    const paneBox = el('section', { class: 'report-pane' });
+  function paint(data, def) {
+    const doc = reportSheet(data, def);
+    const nodes = [outputButtons(() => doc)];
 
-    function drawList() {
-      clear(listBox);
-      for (const g of groups) {
-        listBox.appendChild(el('div', { class: 'nav__group-label', text: tr(g.name) }));
-        for (const r of g.items) {
-          listBox.appendChild(el('button', {
-            class: `report-item${r.key === active.key ? ' is-active' : ''}`,
-            onClick: () => { active = r; drawList(); run(); }
-          }, [
-            el('span', { class: 'report-item__name', text: tr(r.name) }),
-            el('span', { class: 'report-item__desc', text: tr(r.description) })
-          ]));
-        }
-      }
-    }
-
-    const controls = periodChips(() => run(), '30D');
-    const out = el('div', { class: 'mt-3' });
-    let lastData = null;
-
-    async function run() {
-      clear(paneBox).append(
-        el('div', { class: 'row', style: 'justify-content:space-between' }, [
-          el('div', {}, [
-            el('h3', { text: tr(active.name) }),
-            el('p', { class: 'faint', text: tr(active.description) })
-          ])
-        ]),
-        controls.node,
-        out
-      );
-      clear(out).appendChild(spinner());
-      try {
-        const data = await api.request(active.key, controls.payload());
-        lastData = data;
-        clear(out).append(...renderReport(data, active));
-      } catch (err) {
-        clear(out).appendChild(emptyState(tr('Could not load.'), err.message));
-      }
-    }
-
-    /**
-     * Draw the rows the way the report says they should be drawn.
-     *
-     * The shape comes from the catalogue, not from guessing at the
-     * columns: sales by hour carries its hours as text labels, so a
-     * guess could not tell them from item names and sorted them biggest
-     * first, which destroys the one thing that report is for. A report
-     * that declares nothing gets no chart rather than a wrong one.
-     */
-    function reportChart(data, def) {
-      const kind = (def && def.chart) || data.chart;
-      if (!kind || kind === 'none') return null;
-
-      const cols = data.columns || [];
-      const rows = (data.rows || []).filter(Boolean);
-      if (rows.length < 2) return null;
-
-      /* The money column the report leads with, never a unit cost or an
-         MRP - those are prices, not amounts earned. */
-      const value = cols.find((c) => c.type === 'money' && !/cost|rate|mrp|price/i.test(c.key))
-                 || cols.find((c) => c.type === 'money');
-      const labelCol = cols.find((c) => c.type === 'date')
-                    || cols.find((c) => !c.type || c.type === 'text');
-      if (!value || !labelCol) return null;
-
-      const labelOf = (r) => labelCol.type === 'date'
-        ? String(fmtCell(r[labelCol.key], 'date')).replace(/ \d{4}$/, '')
-        : String(r[labelCol.key] === undefined ? '' : r[labelCol.key]);
-
-      if (kind === 'series') {
-        /* The report's own order is the story; it is not sorted here. */
-        if (rows.length > 370) return null;
-        return columnChart(rows.map((r) => ({
-          label: labelOf(r), value: Number(r[value.key]) || 0,
-          tip: `${labelOf(r)} - ${money(r[value.key])}`
-        })), { note: false });
-      }
-
-      const ranked = rows
-        .map((r) => ({ label: labelOf(r), value: Number(r[value.key]) || 0 }))
-        .filter((r) => r.value > 0)
-        .sort((a, b) => b.value - a.value)
-        .slice(0, 8);
-      if (ranked.length < 2) return null;
-      return propBars(ranked);
-    }
-
-    function fmtCell(value, type) {
-      if (value === '' || value === null || value === undefined) return '\u2014';
-      if (type === 'money') return money(value);
-      if (type === 'pct') return `${value}%`;
-      if (type === 'qty') return fmtQty(value);
-      if (type === 'date') return fmtDate(value);
-      if (type === 'int') return String(value);
-      return String(value);
-    }
-
-    function renderReport(data, def) {
-      const nodes = [];
-
-      /* Headline numbers from whatever totals the report returned */
-      const totals = data.totals || {};
-      const tiles = Object.keys(totals)
-        .filter((k) => typeof totals[k] === 'number')
-        .slice(0, 6)
-        .map((k) => {
-          const col = (data.columns || []).find((c) => c.key === k);
-          return el('div', { class: 'mini' }, [
-            el('p', { class: 'mini__label',
-                      text: tr(TOTAL_LABELS[k] || (col && col.label) || humanKey(k)) }),
-            el('p', { class: 'mini__value',
-                      text: fmtCell(totals[k], col ? col.type : guessType(k)) })
-          ]);
-        });
-      if (tiles.length) nodes.push(el('div', { class: 'hero__side mb-3' }, tiles));
-
-      /* A picture of the rows before the rows themselves.
-       *
-       * Every report arrived as a wall of figures, and a table is the
-       * wrong first thing to meet: thirty days of sales is a shape long
-       * before it is thirty numbers. Which chart to draw is worked out
-       * from the columns the report already describes, so this holds for
-       * every report in the catalogue and for any added later. */
-      const chartNode = reportChart(data, def);
-      if (chartNode) {
-        nodes.push(el('section', { class: 'panel mb-3' }, [
-          el('div', { class: 'panel__body' }, [chartNode])
-        ]));
-      }
-
-      if (data.note) {
-        nodes.push(el('div', { class: 'banner banner--info' },
-          [el('span', { class: 'banner__text', text: data.note })]));
-      }
-      if (data.disclaimer) {
-        nodes.push(el('div', { class: 'banner banner--warn' },
-          [el('span', { class: 'banner__text', text: data.disclaimer })]));
-      }
-
-      nodes.push(el('div', { class: 'btn-row mb-3' }, [
-        el('button', { class: 'btn btn--sm', onClick: () => exportReportCsv(data, def) },
-           [icon('download', 15), tr('Export CSV')]),
-        el('button', { class: 'btn btn--sm', onClick: () => printNode(out, tr(def.name)) },
-           [icon('print', 15), tr('Print')]),
-        el('button', { class: 'btn btn--sm', onClick: run }, [icon('refresh', 15)])
+    /* The figure the report is for, large; the rest beside it. */
+    const lead = doc.pairs.find((p) => p.strong);
+    const rest = doc.pairs.filter((p) => p !== lead && Number(p.value)).slice(0, narrow() ? 6 : 8);
+    if (lead || rest.length) {
+      nodes.push(el('div', { class: 'rep-figures' }, [
+        lead ? el('div', { class: 'rep-lead' }, [
+          el('p', { class: 'rep-lead__label', text: lead.label }),
+          el('p', { class: 'rep-lead__value', text: fmtCell(lead.value, lead.type) }),
+          el('p', { class: 'rep-lead__when', text: doc.sub[0] || '' })
+        ]) : null,
+        rest.length ? el('div', { class: 'rep-rest' }, rest.map((p) => el('div', { class: 'mini' }, [
+          el('p', { class: 'mini__label', text: p.label }),
+          el('p', { class: 'mini__value', text: fmtCell(p.value, p.type) })
+        ]))) : null
       ]));
-
-      const columns = (data.columns || []).map((c) => ({
-        label: tr(c.label),
-        align: (c.type === 'money' || c.type === 'qty' || c.type === 'int'
-                || c.type === 'pct') ? 'right' : 'left',
-        get: (row) => fmtCell(row[c.key], c.type)
-      }));
-      nodes.push(table(columns, data.rows || [],
-                       { empty: tr('No data for this range.') }));
-
-      /* A few reports carry extra panels worth showing */
-      if (data.buckets) {
-        nodes.push(el('div', { class: 'card mt-4' }, [
-          el('div', { class: 'card__head' }, [
-            el('span', { class: 'card__title', text: tr('By age') })
-          ]),
-          table([
-            { label: tr('Bucket'), get: (r) => r.label },
-            { label: tr('Amount'), get: (r) => money(r.amount), align: 'right' }
-          ], [
-            { label: '0-30', amount: data.buckets.current },
-            { label: '31-60', amount: data.buckets.d31 },
-            { label: '61-90', amount: data.buckets.d61 },
-            { label: '90+', amount: data.buckets.d90 }
-          ])
-        ]));
-      }
-      if (data.expiring_passes && data.expiring_passes.length) {
-        nodes.push(el('div', { class: 'card mt-4' }, [
-          el('div', { class: 'card__head' }, [
-            el('span', { class: 'card__title', text: tr('Passes expiring soon') })
-          ]),
-          table([
-            { label: tr('Vehicle'), get: (r) => r.vehicle_no },
-            { label: tr('Holder'), get: (r) => r.holder },
-            { label: tr('Mobile'), get: (r) => r.mobile },
-            { label: tr('Ends'), get: (r) => fmtDate(r.end_date) },
-            { label: tr('Days left'), get: (r) => r.days_left, align: 'right' }
-          ], data.expiring_passes)
-        ]));
-      }
-      if (data.tables && data.tables.length) {
-        nodes.push(el('div', { class: 'card mt-4' }, [
-          el('div', { class: 'card__head' }, [
-            el('span', { class: 'card__title', text: tr('By table') })
-          ]),
-          table([
-            { label: tr('Table'), get: (r) => r.table },
-            { label: tr('Covers'), get: (r) => r.covers, align: 'right' },
-            { label: tr('Net'), get: (r) => money(r.net), align: 'right' }
-          ], data.tables)
-        ]));
-      }
-      if (data.expense_heads && data.expense_heads.length) {
-        nodes.push(el('div', { class: 'card mt-4' }, [
-          el('div', { class: 'card__head' }, [
-            el('span', { class: 'card__title', text: tr('Expenses by head') })
-          ]),
-          table([
-            { label: tr('Head'), get: (r) => r.head },
-            { label: tr('Amount'), get: (r) => money(r.amount), align: 'right' }
-          ], data.expense_heads)
-        ]));
-      }
-      if (data.hsn_summary && data.hsn_summary.length) {
-        nodes.push(el('div', { class: 'card mt-4' }, [
-          el('div', { class: 'card__head' }, [
-            el('span', { class: 'card__title', text: tr('HSN / SAC summary') })
-          ]),
-          table([
-            { label: tr('HSN'), get: (h) => h.hsn_code || '\u2014' },
-            { label: tr('Rate'), get: (h) => `${Number(h.rate) || 0}%`, align: 'right' },
-            { label: tr('Taxable'), get: (h) => money(h.taxable), align: 'right' },
-            { label: tr('CGST'), get: (h) => money(h.cgst), align: 'right' },
-            { label: tr('SGST'), get: (h) => money(h.sgst), align: 'right' },
-            { label: tr('IGST'), get: (h) => money(h.igst), align: 'right' }
-          ], data.hsn_summary)
-        ]));
-      }
-      if (data.b2c) {
-        nodes.push(el('div', { class: 'card mt-4' }, [
-          el('div', { class: 'card__head' }, [
-            el('span', { class: 'card__title', text: tr('B2C summary') })
-          ]),
-          table([
-            { label: tr('Bills'), get: (r) => r.bills, align: 'right' },
-            { label: tr('Taxable'), get: (r) => money(r.taxable), align: 'right' },
-            { label: tr('CGST'), get: (r) => money(r.cgst), align: 'right' },
-            { label: tr('SGST'), get: (r) => money(r.sgst), align: 'right' },
-            { label: tr('IGST'), get: (r) => money(r.igst), align: 'right' },
-            { label: tr('Net'), get: (r) => money(r.net), align: 'right' }
-          ], [data.b2c])
-        ]));
-      }
-      if (data.busiest_hour) {
-        nodes.push(el('p', { class: 'faint mt-3',
-          text: tr('Busiest hour: {hour}', { hour: data.busiest_hour }) }));
-      }
-      if (data.avg_prep_minutes !== undefined) {
-        nodes.push(el('p', { class: 'faint mt-3',
-          text: tr('Average kitchen prep: {n} minutes across {timed} timed KOTs, {late} over 20 minutes.',
-                   { n: data.avg_prep_minutes, timed: data.kots_timed, late: data.late_kots }) }));
-      }
-      return nodes;
     }
 
-    /* Totals that no column carries a label for. Without these the tile
-       would read "Cogs", which is neither English nor translatable. */
-    const TOTAL_LABELS = {
-      sales: 'Sales', cogs: 'Cost of goods sold', gross_profit: 'Gross profit',
-      expenses: 'Expenses', net_profit: 'Net profit', tax_collected: 'Tax collected',
-      margin_pct: 'Margin %', balance_due: 'Outstanding', credit_limit: 'Limit',
-      at_cost: 'Value at cost', at_retail: 'Value at retail',
-      potential_profit: 'Potential profit', void_value: 'Value voided',
-      discount_value: 'Discount given', discounted: 'Discounted bills',
-      voids: 'Voids', closing: 'Closing cash', cash_in: 'Cash in',
-      cash_out: 'Cash out', revenue: 'Revenue', tickets: 'Tickets',
-      free: 'Free exits', overstay: 'Overstays', lost: 'Lost tickets',
-      kots: 'KOTs', guests: 'Guests', cancelled: 'Cancelled', visits: 'Visits',
-      entries: 'Entries', items: 'Lines', bills: 'Bills', net: 'Net',
-      gross: 'Gross', taxable: 'Taxable', tax: 'Tax', discount: 'Discount',
-      qty: 'Qty', stock: 'Stock', value: 'Purchase value', profit: 'Profit',
-      cost: 'Cost', average: 'Avg bill', cash: 'Cash', upi: 'UPI',
-      card: 'Card', credit: 'Credit'
-    };
-
-    function humanKey(k) {
-      return k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+    /* A picture of the rows before the rows themselves: thirty days of
+       sales is a shape long before it is thirty numbers. */
+    const chartNode = reportChart(data, def);
+    if (chartNode) {
+      nodes.push(el('section', { class: 'panel mb-3' }, [el('div', { class: 'panel__body' }, [chartNode])]));
     }
-    function guessType(k) {
-      if (/pct|percent/.test(k)) return 'pct';
-      if (/count|bills|visits|entries|tickets|voids|items/.test(k)) return 'int';
-      if (/qty/.test(k)) return 'qty';
-      return 'money';
+    if (data.note) {
+      nodes.push(el('div', { class: 'banner banner--info' }, [el('span', { class: 'banner__text', text: data.note })]));
     }
-
-    function exportReportCsv(data, def) {
-      const cols = data.columns || [];
-      const head = cols.map((c) => csvCell(c.label)).join(',');
-      const lines = (data.rows || []).map((row) =>
-        cols.map((c) => csvCell(row[c.key])).join(','));
-      const totalRow = cols.map((c, i) =>
-        csvCell(i === 0 ? 'TOTAL' : (data.totals && data.totals[c.key] !== undefined
-          ? data.totals[c.key] : ''))).join(',');
-      const csv = [
-        csvCell(tr(def.name)),
-        csvCell(`${data.range.from} to ${data.range.to}`),
-        '',
-        head, ...lines, '', totalRow
-      ].join('\n');
-      download(`${def.key}-${data.range.from}_${data.range.to}.csv`, csv,
-               'text/csv;charset=utf-8');
-      toastOk(tr('CSV downloaded.'));
+    if (data.disclaimer) {
+      nodes.push(el('div', { class: 'banner banner--warn' }, [el('span', { class: 'banner__text', text: data.disclaimer })]));
     }
-
-    function csvCell(v) {
-      if (v === null || v === undefined) return '';
-      const s = String(v);
-      return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    if (!doc.tables.length) nodes.push(emptyState(tr('No data for this range.')));
+    for (const t of doc.tables) {
+      if (t.title) nodes.push(el('h4', { class: 'rep-sub', text: t.title }));
+      nodes.push(narrow() && t.cols.length > 3 ? rowList(t) : wideTable(t));
     }
-
-    drawList();
-    clear(body).appendChild(el('div', { class: 'report-layout' }, [listBox, paneBox]));
-    await run();
+    for (const n of doc.notes.filter((x) => x !== data.note && x !== data.disclaimer)) {
+      nodes.push(el('p', { class: 'faint mt-3', text: n }));
+    }
+    clear(out).append(...nodes);
   }
 
-  /* ---- GST ---- */
-  async function drawGst() {
-    const controls = periodChips(() => run(), '30D');
-    const out = el('div', { class: 'mt-3' });
-
-    async function run() {
-      clear(out).appendChild(spinner());
-      const data = await api.request('gst_summary', controls.payload());
-      const t = data.totals || {};
-      const d = data.totals_display || {};
-      const biz = data.business || {};
-
-      appendAll(clear(out), [
-        el('div', { class: 'grid grid--stats mb-3' }, [
-          mini(tr('Taxable'), d.taxable || money(t.taxable)),
-          mini(tr('CGST'), d.cgst || money(t.cgst)),
-          mini(tr('SGST'), d.sgst || money(t.sgst)),
-          mini(tr('IGST'), d.igst || money(t.igst)),
-          mini(tr('Net sale'), d.net || money(t.net))
-        ]),
-        el('p', { class: 'faint mb-3',
-                  text: `${biz.name || ''}${biz.gstin ? ' \u00B7 GSTIN ' + biz.gstin : ''}`
-                        + `${biz.state_name ? ' \u00B7 ' + biz.state_name : ''}` }),
-        data.hsn_summary && data.hsn_summary.length ? el('div', { class: 'card' }, [
-          el('div', { class: 'card__head' }, [
-            el('span', { class: 'card__title', text: tr('HSN / SAC summary') })
-          ]),
-          table([
-            { label: tr('HSN'), get: (h) => h.hsn_code || '\u2014' },
-            { label: tr('Rate'), get: (h) => `${Number(h.rate) || 0}%`, align: 'right' },
-            { label: tr('Qty'), get: (h) => fmtQty(h.qty), align: 'right' },
-            { label: tr('Taxable'), get: (h) => money(h.taxable), align: 'right' },
-            { label: tr('CGST'), get: (h) => money(h.cgst), align: 'right' },
-            { label: tr('SGST'), get: (h) => money(h.sgst), align: 'right' },
-            { label: tr('IGST'), get: (h) => money(h.igst), align: 'right' }
-          ], data.hsn_summary)
-        ]) : null,
-        data.b2b || data.b2c ? el('div', { class: 'card mt-4' }, [
-          el('div', { class: 'card__head' }, [
-            el('span', { class: 'card__title', text: tr('B2B vs B2C') })
-          ]),
-          table([
-            { label: tr('Type'), get: (r) => r.type },
-            { label: tr('Bills'), get: (r) => r.count, align: 'right' },
-            { label: tr('Taxable'), get: (r) => money(r.taxable), align: 'right' },
-            { label: tr('Tax'), get: (r) => money(r.tax), align: 'right' }
-          ], [
-            Object.assign({ type: tr('B2B (with GSTIN)') }, data.b2b || {}),
-            Object.assign({ type: 'B2C' }, data.b2c || {})
-          ])
-        ]) : null,
-        el('div', { class: 'btn-row mt-4' }, [
-          el('button', { class: 'btn btn--sm', onClick: () => printNode(out, 'GST Summary') },
-             [icon('print', 15), tr('Print')]),
-          can('export_csv') ? el('button', {
-            class: 'btn btn--sm', text: tr('Bills CSV'),
-            onClick: () => exportCsv('bills', controls.payload())
-          }) : null
-        ])
-      ]);
-    }
-
-    appendAll(clear(body), [controls.node, out]);
-    await run();
+  function wideTable(t) {
+    return table(t.cols.map((c, i) => ({
+      label: c.label, align: NUMERIC.has(c.type) ? 'right' : 'left',
+      class: i === 0 ? 'is-strong' : '', get: (r) => fmtCell(r[i], c.type)
+    })), t.total ? t.rows.concat([t.total]) : t.rows, { empty: '' });
   }
 
-  function mini(label, value) {
-    return el('div', { class: 'stat' }, [
-      el('p', { class: 'stat__label', text: label }),
-      el('p', { class: 'stat__value', style: 'font-size:1.3rem', text: value })
+  /* On a phone: what the row is and what it came to, on one line, with the
+     rest of it in small print underneath. A row used to be a card of
+     thirteen lines, and a month of sales four hundred lines long. */
+  function rowList(t) {
+    const lead = leadColumn(t.cols);
+    const box = el('div', { class: 'rrows' });
+    const row = (r, total) => el('div', { class: `rrow${total ? ' rrow--total' : ''}` }, [
+      el('div', { class: 'rrow__main' }, [
+        el('span', { class: 'rrow__name', text: fmtCell(r[0], t.cols[0].type) }),
+        el('span', { class: 'rrow__more', text: t.cols.map((c, i) => (i === 0 || i === lead || r[i] === ''
+          || (NUMERIC.has(c.type) && !Number(r[i])) ? '' : `${c.label} ${fmtCell(r[i], c.type)}`))
+          .filter(Boolean).join('  \u00B7  ') })
+      ]),
+      lead > 0 ? el('span', { class: 'rrow__lead', text: fmtCell(r[lead], t.cols[lead].type) }) : null
     ]);
+    const PAGE = 40;
+    let shown = 0;
+    const more = el('button', { class: 'btn btn--block mt-3', type: 'button', onClick: () => page() });
+    function page() {
+      more.remove();
+      for (const r of t.rows.slice(shown, shown + PAGE)) box.appendChild(row(r));
+      shown += PAGE;
+      if (shown < t.rows.length) {
+        more.textContent = tr('Show {n} more', { n: t.rows.length - shown });
+        box.appendChild(more);
+      } else if (t.total) box.appendChild(row(t.total, true));
+    }
+    page();
+    return box;
+  }
+
+  /**
+   * Draw the rows the way the report says they should be drawn.
+   *
+   * The shape comes from the catalogue, not from guessing at the
+   * columns: sales by hour carries its hours as text labels, so a
+   * guess could not tell them from item names and sorted them biggest
+   * first, which destroys the one thing that report is for. A report
+   * that declares nothing gets no chart rather than a wrong one.
+   */
+  function reportChart(data, def) {
+    const kind = (def && def.chart) || data.chart;
+    if (!kind || kind === 'none') return null;
+
+    const cols = data.columns || [];
+    const rows = (data.rows || []).filter(Boolean);
+    if (rows.length < 2) return null;
+
+    /* The money column the report leads with, never a unit cost or an
+       MRP - those are prices, not amounts earned. */
+    const value = cols.find((c) => c.key === 'net')
+               || cols.find((c) => c.type === 'money' && !/cost|rate|mrp|price/i.test(c.key))
+               || cols.find((c) => c.type === 'money');
+    const labelCol = cols.find((c) => c.type === 'date')
+                  || cols.find((c) => !c.type || c.type === 'text');
+    if (!value || !labelCol) return null;
+
+    const labelOf = (r) => labelCol.type === 'date'
+      ? String(fmtCell(r[labelCol.key], 'date')).replace(/ \d{4}$/, '')
+      : String(r[labelCol.key] === undefined ? '' : r[labelCol.key]);
+
+    if (kind === 'series') {
+      /* The report's own order is the story; it is not sorted here. */
+      if (rows.length > 370) return null;
+      return columnChart(rows.map((r) => ({
+        label: labelOf(r), value: Number(r[value.key]) || 0,
+        tip: `${labelOf(r)} - ${money(r[value.key])}`
+      })), { note: false });
+    }
+
+    const ranked = rows
+      .map((r) => ({ label: labelOf(r), value: Number(r[value.key]) || 0 }))
+      .filter((r) => r.value > 0)
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 8);
+    if (ranked.length < 2) return null;
+    return propBars(ranked);
   }
 
   /* ---- Claude report pack (Mode 1) ---- */
@@ -857,7 +802,7 @@ async function renderReports(mount, params, ctx) {
       const data = await api.request('audit_logs_list',
                                      { module: moduleSel.value, limit: 300 });
       clear(out).appendChild(table([
-        { label: tr('Time'), get: (r) => fmtDateTime(r.created_at) },
+        { label: tr('Time'), get: (r) => fmtDateTime(r.at) },
         { label: tr('User'), get: (r) => r.user_name || r.user_id || '\u2014' },
         { label: tr('Module'), get: (r) => badge(r.module || '', 'info') },
         { label: tr('Action'), get: (r) => r.action || '' },
@@ -874,14 +819,14 @@ async function renderReports(mount, params, ctx) {
   /* ---- Export ---- */
   function drawExport() {
     const tableSel = select([
-      { value: 'bills', label: tr('Bills') },
-      { value: 'bill_items', label: tr('Bill items') },
-      { value: 'products', label: tr('Products') },
-      { value: 'customers', label: tr('Customers') },
-      { value: 'stock_ledger', label: tr('Stock ledger') },
-      { value: 'khata', label: tr('Credit book') },
-      { value: 'parking_tickets', label: tr('Parking tickets') },
-      { value: 'audit_logs', label: tr('Audit logs') }
+      { value: 'Retail_Bills', label: tr('Bills') },
+      { value: 'Bill_Items', label: tr('Bill items') },
+      { value: 'Products_Inventory', label: tr('Products') },
+      { value: 'Customers_Khata', label: tr('Customers') },
+      { value: 'Stock_Ledger', label: tr('Stock ledger') },
+      { value: 'Party_Payments', label: tr('Khata payments') },
+      { value: 'Parking_Tickets', label: tr('Parking tickets') },
+      { value: 'Audit_Logs', label: tr('Audit logs') }
     ]);
     const from = input({ type: 'date', value: addDays(todayStr(), -30) });
     const to = input({ type: 'date', value: todayStr() });
@@ -960,9 +905,11 @@ async function renderReports(mount, params, ctx) {
     } catch (err) { toastErr(err.message); }
   }
 
-  drawTabs();
-  appendAll(clear(mount), [tabsRow, body]);
+  drawList();
+  clear(mount).appendChild(layout);
+  if (active && narrow()) layout.classList.add('is-pane');
   await draw();
+  return undefined;
 }
 
 /* ======================================================================
@@ -1036,7 +983,7 @@ async function renderShift(mount, params, ctx) {
         can('shift_expense') ? el('button', {
           class: 'btn', text: tr('Expense / cash entry'), onClick: () => expenseDialog(shift, draw)
         }) : null,
-        el('button', { class: 'btn', onClick: () => printNode(body, tr('X report')) },
+        el('button', { class: 'btn', onClick: () => offerOutputs(shiftSheet(tr('X report'), shift, x)) },
            [icon('print', 15), tr('Print the X report')]),
         can('shift_close') ? el('button', {
           class: 'btn btn--danger', text: tr('Close shift (Z report)'),
@@ -1045,6 +992,37 @@ async function renderShift(mount, params, ctx) {
       ]),
       await zList(zPending)
     ]);
+  }
+
+  /** A shift's figures, as the sheet that goes in the folder. */
+  function shiftSheet(title, shift, x) {
+    const t = (x && x.totals) || {};
+    const closed = x && x.shift && x.shift.physical_cash !== undefined && x.shift.physical_cash !== '';
+    const line = (label, value, strong) => ({ label, value: Number(value) || 0, type: 'money', strong });
+    const expected = closed ? x.shift.expected_cash : x && x.expected_cash;
+    return {
+      title,
+      sub: [`${shift.counter_id || tr('Counter')} \u00B7 ${shift.user_name || ''}`.replace(/ \u00B7 $/, ''),
+            tr('Opened: {time}', { time: fmtDateTime(shift.opened_at) })],
+      pairs: [
+        { label: tr('Bills'), value: Number(t.bills_count) || 0, type: 'int' },
+        line(tr('Opening cash'), shift.opening_cash),
+        line(tr('Cash sale'), t.cash), line(tr('UPI'), t.upi), line(tr('Card'), t.card),
+        line(tr('Credit'), t.credit), line(tr('Expenses'), t.expense_total),
+        Number(t.refund_cash) ? line(tr('Cash refunds'), t.refund_cash) : null,
+        line(tr('Should be in the drawer'), expected),
+        closed ? line(tr('Counted'), x.shift.physical_cash) : null,
+        closed ? line(tr('Difference'), x.variance) : null,
+        line(tr('Net sale'), t.net, true)
+      ].filter(Boolean),
+      tables: [{
+        title: tr('Expenses'),
+        cols: [{ label: tr('Head'), type: 'text' }, { label: tr('Amount'), type: 'money', key: 'amount' }],
+        rows: (Array.isArray(t.expenses) ? t.expenses : [])
+          .map((e) => [e.expense_head || e.head || '', Number(e.expense_amount || e.amount) || 0])
+      }].filter((tb) => tb.rows.length),
+      notes: []
+    };
   }
 
   function statTile(label, value) {
@@ -1064,8 +1042,8 @@ async function renderShift(mount, params, ctx) {
       table([
         { label: tr('Date'), get: (z) => fmtDate(z.shift_date) },
         { label: tr('Counter'), get: (z) => z.counter_id || '\u2014' },
-        { label: tr('Bills'), get: (z) => z.bill_count || z.bills, align: 'right' },
-        { label: tr('Net'), get: (z) => money(z.net_amount || z.net), align: 'right' },
+        { label: tr('Bills'), get: (z) => z.bills_count, align: 'right' },
+        { label: tr('Net'), get: (z) => money(z.total_sales), align: 'right' },
         { label: tr('Expected cash'), get: (z) => money(z.expected_cash), align: 'right' },
         { label: tr('Actual cash'), get: (z) => money(z.physical_cash), align: 'right' },
         { label: tr('Variance'), align: 'right', get: (z) => {
@@ -1177,8 +1155,8 @@ async function renderShift(mount, params, ctx) {
       body: sheet,
       actions: [
         { label: tr('Done'), class: 'btn--ghost' },
-        { label: tr('Print'), class: 'btn--primary',
-          onClick: () => printNode(sheet, tr('Z report')) }
+        { label: tr('Print or send'), class: 'btn--primary',
+          onClick: () => offerOutputs(shiftSheet(tr('Z report'), shift, z)) }
       ]
     });
   }

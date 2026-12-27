@@ -34,7 +34,7 @@ import { isStation, setStation } from './kotprint.js';
 import { CONFIG } from './config.js';
 import { buyPlan } from './pay.js';
 import { STATE_OPTIONS, STATION_OPTIONS } from './consts.js';
-import { ROLE_LABEL, DENIABLE_SCREENS } from './routes.js';
+import { ROLE_LABEL, DENIABLE_SCREENS, SCREEN_GRANTS, ROUTES } from './routes.js';
 import { modulePicker } from './modules.js';
 import { setPrintSize, setReceiptTheme, receiptHtml, RECEIPT_THEMES } from './print.js';
 import { encode as qrEncode, toSvg as qrSvg } from './qr.js';
@@ -62,16 +62,9 @@ async function renderStaff(mount, params, ctx) {
     if (!api.cache.peek('staff_list', {})) clear(body).appendChild(spinner());
     const paint = (data) => {
       const rows = list(data, 'staff').length ? list(data, 'staff') : list(data, 'users');
-      clear(body).appendChild(table([
-        { label: tr('Name'), get: (u) => u.full_name || u.email, class: 'is-strong' },
-        { label: tr('Email'), get: (u) => u.email },
-        { label: tr('Mobile'), get: (u) => prettyMobile(u.mobile) },
-        { label: tr('Role'), get: (u) => badge(ROLE_LABEL[u.role] || u.role, 'info') },
-        { label: tr('PIN'), get: (u) => u.has_pin ? badge(tr('Set'), 'ok') : badge(tr('No'), 'warn') },
-        { label: tr('Last login'), get: (u) => u.last_login_at ? fmtDateTime(u.last_login_at) : '\u2014' },
-        { label: tr('Status'), get: (u) => badge(u.status || 'ACTIVE',
-            String(u.status) === 'ACTIVE' || !u.status ? 'ok' : 'err') }
-      ], rows, { empty: tr('No staff yet.'), rowClick: (u) => staffDialog(u, draw) }));
+      clear(body).appendChild(rows.length
+        ? el('div', { class: 'people' }, rows.map((u) => personCard(u, () => staffDialog(u, draw))))
+        : emptyState(tr('No staff yet.')));
     };
 
     try {
@@ -92,6 +85,49 @@ async function renderStaff(mount, params, ctx) {
 
   clear(mount).appendChild(body);
   await draw();
+}
+
+const screenNames = () => ({
+  DASHBOARD: tr('Dashboard'), REPORTS: tr('Reports'), PRODUCTS: tr('Products & Stock'),
+  CUSTOMERS: tr('Customers & Credit'), BILLS: tr('Bills'), RETAIL: tr('Billing'),
+  DINING: tr('Dining'), KDS: tr('Kitchen'), DELIVERIES: tr('Deliveries'),
+  PARKING: tr('Parking'), SETTINGS: tr('Settings'), RETURNS: tr('Returns'), BUS: tr('Buses')
+});
+const MODULE_OF = { RETAIL: 'retail', DINING: 'dining', KDS: 'dining', DELIVERIES: 'dining',
+                    PARKING: 'parking', BUS: 'bus' };
+
+/** Whether a role covers a screen's work by itself. */
+function roleCovers(who, key) {
+  const works = SCREEN_GRANTS[key];
+  if (!works) return true;
+  const route = ROUTES[works[0]];
+  return !route || !route.roles || route.roles.includes(who);
+}
+
+/** One person: who they are, and what they can actually do. The list used
+    to show an email box that was empty for most of them and nothing at all
+    about their work, and gave no sign that a row could be opened. */
+function personCard(u, open) {
+  const names = screenNames();
+  const work = Object.keys(SCREEN_GRANTS).filter((k) => names[k]
+    && (!MODULE_OF[k] || hasModule(MODULE_OF[k]))
+    && ((u.granted_screens || []).includes(k)
+        || (roleCovers(u.role, k) && !(u.denied_screens || []).includes(k))));
+  const off = u.status && String(u.status) !== 'ACTIVE';
+  return el('button', { class: `person${off ? ' is-off' : ''}`, type: 'button', onClick: open }, [
+    el('span', { class: 'person__top' }, [
+      el('strong', { class: 'person__name', text: u.full_name || u.email }),
+      badge(ROLE_LABEL[u.role] || u.role, 'info'),
+      off ? badge(tr('Switched off'), 'err') : null,
+      u.role !== 'OWNER' && !u.has_pin && !u.email ? badge(tr('No PIN'), 'warn') : null
+    ]),
+    el('span', { class: 'person__line', text: [prettyMobile(u.mobile), u.email,
+      u.last_login_at ? tr('Last here {time}', { time: fmtDateTime(u.last_login_at) }) : '']
+      .filter(Boolean).join(' \u00B7 ') }),
+    el('span', { class: 'person__work', text: u.role === 'OWNER' ? tr('The owner always has the whole app.')
+      : work.length ? work.map((k) => names[k]).join(', ') : tr('Can only look, not bill or take orders') }),
+    el('span', { class: 'person__edit', text: tr('Edit') })
+  ]);
 }
 
 function staffDialog(existing, onSave) {
@@ -120,30 +156,48 @@ function staffDialog(existing, onSave) {
   const notes = input({ value: u.notes || '' });
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
 
-  /* The role sets the baseline; these switch individual screens off on top
-     of it. An owner's own access is not editable - locking the only full
-     account out of its own settings is not a thing to allow by accident. */
-  const SCREEN_NAME = {
-    DASHBOARD: tr('Dashboard'), REPORTS: tr('Reports'), PRODUCTS: tr('Products & Stock'),
-    CUSTOMERS: tr('Customers & Credit'), BILLS: tr('Bills'), RETAIL: tr('Billing'),
-    DINING: tr('Dining'), KDS: tr('Kitchen'), DELIVERIES: tr('Deliveries'),
-    PARKING: tr('Parking'), SETTINGS: tr('Settings'), RETURNS: tr('Returns'), BUS: tr('Buses')
-  };
+  /* The role sets the baseline, and a tick changes it either way: taking
+     one off closes a screen, putting one on opens the work on it to
+     somebody whose role would not have covered it. What is ticked is what
+     they can do. The boxes used to be ticked for everybody whatever their
+     role, so a waiter showed as having Billing and could not take a rupee.
+     An owner's own access is not editable - locking the only full account
+     out of its own settings is not a thing to allow by accident. */
+  const SCREEN_NAME = screenNames();
   const denied = new Set(u.denied_screens || []);
+  const granted = new Set(u.granted_screens || []);
   const screenBoxes = {};
+  const touched = new Set();
   const accessGrid = el('div', { class: 'access-grid' });
   for (const key of DENIABLE_SCREENS) {
+    if (MODULE_OF[key] && !hasModule(MODULE_OF[key])) continue;
     const box = el('input', { type: 'checkbox' });
-    box.checked = !denied.has(key);
+    box.addEventListener('change', () => touched.add(key));
     screenBoxes[key] = box;
     accessGrid.appendChild(el('label', { class: 'check' }, [
       box, el('span', { text: SCREEN_NAME[key] || key })
     ]));
   }
+  function tickAll(first) {
+    for (const key of Object.keys(screenBoxes)) {
+      if (touched.has(key)) continue;
+      screenBoxes[key].checked = first && !isNew
+        ? !denied.has(key) && (granted.has(key) || roleCovers(role.value, key))
+        : roleCovers(role.value, key);
+    }
+  }
+  tickAll(true);
+  role.addEventListener('change', () => tickAll(false));
+  /** The ticks, as the two lists the server keeps. */
+  const accessLists = () => ({
+    denied_screens: Object.keys(screenBoxes)
+      .filter((key) => !screenBoxes[key].checked && roleCovers(role.value, key)),
+    granted_screens: Object.keys(screenBoxes)
+      .filter((key) => screenBoxes[key].checked && !roleCovers(role.value, key))
+  });
   const isOwner = (u.role || '') === 'OWNER';
 
   const emailField = field(tr('Email'), email);
-  if (!isNew && !u.email) emailField.style.display = 'none';
   const pinBox = isNew ? el('div', {}, [
     field(tr('Sign-in PIN'), pin,
           { hint: tr('They tap their name on the shop phone and type this.') })
@@ -168,7 +222,7 @@ function staffDialog(existing, onSave) {
     const wantsEmail = byEmail.checked;
     if (pinBox) pinBox.style.display = wantsEmail ? 'none' : '';
     if (pwBox) pwBox.style.display = wantsEmail ? '' : 'none';
-    emailField.style.display = (isNew && !wantsEmail) ? 'none' : '';
+    emailField.style.display = (isNew ? wantsEmail : !!u.email) ? '' : 'none';
   }
   byPin.addEventListener('change', showHowIn);
   byEmail.addEventListener('change', showHowIn);
@@ -181,10 +235,10 @@ function staffDialog(existing, onSave) {
     howIn,
     pinBox,
     pwBox,
-    isNew || isOwner ? null : el('div', { class: 'mt-4' }, [
-      el('p', { class: 'field__label', text: tr('What they can open') }),
+    isOwner ? null : el('div', { class: 'mt-4' }, [
+      el('p', { class: 'field__label', text: tr('What they can do') }),
       el('p', { class: 'set-row__help',
-                text: tr('Untick anything this person should not see. Their role still applies on top.') }),
+                text: tr('Tick it and they can do it. Tick Billing for a waiter, and the waiter can take payment too.') }),
       accessGrid
     ]),
     isOwner ? el('p', { class: 'set-row__help mt-3',
@@ -196,7 +250,7 @@ function staffDialog(existing, onSave) {
 
   const actions = [{ label: tr('Cancel'), class: 'btn--ghost' }];
 
-  if (existing && can('staff_reset_password')) {
+  if (existing && u.email && can('staff_reset_password')) {
     actions.push({
       label: tr('Reset password'), class: 'btn--ghost',
       onClick: async (close) => {
@@ -258,6 +312,7 @@ function staffDialog(existing, onSave) {
             showErr(error, tr('Enter a 4 to 6 digit PIN.')); return;
           }
           await api.request('staff_create', {
+            ...accessLists(),
             full_name: name.value.trim(),
             email: wantsEmail ? email.value.trim().toLowerCase() : '',
             pin: wantsEmail ? '' : pin.value.replace(/\D/g, ''),
@@ -271,16 +326,19 @@ function staffDialog(existing, onSave) {
             user_id: u.user_id, full_name: name.value.trim(), mobile: mob,
             role: role.value, notes: notes.value.trim(), reason: 'Profile update'
           };
+          const before = JSON.stringify([[...denied].sort(), [...granted].sort()]);
+          let moved = false;
           if (!isOwner) {
-            patch.denied_screens = DENIABLE_SCREENS
-              .filter((key) => !screenBoxes[key].checked);
+            Object.assign(patch, accessLists());
+            moved = before !== JSON.stringify([[...patch.denied_screens].sort(),
+                                               [...patch.granted_screens].sort()]);
           }
           await api.request('staff_update', patch);
-          /* Changing what someone may open drops their open session on the
+          /* Changing what someone may do drops their open session on the
              server, so say that rather than letting them wonder why they
              were signed out mid-shift. */
-          toastOk(patch.denied_screens && patch.denied_screens.length !== denied.size
-            ? tr('Saved. They will be asked to sign in again.')
+          toastOk(moved || role.value !== u.role
+            ? tr('Saved. They will type their PIN once more, and then have it.')
             : tr('Staff member updated.'));
         }
         close(true); onSave();
@@ -407,8 +465,8 @@ async function renderSettings(mount, params, ctx) {
       blurb: 'Every printer this device prints on, and what goes to each.' },
     { key: 'getapp', name: 'Get the app', icon: 'download',
       blurb: 'Put TX360 on a phone or tablet, Android or iPhone.' },
-    { key: 'look', name: 'Look & feel', icon: 'sun',
-      blurb: 'Pick a look that suits your trade, and light or dark.' },
+    { key: 'look', name: 'Colours & theme', icon: 'palette',
+      blurb: 'Dark, light or black, in the colour you like.' },
     { key: 'data', name: 'Data & backup', icon: 'download',
       blurb: 'Take your data out whenever you want. It is yours.' },
     { key: 'support', name: 'Support', icon: 'help',
@@ -418,7 +476,8 @@ async function renderSettings(mount, params, ctx) {
   ];
 
   function sections() {
-    return schema.map((g) => ({ key: g.key, name: g.name, icon: g.icon, blurb: g.blurb }))
+    /* 'app' asked for a theme and a language that nothing ever read. */
+    return schema.filter((g) => g.key !== 'app').map((g) => ({ key: g.key, name: g.name, icon: g.icon, blurb: g.blurb }))
       .concat(EXTRA.filter((x) => x.key !== 'staff' || can('staff_list')));
   }
 
@@ -430,8 +489,7 @@ async function renderSettings(mount, params, ctx) {
     ['Your shop',        ['business', 'invoice', 'tax', 'pos']],
     ['What you sell',    ['stock', 'dining', 'parking', 'credit']],
     ['Running the day',  ['shift', 'notify', 'whatsapp']],
-    ['People & devices', ['staff', 'devices', 'printing', 'sync', 'getapp']],
-    ['Look & feel',      ['app', 'look']],
+    ['People & devices', ['staff', 'devices', 'printing', 'sync', 'getapp', 'look']],
     ['Your account',     ['plan', 'security', 'data', 'support', 'account']]
   ];
 
@@ -518,17 +576,17 @@ async function renderSettings(mount, params, ctx) {
        "unchanged" means without the screen being redrawn. */
     const base = () => (settings && settings[def.key] !== undefined
       ? settings[def.key] : def.value);
-    const mark = (v, immediate) => {
+    const mark = (v) => {
       if (String(v) === String(base())) delete pending[def.key];
       else pending[def.key] = v;
+      saveFailed = false;
       drawSaveBar();
-      if (Object.keys(pending).length) autoSave(immediate);
     };
 
     if (def.type === 'BOOL') {
       const box = el('input', { type: 'checkbox', class: 'switch__input' });
       box.checked = current === true || current === 'true';
-      box.addEventListener('change', () => mark(box.checked, true));
+      box.addEventListener('change', () => mark(box.checked));
       return el('label', { class: 'switch' }, [box, el('span', { class: 'switch__track' })]);
     }
 
@@ -539,7 +597,7 @@ async function renderSettings(mount, params, ctx) {
       node.value = String(current);
       node.addEventListener('change', () => {
         const picked = def.options.find(([v]) => String(v) === node.value);
-        mark(picked ? picked[0] : node.value, true);
+        mark(picked ? picked[0] : node.value);
       });
       return node;
     }
@@ -561,7 +619,7 @@ async function renderSettings(mount, params, ctx) {
             if (chosen.has(value)) chosen.delete(value); else chosen.add(value);
             chip.classList.toggle('is-on', chosen.has(value));
             chip.setAttribute('aria-pressed', String(chosen.has(value)));
-            mark(def.options.map((o) => o[0]).filter((v) => chosen.has(v)).join(','), true);
+            mark(def.options.map((o) => o[0]).filter((v) => chosen.has(v)).join(','));
           }
         });
         row.appendChild(chip);
@@ -573,7 +631,7 @@ async function renderSettings(mount, params, ctx) {
       const node = select([{ value: '', label: tr('Select a state') }]
         .concat(STATE_OPTIONS), {});
       node.value = String(current || '');
-      node.addEventListener('change', () => mark(node.value, true));
+      node.addEventListener('change', () => mark(node.value));
       return node;
     }
 
@@ -581,7 +639,7 @@ async function renderSettings(mount, params, ctx) {
       const node = el('textarea', { class: 'input', rows: 3 });
       node.value = String(current || '');
       node.addEventListener('input', () => mark(node.value));
-      node.addEventListener('blur', () => mark(node.value, true));
+      node.addEventListener('blur', () => mark(node.value));
       return node;
     }
 
@@ -598,7 +656,7 @@ async function renderSettings(mount, params, ctx) {
     const typed = () => (def.type === 'NUMBER'
       ? (node.value === '' ? '' : Number(node.value)) : node.value);
     node.addEventListener('input', () => mark(typed()));
-    node.addEventListener('blur', () => mark(typed(), true));
+    node.addEventListener('blur', () => mark(typed()));
     if (def.unit) {
       return el('div', { class: 'input-unit' }, [node, el('span', { text: def.unit })]);
     }
@@ -606,79 +664,37 @@ async function renderSettings(mount, params, ctx) {
   }
 
   /* ------------------------------------------------------------------
-   * Saving, without a button to remember
+   * Nothing is changed until Save is pressed
    *
-   * A change used to sit in `pending` until "Save changes" was pressed
-   * in a bar at the foot of a long page. Flick "Print a UPI QR on the
-   * bill" on, scroll away satisfied, and nothing was ever written: the
-   * bill came out with no QR and the setting looked, next time anyone
-   * opened the screen, as though it had never been touched. The same
-   * went for the UPI ID, the terms and the bill design - every one of
-   * them a setting a shopkeeper would swear they had set.
-   *
-   * So a change saves itself. A switch or a dropdown goes at once; a
-   * field being typed into waits until the typing stops, or until it
-   * loses focus. The screen is deliberately not redrawn on the way
-   * back, because redrawing it while somebody is typing takes the
-   * cursor out of the box they are typing in.
+   * For a while a change saved itself the moment it was made. That cured
+   * settings people swore they had saved, and brought something worse: a
+   * thumb brushing a switch on the way down the page changed the shop's
+   * bills, with nobody having decided to. So it waits. What cured the
+   * first complaint is that it cannot be missed: the bar sits over the
+   * foot of the screen from the first change on, says how many there are,
+   * and leaving with some still waiting asks.
    * ---------------------------------------------------------------- */
-  let saveTimer = null;
   let saving = false;
   let saveFailed = false;
-  let savedTimer = null;
-
-  function autoSave(immediate) {
-    if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      saveTimer = null;
-      saveNow({ quiet: true, redraw: false });
-    }, immediate ? 120 : 900);
-  }
 
   function drawSaveBar() {
     const count = Object.keys(pending).length;
-    if (savedTimer) { clearTimeout(savedTimer); savedTimer = null; }
-
-    if (saving) {
-      clear(saveBar).append(el('span', { class: 'save-bar__text', text: tr('Saving...') }));
-      saveBar.style.display = '';
-      return;
-    }
-
-    if (!count) {
-      /* A moment of "Saved" so the change is visibly acknowledged, then
-         out of the way - there is nothing left to decide. */
-      clear(saveBar).append(el('span', { class: 'save-bar__text', text: tr('Saved') }));
-      saveBar.style.display = '';
-      savedTimer = setTimeout(() => {
-        savedTimer = null;
-        if (!Object.keys(pending).length && !saving) {
-          saveBar.style.display = 'none';
-          clear(saveBar);
-        }
-      }, 1600);
-      return;
-    }
-
-    /* Still something unsaved: either a save failed, or typing is still
-       settling. Either way the button is there, so nothing is lost. */
-    clear(saveBar).append(
+    clear(saveBar);
+    if (!count && !saving) { saveBar.style.display = 'none'; return; }
+    saveBar.style.display = '';
+    saveBar.append(
       el('span', { class: 'save-bar__text',
-                   text: saveFailed
-                     ? tr('Not saved')
-                     : (count === 1 ? tr('1 unsaved change')
-                                    : tr('{n} unsaved changes', { n: count })) }),
-      el('button', { class: 'btn btn--ghost btn--sm', text: tr('Discard'),
+                   text: saving ? tr('Saving...') : saveFailed ? tr('Not saved. Try again.')
+                     : count === 1 ? tr('1 change not saved') : tr('{n} changes not saved', { n: count }) }),
+      el('button', { class: 'btn', type: 'button', text: tr('Cancel'), disabled: saving,
                      onClick: () => { for (const k in pending) delete pending[k];
                                       saveFailed = false; drawSaveBar(); draw(); } }),
-      el('button', { class: 'btn btn--primary btn--sm', text: tr('Save changes'),
+      el('button', { class: 'btn btn--primary', type: 'button', text: tr('Save'), disabled: saving,
                      onClick: () => saveNow() })
     );
-    saveBar.style.display = '';
   }
 
-  async function saveNow({ quiet = false, redraw = true } = {}) {
-    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+  async function saveNow() {
     const payload = {};
     for (const k in pending) payload[k] = pending[k];
     if (!Object.keys(payload).length) return;
@@ -699,14 +715,33 @@ async function renderSettings(mount, params, ctx) {
       saving = false;
       drawSaveBar();
       applyLocalPrefs();
-      if (!quiet) toastOk(tr('Settings saved.'));
-      if (redraw) await load({ force: true });
+      toastOk(tr('Settings saved.'));
+      if (mount.isConnected) await load({ force: true });
+      return true;
     } catch (err) {
       saving = false;
       saveFailed = true;
       drawSaveBar();
       toastErr(err.message);
+      return false;
     }
+  }
+
+  /* Gone somewhere else with changes still waiting. */
+  function leaving() {
+    const count = Object.keys(pending).length;
+    if (!count || saving) return;
+    modal({
+      title: tr('Save the changes?'), width: '400px',
+      body: el('p', { class: 'modal__text', text: count === 1
+        ? tr('You changed one setting and did not save it.')
+        : tr('You changed {n} settings and did not save them.', { n: count }) }),
+      actions: [
+        { label: tr('Do not save'), class: 'btn--ghost' },
+        { label: tr('Save'), class: 'btn--primary',
+          onClick: async (close) => { if (await saveNow()) close(true); } }
+      ]
+    });
   }
 
   /* A few settings also change this device straight away. */
@@ -1029,6 +1064,13 @@ async function renderSettings(mount, params, ctx) {
       box.checked = isStation();
       box.addEventListener('change', async () => {
         const on = box.checked;
+        /* This reaches every phone in the shop, so it is asked, not brushed. */
+        if (!await confirmBox(on ? tr('Print every KOT on this device from now on?')
+                                 : tr('Stop printing every KOT on this device?'),
+                              { okLabel: on ? tr('Yes, print here') : tr('Yes, stop') })) {
+          box.checked = !on;
+          return;
+        }
         try {
           /* The shop's own setting has to agree, or the phone that took
              the order would print it as well. */
@@ -1333,63 +1375,44 @@ async function renderSettings(mount, params, ctx) {
    * dark sits on top of it - the two are separate choices, so a shop
    * that works nights can have a warm restaurant look in dark. */
   function drawLook() {
-    const box = el('div', {});
-    const current = () => prefs().skin || 'default';
-
-    const grid = el('div', { class: 'skin-grid' });
+    const modes = el('div', { class: 'modes' });
+    const colours = el('div', { class: 'swatches' });
+    const MODES = [['light', tr('Light'), ['#ffffff', '#ffffff']], ['dark', tr('Dark'), ['#17211d', '#17211d']],
+                   ['black', tr('Black'), ['#000000', '#000000']], ['auto', tr('Auto'), ['#ffffff', '#17211d']]];
+    /* Tried on the spot: the whole app is the preview. */
     const paint = () => {
-      clear(grid);
-      for (const s of SKINS) {
-        const on = current() === s.id;
-        grid.appendChild(el('button', {
-          class: `skin${on ? ' is-on' : ''}`,
-          'data-skin-preview': s.id,
-          onClick: () => {
-            setPref('skin', s.id);
-            applyTheme();
-            paint();
-            toastOk(tr('{name} it is.', { name: tr(s.name) }));
-          }
+      const now = prefs();
+      clear(modes);
+      for (const [key, label, [left, right]] of MODES) {
+        modes.appendChild(el('button', {
+          class: `mode${(now.theme || 'auto') === key ? ' is-on' : ''}`, type: 'button',
+          onClick: () => { setPref('theme', key); applyTheme(); paint(); }
         }, [
-          el('span', { class: 'skin__swatch' }, [
-            el('i', { class: 'skin__dot skin__dot--1' }),
-            el('i', { class: 'skin__dot skin__dot--2' }),
-            el('i', { class: 'skin__dot skin__dot--3' })
-          ]),
-          el('span', { class: 'skin__name', text: tr(s.name) }),
-          el('span', { class: 'skin__blurb', text: tr(s.blurb) })
+          el('span', { class: 'mode__pic', 'aria-hidden': 'true' }, [
+            el('i', { style: `background:${left}` }), el('i', { style: `background:${right}` })]),
+          el('span', { text: label })
+        ]));
+      }
+      clear(colours);
+      for (const s of SKINS) {
+        colours.appendChild(el('button', {
+          class: `swatch${(now.skin || 'default') === s.id ? ' is-on' : ''}`, type: 'button',
+          onClick: () => { setPref('skin', s.id); applyTheme(); paint(); }
+        }, [
+          el('span', { class: 'swatch__dot', style: `background:${s.dot}`, 'aria-hidden': 'true' }),
+          el('span', { text: tr(s.name) })
         ]));
       }
     };
     paint();
-
-    const mode = select([
-      { value: 'auto', label: tr('Follow the device') },
-      { value: 'light', label: tr('Light') },
-      { value: 'dark', label: tr('Dark') }
-    ], { value: prefs().theme || 'auto' });
-    mode.addEventListener('change', () => {
-      setPref('theme', mode.value);
-      applyTheme();
-      toastOk(tr('Saved.'));
-    });
-
-    box.append(
+    return el('div', {}, [
       el('div', { class: 'set-head' }, [
-        el('h3', { text: tr('Look') }),
-        el('p', { class: 'faint', text: tr('This is for this device only.') })
+        el('h3', { text: tr('Colours & theme') }),
+        el('p', { class: 'faint', text: tr('For this phone only. Everybody can have their own.') })
       ]),
-      grid,
-      el('div', { class: 'set-row mt-4' }, [
-        el('div', {}, [
-          el('div', { class: 'set-row__label', text: tr('Light or dark') }),
-          el('div', { class: 'set-row__help',
-                      text: tr('Every look works in both.') })
-        ]),
-        mode
-      ])
-    );
-    return box;
+      el('p', { class: 'field__label', text: tr('Light or dark') }), modes,
+      el('p', { class: 'field__label mt-4', text: tr('Colour') }), colours
+    ]);
   }
 
   function drawSync() {
@@ -1952,6 +1975,7 @@ async function renderSettings(mount, params, ctx) {
   clear(paneBox).appendChild(spinner());
   await load();
   applyLocalPrefs();
+  return leaving;
 }
 
 /* The browser offers to install the page as an app exactly once, and

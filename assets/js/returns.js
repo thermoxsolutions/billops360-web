@@ -311,7 +311,7 @@ export async function returnDialog(billId, onDone) {
             toastOk(tr('{no}: {amount} to give back.',
                        { no: result.credit_note.credit_note_no,
                          amount: money(result.credit_note.net_amount) }));
-            if (settingBool('pos.auto_print', true)) openPrint(result.print, { drawer: mode === 'CASH' });
+            if (settingBool('pos.auto_print', true)) openPrint(result.print, { drawer: mode === 'CASH', auto: true });
             if (onDone) onDone();
           } catch (err) {
             if (err instanceof ApiError && err.isQueued) {

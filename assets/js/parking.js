@@ -13,15 +13,16 @@ import { api, ApiError } from './api.js';
 import { t as tr } from './i18n.js';
 import * as localdb from './localdb.js';
 import { registerView, shortcut } from './app.js';
-import { can, canWrite, whyNot } from './store.js';
+import { can, canWrite, settingBool, whyNot } from './store.js';
 import {
   appendAll, el, clear, input, select, field, table, money, badge, toastOk, toastErr,
   toastWarn, modal, emptyState, spinner, debounce, humanDuration,
-  fmtDateTime, fmtTime, prettyVehicle, isVehicleNo, normalizeMobile,
-  prettyMobile, todayStr, takeFocus
+  fmtDate, fmtDateTime, fmtTime, prettyVehicle, isVehicleNo, normalizeMobile,
+  prettyMobile, todayStr, takeFocus, asDate
 } from './core.js';
 import { icon } from './icons.js';
-import { printParkingTicket, openPrint, printNode } from './print.js';
+import { printParkingTicket, openPrint } from './print.js';
+import { outputButtons } from './outputs.js';
 import { PARKING_CATEGORY_OPTIONS } from './consts.js';
 import { scanOnce, scanSupported, onGun } from './scan.js';
 
@@ -176,7 +177,7 @@ async function renderParking(mount, params, ctx) {
         const ticket = data.ticket || data;
         toastOk(tr('Ticket {no} created.', { no: ticket.ticket_no || '' }));
         showTicket(ticket);
-        printParkingTicket(ticket);
+        if (settingBool('parking.print_ticket', true)) printParkingTicket(ticket, { auto: true });
         noteRecent(ticket);
         vehicle.value = ''; mobile.value = ''; notes.value = '';
         takeFocus(vehicle);
@@ -279,8 +280,7 @@ async function renderParking(mount, params, ctx) {
   function exitCard(hit, onDone) {
     const t = hit.ticket || hit;
     const quote = hit.quote || {};
-    const mins = quote.minutes_parked !== undefined ? quote.minutes_parked
-      : (Date.now() - new Date(t.entry_at)) / 60000;
+    const mins = minutesIn(quote, t);
 
     return el('div', { class: 'card' }, [
       el('div', { class: 'row', style: 'justify-content:space-between' }, [
@@ -310,35 +310,38 @@ async function renderParking(mount, params, ctx) {
 
   /* ---------------- Live list ---------------- */
   async function drawLive() {
+    /* The server calls them `parked`. This looked for `tickets`, found
+       nothing, and said the yard was empty however many were in it. */
     const data = await api.request('parking_live_list', {}, { quiet: true });
-    const rows = list(data, 'tickets');
+    const rows = list(data, 'parked');
     appendAll(clear(body), [
-      el('div', { class: 'grid grid--stats mb-3' }, [
+      el('div', { class: 'grid grid--stats grid--three mb-3' }, [
         tile(tr('Inside now'), rows.length),
-        tile(tr('Today\'s check-ins'), (data && data.today_entries) || rows.length),
-        tile(tr('Overstayed'), rows.filter((r) => (r.quote && r.quote.is_overstay)
-                                         || r.is_overstay).length)
+        tile(tr('Today\'s check-ins'), Number(data && data.today_entries) || 0),
+        tile(tr('Overstayed'), Number(data && data.overstay_count) || 0)
       ]),
-      table([
-        { label: tr('Vehicle'), get: (r) => prettyVehicle((r.ticket || r).vehicle_no),
-          class: 'is-strong' },
-        { label: tr('Ticket'), get: (r) => (r.ticket || r).ticket_no },
-        { label: tr('Slot'), get: (r) => (r.ticket || r).slot_no || '\u2014' },
-        { label: tr('Type'), get: (r) => (r.ticket || r).category_code },
-        { label: tr('Entry'), get: (r) => fmtTime((r.ticket || r).entry_at) },
-        { label: tr('Parked for'), align: 'right', get: (r) => humanDuration(
-            (r.quote && r.quote.minutes_parked) !== undefined
-              ? r.quote.minutes_parked
-              : (Date.now() - new Date((r.ticket || r).entry_at)) / 60000) },
-        { label: tr('So far'), align: 'right',
-          get: (r) => money((r.quote && r.quote.total_fare) || 0), class: 'is-strong' }
-      ], rows, {
-        empty: tr('No vehicles inside right now.'),
-        rowClick: (r) => {
-          const t = r.ticket || r;
-          exitDialog(t, r.quote || {}, draw);
-        }
-      })
+      rows.length ? el('div', { class: 'parked' }, rows.map(parkedCard))
+                  : emptyState(tr('No vehicles inside right now.'))
+    ]);
+  }
+
+  /** One vehicle in the yard: what it is, how long, what it owes, and the
+      two things anybody wants to do about it. */
+  function parkedCard(r) {
+    const quote = { total_fare: r.running_fare, duration_minutes: r.minutes_parked };
+    return el('article', { class: `parkedone${r.is_overstay ? ' is-late' : ''}` }, [
+      el('div', { class: 'parkedone__top' }, [
+        el('strong', { class: 'parkedone__no', text: r.vehicle_display || prettyVehicle(r.vehicle_no) }),
+        el('strong', { class: 'parkedone__fare', text: r.has_pass ? tr('Pass') : money(r.running_fare) })
+      ]),
+      el('p', { class: 'parkedone__more', text: [r.category_name || r.category_code, r.slot_no,
+        `${fmtTime(r.entry_at)} (${humanDuration(r.minutes_parked)})`].filter(Boolean).join(' \u00B7 ') }),
+      el('div', { class: 'parkedone__act' }, [
+        can('parking_exit') ? el('button', { class: 'btn btn--primary', type: 'button', text: tr('Check out'),
+                                             onClick: () => exitDialog(r, quote, draw) }) : null,
+        el('button', { class: 'btn', type: 'button', onClick: () => printParkingTicket(r) },
+           [icon('print', 15), tr('Ticket')])
+      ])
     ]);
   }
 
@@ -364,7 +367,7 @@ async function renderParking(mount, params, ctx) {
         el('div', { class: 'slot-grid mt-3' }, slots.map((s) =>
           el('div', {
             class: `slot ${s.occupied || s.is_occupied ? 'is-busy' : 'is-free'}`,
-            title: s.vehicle_no ? prettyVehicle(s.vehicle_no) : tr('Free'),
+            title: s.vehicle_display || tr('Free'),
             text: s.slot_no || s.slot || ''
           })))
       ]));
@@ -449,6 +452,12 @@ async function renderParking(mount, params, ctx) {
  * Exit
  * ==================================================================== */
 
+/** How long it has been in, as the server counted it or by the clock here. */
+function minutesIn(quote, ticket) {
+  if (quote && quote.duration_minutes !== undefined) return Number(quote.duration_minutes) || 0;
+  return Math.max(0, (Date.now() - asDate(ticket.entry_at)) / 60000);
+}
+
 async function exitDialog(ticket, initialQuote, onDone) {
   const lostTicket = el('input', { type: 'checkbox' });
   const discount = input({ type: 'number', step: '0.01', class: 'input input--num', value: '' });
@@ -463,8 +472,7 @@ async function exitDialog(ticket, initialQuote, onDone) {
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
 
   function paint(quote) {
-    const mins = quote.minutes_parked !== undefined ? quote.minutes_parked
-      : (Date.now() - new Date(ticket.entry_at)) / 60000;
+    const mins = minutesIn(quote, ticket);
     appendAll(clear(quoteBox), [
       row(tr('Vehicle'), prettyVehicle(ticket.vehicle_no)),
       row(tr('Parked for'), humanDuration(mins)),
@@ -532,12 +540,12 @@ async function exitDialog(ticket, initialQuote, onDone) {
             toastOk(data.fare_display
               ? tr('Checked out \u00B7 {amount}', { amount: data.fare_display })
               : tr('Checked out.'));
-            if (data.bill) openPrint(data);
+            if (data.bill) openPrint(data, { auto: true });
             else printParkingTicket(Object.assign({}, ticket, {
               exit_at: new Date().toISOString(),
               net_amount: (data.fare && data.fare.total_fare) || 0,
               print: data.print
-            }));
+            }), { auto: true });
             if (onDone) onDone();
           } catch (err) {
             if (err instanceof ApiError && err.isQueued) {
@@ -718,37 +726,66 @@ function handoverDialog() {
   const allOps = el('input', { type: 'checkbox' });
   allOps.checked = true;
   const out = el('div', { class: 'mt-3' });
+  let sheet = null;
 
   async function run() {
+    sheet = null;
     clear(out).appendChild(spinner());
     try {
       const data = await api.request('parking_handover', {
         from: from.value, to: to.value, all_operators: allOps.checked
       });
-      const rows = list(data, 'operators');
+      const s = (data && data.summary) || {};
+      const people = list(data, 'operators');
+      const left = list(data, 'tickets');
+
+      /* What is on the screen and what goes on paper, from one place, so
+         the slip that is signed says what the dialog said. */
+      sheet = {
+        title: tr('Shift handover'),
+        sub: [from.value === to.value ? fmtDate(from.value)
+                : `${fmtDate(from.value)} - ${fmtDate(to.value)}`,
+              allOps.checked ? tr('All operators') : (people[0] && people[0].full_name) || ''].filter(Boolean),
+        pairs: [
+          { label: tr('Entries'), value: Number(s.entries) || 0, type: 'int' },
+          { label: tr('Exits'), value: Number(s.exits) || 0, type: 'int' },
+          { label: tr('Still inside'), value: Number(s.still_parked) || 0, type: 'int' },
+          { label: tr('Cash'), value: Number(s.cash) || 0, type: 'money' },
+          { label: tr('UPI'), value: Number(s.upi) || 0, type: 'money' },
+          { label: tr('Card'), value: Number(s.card) || 0, type: 'money' },
+          { label: tr('Collection'), value: Number(s.collected) || 0, type: 'money', strong: true }
+        ],
+        tables: [{
+          title: tr('By operator'),
+          cols: [{ label: tr('Operator'), type: 'text' }, { label: tr('In'), type: 'int' },
+                 { label: tr('Out'), type: 'int' }, { label: tr('Cash'), type: 'money' },
+                 { label: tr('UPI'), type: 'money' }, { label: tr('Total'), type: 'money', key: 'total' }],
+          rows: people.map((o) => [o.full_name, o.entries, o.exits, o.cash, o.upi, o.total])
+        }, {
+          title: tr('Vehicles that left'),
+          cols: [{ label: tr('Vehicle'), type: 'text' }, { label: tr('Out at'), type: 'text' },
+                 { label: tr('Paid by'), type: 'text' }, { label: tr('Fare'), type: 'money', key: 'amount' }],
+          rows: left.map((t) => [t.vehicle, fmtTime(t.exit_at), t.payment_mode || '', t.total_fare])
+        }].filter((t) => t.rows.length),
+        notes: [`${tr('Handed over by')} ____________________`, `${tr('Received by')} ____________________`]
+      };
+
       appendAll(clear(out), [
-        el('div', { class: 'grid grid--stats mb-3' }, [
+        outputButtons(() => sheet),
+        el('div', { class: 'grid grid--stats grid--three mb-3 mt-3' }, sheet.pairs.map((p) =>
           el('div', { class: 'stat' }, [
-            el('p', { class: 'stat__label', text: tr('Entries') }),
-            el('p', { class: 'stat__value', text: String((data && data.entries) || 0) })
-          ]),
-          el('div', { class: 'stat' }, [
-            el('p', { class: 'stat__label', text: tr('Exits') }),
-            el('p', { class: 'stat__value', text: String((data && data.exits) || 0) })
-          ]),
-          el('div', { class: 'stat' }, [
-            el('p', { class: 'stat__label', text: tr('Collection') }),
-            el('p', { class: 'stat__value', text: money((data && data.collection) || 0) })
-          ])
-        ]),
+            el('p', { class: 'stat__label', text: p.label }),
+            el('p', { class: 'stat__value', style: 'font-size:1.15rem',
+                      text: p.type === 'money' ? money(p.value) : String(p.value) })
+          ]))),
         table([
-          { label: tr('Operator'), get: (o) => o.full_name || o.user_id },
+          { label: tr('Operator'), get: (o) => o.full_name, class: 'is-strong' },
           { label: tr('Entries'), get: (o) => o.entries, align: 'right' },
           { label: tr('Exits'), get: (o) => o.exits, align: 'right' },
           { label: tr('Cash'), get: (o) => money(o.cash), align: 'right' },
           { label: tr('UPI'), get: (o) => money(o.upi), align: 'right' },
           { label: tr('Total'), get: (o) => money(o.total), align: 'right', class: 'is-strong' }
-        ], rows, { empty: tr('No activity in this range.') })
+        ], people, { empty: tr('No activity in this range.') })
       ]);
     } catch (err) {
       clear(out).appendChild(emptyState(tr('Could not load the handover.'), err.message));
@@ -757,22 +794,14 @@ function handoverDialog() {
 
   [from, to, allOps].forEach((n) => n.addEventListener('change', run));
 
-  /* A handover is signed and handed over, which means it has to leave
-     the screen. It had no way out of it at all. */
-  const dialog = modal({
+  modal({
     title: tr('Shift handover'), width: '720px',
     body: el('div', {}, [
-      el('div', { class: 'field-row' }, [
-        field(tr('From'), from), field(tr('To'), to),
-        el('label', { class: 'check' }, [allOps, el('span', { text: tr('All operators') })])
-      ]),
+      el('div', { class: 'field-row field-row--2' }, [field(tr('From'), from), field(tr('To'), to)]),
+      el('label', { class: 'check' }, [allOps, el('span', { text: tr('All operators') })]),
       out
     ]),
-    actions: [
-      { label: tr('Close'), class: 'btn--ghost' },
-      { label: tr('Print'), class: 'btn--primary',
-        onClick: () => printNode(out, tr('Shift handover')) }
-    ]
+    actions: [{ label: tr('Close'), class: 'btn--ghost' }]
   });
   run();
 }
