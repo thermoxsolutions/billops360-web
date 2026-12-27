@@ -101,6 +101,9 @@ a { color: inherit; }
 .num { display: none; flex: 0 0 auto; padding: 18px; border-radius: 8px; background: #fff; color: #111; }
 .is-asking .num { display: block; }
 .is-asking .ask { display: none; }
+/* Beside the phone it stands low, next to the button that was just pressed. */
+.is-asking .num { margin-top: auto; }
+.is-asking .feed { flex: 0 0 132px; }
 .num h2 { font-size: 1.24rem; }
 .num p { margin: 0 0 12px; color: #4b4742; }
 .num__box { display: flex; align-items: center; border-radius: 6px; box-shadow: inset 0 0 0 2px #1fa855; }
@@ -161,6 +164,8 @@ a { color: inherit; }
 .is-sheet .counter.is-open { transform: none; visibility: visible; transition: transform .28s ease; }
 .is-sheet .counter { overflow-y: auto; }
 .is-sheet .feed { margin: 0 34px; min-height: 120px; }
+.is-sheet .is-asking .num { margin-top: 0; }
+.is-sheet .is-asking .feed { flex: 1 1 auto; }
 .is-sheet .printer { height: 74px; }
 .is-sheet .printer__name { bottom: 12px; }
 .is-sheet .printer__led { bottom: 19px; }
