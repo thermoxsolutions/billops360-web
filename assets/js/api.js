@@ -36,7 +36,15 @@ let pendingReads = [];
 let batchTimer = null;
 
 function readOne(action, payload, opts, key) {
-  if (opts && opts.noBatch) return api._send(action, payload, opts);
+  /* A batch goes as it is. It is a read like any other to look at, so one
+     raised in the same few milliseconds as another request was put inside
+     a second batch, and the server refuses that - which quietly failed
+     the whole sync, and left the device showing yesterday's copy.
+     A request with a token of its own cannot share an envelope either:
+     there is one token on the outside, and it would not be this one. */
+  if (action === 'batch' || (opts && (opts.noBatch || opts.token))) {
+    return api._send(action, payload, opts);
+  }
   return new Promise((resolve, reject) => {
     pendingReads.push({ action, payload, opts, resolve, reject });
     if (batchTimer) return;

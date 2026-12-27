@@ -750,6 +750,21 @@ async function renderSettings(mount, params, ctx) {
       take(held);
       drawList();
       draw();
+      /* Then ask, behind it. A setting the server has learned since this
+         device last pulled - a new option, or one changed on another
+         phone - was otherwise missing from here until some later sync. */
+      api.tryRequest('settings_get', {}).then(async (data) => {
+        if (!data || !data.schema) return;
+        const same = JSON.stringify([data.schema, data.settings])
+                     === JSON.stringify([held.schema, held.settings]);
+        await localdb.put('settings', data);
+        /* Nobody's half-typed line is redrawn under them. */
+        if (same || !mount.isConnected || Object.keys(pending).length
+            || paneBox.contains(document.activeElement)) return;
+        take(data);
+        drawList();
+        draw();
+      });
       return;
     }
     let first = true;

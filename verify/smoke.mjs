@@ -333,6 +333,12 @@ global.fetch = async (url, opts) => {
   if (body.action === 'batch') {
     const results = (body.payload.calls || []).map((c) => {
       calls.push('batch:' + c.action);
+      /* As the real server answers it. This mock used to say "Unknown"
+         like anything else it had not heard of, and nobody looked. */
+      if (c.action === 'batch') {
+        return { ok: false, code: 'VALIDATION_ERROR', data: null, meta: {},
+                 message: 'A batch cannot contain a batch.' };
+      }
       const d = RESPONSES[c.action];
       return d ? { ok: true, code: 'OK', message: '', data: d, meta: {} }
                : { ok: false, code: 'VALIDATION_ERROR', message: 'Unknown', data: null, meta: {} };
@@ -1345,6 +1351,22 @@ console.log('\n=== 7a. the same question asked twice only costs one answer ===')
   check('and each caller gets its own answer', !!t && !!m && !!p2);
   check('and they are the right answers, not each other\u2019s',
         JSON.stringify(t) !== JSON.stringify(m));
+
+  /* The sync asks for everything in one batch, usually while a screen is
+     asking for something of its own. Folded into a second batch it was
+     refused, the sync failed without a word, and the device went on
+     showing what it had yesterday. */
+  const n0 = calls.length;
+  const [synced, other] = await Promise.all([
+    apiMod.api.batch([{ action: 'products_list' }, { action: 'menu_list' }]).catch((e) => e),
+    apiMod.api.request('tables_list', {}).catch((e) => e)
+  ]);
+  check('a sync raised beside another read still gets its answers',
+        Array.isArray(synced) && synced.length === 2 && synced.every((x) => x.ok),
+        synced && synced.message);
+  check('and so does the other read', !!other && !(other instanceof Error));
+  check('and no batch ever travels inside a batch',
+        !calls.slice(n0).includes('batch:batch'));
 
   /* Writes must never be folded together: two bills are two bills. */
   const w0 = calls.length;
