@@ -117,6 +117,22 @@ for (const size of ['58mm', '80mm']) {
 }
 
 {
+  /* A shop with no GSTIN: its goods still have a rate on them, and the slip
+     used to print that rate with a tax amount nobody had been charged. */
+  const none = JSON.parse(JSON.stringify(BILL));
+  for (const k of ['cgst_amount', 'sgst_amount', 'igst_amount', 'cess_amount']) {
+    none.bill[k] = 0;
+    for (const h of none.print.hsn_summary) h[k] = 0;
+  }
+  for (const design of print.RECEIPT_THEMES) {
+    check(`no GST charged, ${design.toLowerCase()}: no tax table on the slip`,
+          !/HSN Summary/i.test(print.receiptHtml(none, '80mm', design)));
+  }
+  check('no GST charged, A4: no tax table either', !/HSN summary/i.test(print.invoiceA4Html(none)));
+  check('and with GST it is still there', /HSN Summary/i.test(print.receiptHtml(BILL, '80mm', 'DETAILED')));
+}
+
+{
   const a4 = print.invoiceA4Html(BILL);
   check('A4: printed on A4', /@page\s*\{\s*size:\s*A4/.test(a4));
   check('A4: carries the total', a4.includes('1234.50'));

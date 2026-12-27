@@ -28,3 +28,6 @@ spreadsheet. That path has its own test now:
 Anything new that touches how a shop is created or where its data lives
 belongs there as well as here, because a green run on this side says
 nothing about the side that is deployed.
+
+`node demo/build/build.cjs --check` says whether the website demo still runs the
+same handlers as `backend/`. If not, `node demo/build/build.cjs` rebuilds it.

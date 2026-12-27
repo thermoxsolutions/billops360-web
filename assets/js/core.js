@@ -192,6 +192,23 @@ export function asDate(value) {
     ? `${value.replace(' ', 'T')}+05:30` : value);
 }
 
+/**
+ * The rows of the HSN table a bill should carry.
+ *
+ * A shop with no GSTIN charges no tax, but its items still have a rate on
+ * them, and the bill printed that rate and an amount of tax nobody had been
+ * charged. Where no tax was taken, only a coded, zero rated item is left
+ * with anything to say.
+ */
+export function hsnRows(bill, rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  const tax = (o) => ['cgst', 'sgst', 'igst', 'cess']
+    .reduce((sum, k) => sum + (Number(o[k + '_amount'] !== undefined ? o[k + '_amount'] : o[k]) || 0), 0);
+  const taken = tax(bill || {}) + list.reduce((sum, h) => sum + (Number(h.tax) || tax(h)), 0);
+  return list.filter((h) => taken > 0
+    || (h.hsn_code && h.hsn_code !== 'NA' && !Number(h.gst_rate !== undefined ? h.gst_rate : h.rate)));
+}
+
 export function fmtDate(value) {
   if (!value) return '';
   const d = asDate(value);

@@ -21,6 +21,7 @@
  * question marks.
  *************************************************************************/
 
+import { hsnRows } from './core.js';
 import { setDensity, rasterFromMatrix } from './escpos.js';
 import { encode as qrEncode, upiUri } from './qr.js';
 
@@ -294,7 +295,7 @@ export function billText(result, size, opts = {}) {
   if (info.amount_in_words) for (const l of wrap(info.amount_in_words, cols)) line(l);
 
   /* ---- the GST breakup, where the paper is wide enough to hold it ---- */
-  const hsn = info.hsn_summary || [];
+  const hsn = hsnRows(bill, info.hsn_summary);
   if (hsn.length && cols >= 48) {
     ruleDash();
     raw(CMD.boldOn);

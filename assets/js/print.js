@@ -9,7 +9,7 @@
  *************************************************************************/
 
 import {
-  qty as fmtQty, fmtDateTime, escapeHtml, prettyMobile, toast, toastErr, toastOk, isTouch
+  qty as fmtQty, fmtDateTime, escapeHtml, prettyMobile, toast, toastErr, toastOk, isTouch, hsnRows
 } from './core.js';
 import { t as tr } from './i18n.js';
 import { prefs, setPref } from './store.js';
@@ -77,7 +77,6 @@ function themeOf(name) {
     headTransform: 'none',
     lineHeight: 1.35,
     perItemTax: true,
-    alwaysHsn: false,
     showRates: true
   };
   if (key === 'COMPACT') {
@@ -96,7 +95,7 @@ function themeOf(name) {
        stapled to something. */
     return Object.assign({}, base, {
       rule: '1px solid #000', gap: 4, pad: 3, lineHeight: 1.42,
-      headTransform: 'uppercase', perItemTax: true, alwaysHsn: true
+      headTransform: 'uppercase', perItemTax: true
     });
   }
   if (key === 'ELEGANT') {
@@ -186,7 +185,7 @@ export function receiptHtml(result, size, themeName) {
      so the HSN block on a GST invoice printed NA 0.00 0% 0.00 on every
      single bill. The shorter names are still read, in case a caller
      passes a summary it built itself. */
-  const hsn = (meta.hsn_summary || []).map((h) => {
+  const hsn = hsnRows(bill, meta.hsn_summary).map((h) => {
     const taxable = Number(h.taxable_value !== undefined ? h.taxable_value : h.taxable) || 0;
     const rate = Number(h.gst_rate !== undefined ? h.gst_rate : h.rate) || 0;
     const tax = h.tax !== undefined ? Number(h.tax) || 0
@@ -293,7 +292,7 @@ export function receiptHtml(result, size, themeName) {
   <div class="kv grand"><span>${meta.against ? 'REFUND' : 'TOTAL'}</span><span>${Number(bill.net_amount || 0).toFixed(2)}</span></div>
   ${meta.amount_in_words ? `<div style="font-size:${narrow ? '8.5px' : '9.5px'}">${escapeHtml(meta.amount_in_words)}</div>` : ''}
   ${payments.length ? `<div class="rule"></div><div>${escapeHtml(payments.join('  |  '))}</div>` : ''}
-  ${(hsn || (T.alwaysHsn && items.length)) ? `<div class="rule"></div>
+  ${hsn ? `<div class="rule"></div>
     <div class="b" style="font-size:${narrow ? '9px' : '10px'}">HSN Summary</div>
     <table><thead><tr><th>HSN</th><th class="ta-r">Taxable</th><th class="ta-r">Rate</th><th class="ta-r">Tax</th></tr></thead>
     <tbody>${hsn}</tbody></table>` : ''}
@@ -353,7 +352,7 @@ export function invoiceA4Html(result, themeName) {
     </tr>`;
   }).join('');
 
-  const hsnRows = (meta.hsn_summary || []).map((h) => {
+  const hsnHtml = hsnRows(bill, meta.hsn_summary).map((h) => {
     const taxable = Number(h.taxable_value !== undefined ? h.taxable_value : h.taxable) || 0;
     const rate = Number(h.gst_rate !== undefined ? h.gst_rate : h.rate) || 0;
     const t = h.tax !== undefined ? Number(h.tax) || 0
@@ -488,11 +487,11 @@ export function invoiceA4Html(result, themeName) {
   ${meta.amount_in_words ? `<div class="words">${escapeHtml(tr('In words'))}: ${escapeHtml(meta.amount_in_words)}</div>` : ''}
   ${payments.length ? `<div class="small">${escapeHtml(tr('Paid by'))}: ${escapeHtml(payments.join('  |  '))}</div>` : ''}
 
-  ${hsnRows ? `<div style="margin-top:12px" class="b small">${escapeHtml(tr('HSN summary'))}</div>
+  ${hsnHtml ? `<div style="margin-top:12px" class="b small">${escapeHtml(tr('HSN summary'))}</div>
     <table style="width:60%"><thead><tr><th>HSN</th>
       <th class="n">${escapeHtml(tr('Taxable'))}</th><th class="n">${escapeHtml(tr('Rate'))}</th>
       <th class="n">${escapeHtml(tr('Tax'))}</th></tr></thead>
-      <tbody>${hsnRows}</tbody></table>` : ''}
+      <tbody>${hsnHtml}</tbody></table>` : ''}
 
   ${meta.terms ? `<div class="small muted" style="margin-top:12px">${escapeHtml(meta.terms)}</div>` : ''}
 
@@ -790,6 +789,9 @@ function goesToThermal(printer) {
 let lastTold = 0;
 
 async function sendCanvas(makeCanvas, htmlFallback, opts = {}) {
+  /* On the website the demo has a printer drawn beside it, and the bill
+     comes out of that. */
+  if (window.TX360Demo) { window.TX360Demo.paper(makeCanvas()); return 'demo'; }
   try {
     /* Characters first, a picture only when they will not do.
      *

@@ -10,7 +10,7 @@
 
 import { PAPER } from './escpos.js';
 import { encode as qrEncode, upiUri } from './qr.js';
-import { money, fmtDate } from './core.js';
+import { money, fmtDate, hsnRows } from './core.js';
 import { t as tr } from './i18n.js';
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -560,12 +560,13 @@ export function billCanvas(result, size = '80mm', opts = {}) {
   }
 
   /* ---- the tax summary an accountant needs ---- */
-  if (Array.isArray(info.hsn_summary) && info.hsn_summary.length && !narrow) {
+  const hsn = hsnRows(bill, info.hsn_summary);
+  if (hsn.length && !narrow) {
     p.rule();
     p.cols([[tr('HSN'), pad, 'left'], [tr('Rate'), COL.qty, 'right'],
             [tr('Taxable'), COL.rate || COL.qty, 'right'], [tr('Tax'), COL.amount, 'right']],
            { size: S.small, weight: 'bold' });
-    for (const h of info.hsn_summary) {
+    for (const h of hsn) {
       /* The server sends gst_rate / taxable_value / cgst_amount. Reading
          shorter names here printed a GST table of 0% and zero rupees on
          every bill, under a total that plainly had tax in it - the one

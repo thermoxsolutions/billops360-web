@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="robots" content="noindex">
+  <title>TX360 demo shop</title>
+  <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/css/styles.css">
+  <style>
+    html, body, * { scrollbar-width: none; }
+    *::-webkit-scrollbar { display: none; }
+    .topbar__sub { display: none; }
+    /* There is nobody to sign out and no account to lose in here. */
+    .nav__foot .btn-row > :nth-child(3), .joinbar, .update-bar { display: none !important; }
+  </style>
+</head>
+<body>
+  <!-- The real TX360, with the shop it talks to running inside this page.
+       It keeps nothing: a visitor who also uses TX360 in this browser must
+       find their own sign-in exactly as they left it. -->
+  <div class="progress-bar" id="progress" aria-hidden="true"></div>
+  <div id="root"><div class="loading" style="padding-top:38vh"><div class="spinner" aria-hidden="true"></div><p class="loading__text">Opening the demo shop</p></div></div>
+  <div class="offline-pill" id="offline-pill">No internet - entries are being saved</div>
+
+  <script>
+  (function () {
+    function memory() {
+      var m = new Map();
+      return { getItem: function (k) { return m.has(String(k)) ? m.get(String(k)) : null; },
+               setItem: function (k, v) { m.set(String(k), String(v)); },
+               removeItem: function (k) { m.delete(String(k)); }, clear: function () { m.clear(); },
+               key: function (i) { return Array.from(m.keys())[i] || null; }, get length() { return m.size; } };
+    }
+    ['localStorage', 'sessionStorage'].forEach(function (name) {
+      Object.defineProperty(window, name, { value: memory(), configurable: true });
+    });
+    Object.defineProperty(window, 'indexedDB', { value: undefined, configurable: true });
+
+    var ask = new URLSearchParams(location.search);
+    var stage = null;
+    try { stage = window.parent !== window ? window.parent.TX360Stage || null : null; } catch (err) { stage = null; }
+    window.TX360Demo = {
+      paper: function (canvas) { if (stage) stage.paper(canvas); },
+      go: function (screen) { location.hash = '#/' + screen; },
+      look: async function (skin, theme) {
+        var store = await import('./assets/js/store.js'), app = await import('./assets/js/app.js');
+        if (skin) store.setPref('skin', skin);
+        if (theme) store.setPref('theme', theme);
+        app.applyTheme();
+      },
+      lang: async function (code) { (await import('./assets/js/i18n.js')).setLang(code); }
+    };
+
+    var worker = new Worker('demo/engine.js?v=' + (ask.get('v') || ''));
+    var waiting = {}, n = 0;
+    worker.onmessage = function (ev) {
+      var job = waiting[ev.data.id]; delete waiting[ev.data.id];
+      if (!job) return;
+      if (ev.data.error) job.no(new Error(ev.data.error)); else job.yes(ev.data.answer);
+    };
+    function engine(message) {
+      return new Promise(function (yes, no) { message.id = ++n; waiting[message.id] = { yes: yes, no: no }; worker.postMessage(message); });
+    }
+    worker.onerror = function (ev) { Object.keys(waiting).forEach(function (k) { waiting[k].no(new Error(ev.message)); }); waiting = {}; };
+
+    window.TX360DemoBoot = async function () {
+      var config = (await import('./assets/js/config.js')).default;
+      var web = window.fetch.bind(window);
+      var shop = await (await web('demo/shop.json?v=' + config.APP_VERSION)).json();
+      var me = await engine({ open: shop });
+      window.fetch = function (url, options) {
+        if (String(url).indexOf(config.API_BASE_URL) !== 0) return web(url, options);
+        return engine({ body: JSON.parse(options.body) }).then(function (answer) {
+          return new Response(JSON.stringify(answer), { headers: { 'Content-Type': 'application/json' } });
+        });
+      };
+      localStorage.setItem(config.SESSION_KEY, JSON.stringify({ session_token: me.session_token, user: me.user, tenant: me.tenant, access: me.access, landing: 'RETAIL' }));
+      localStorage.setItem(config.PREFS_KEY, JSON.stringify({ theme: ask.get('theme') || 'light', skin: ask.get('skin') || 'restaurant' }));
+      localStorage.setItem('bo360.lang', JSON.stringify(ask.get('lang') || 'en'));
+      localStorage.setItem('bo360.printer', JSON.stringify({ mode: 'browser', route: 'browser', width: '80mm' }));
+      if (!location.hash) location.hash = '#/retail';
+      await import('./assets/js/main.js');
+      if (stage) stage.ready(window);
+    };
+    window.TX360DemoBoot().catch(function (err) {
+      console.error(err);
+      document.getElementById('root').innerHTML = '<div class="empty" style="margin:30vh 24px 0"><p class="empty__title">The demo could not open.</p><p>Reload the page to try again.</p></div>';
+    });
+  })();
+  </script>
+</body>
+</html>

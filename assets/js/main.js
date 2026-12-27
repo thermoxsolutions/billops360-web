@@ -29,7 +29,7 @@ start([
 ]);
 
 /* Service worker: only over https, and only where the browser has one. */
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
+if (!window.TX360Demo && 'serviceWorker' in navigator && location.protocol === 'https:') {
   window.addEventListener('load', async () => {
     let reg;
     try {
