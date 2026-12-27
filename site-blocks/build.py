@@ -90,7 +90,7 @@ around = section('s_text_block', 'Text', 'pt24 pb64 o_cc o_cc1', f'''  <div clas
   </div>''')
 
 TABS = [('Shop', 'tab-shop.webp', 'TX360 billing counter and payment on a phone', 'Bill a customer in a few taps',
-         ['Tap an item or scan its barcode', 'Cash, UPI, card, or on khata', 'Stock goes down with every bill, and low stock shows up', 'Send the bill on WhatsApp if there is no paper']),
+         ['Tap an item or scan its barcode', 'Cash, UPI, card, or on khata', 'Stock goes down with every bill, and tells you when it is low', 'Send the bill on WhatsApp if there is no paper']),
         ('Restaurant', 'tab-restaurant.webp', 'TX360 restaurant tables and kitchen screen', 'Orders go from the table to the kitchen',
          ['Waiters take orders on their own phones', 'KOT prints in the kitchen, or shows on a screen', 'Two parties at one table, each with their own bill', 'Takeaway tokens, and home delivery with a rider']),
         ('Parking', 'tab-parking.webp', 'TX360 parking screen on a phone', 'A slip on the way in, the charge on the way out',
@@ -146,7 +146,7 @@ plans = section('s_text_block', 'Text', 'pt64 pb64 o_cc o_cc4', f'''  <div class
 PARTS = [(8, 'Keyboard for BP 2100', '/shop/keyboard-assy-bp2100-wep-solutions-ltd-8'), (12, '2 inch print head', '/shop/thermal-mechanism-2-inches-12'),
          (10, 'Display for BP 2000', '/shop/lcd-assy-bp-2000-10'), (14, 'Keyboard for BP 85T+', '/shop/keyboard-assy-bp85t-14'),
          (17, 'Battery 7.4 V', '/shop/rechargeable-li-ion-battery-7-4v-2200mah-17'), (13, 'Adaptor for BP series', '/shop/new-thermal-adaptor-for-bp-series-13')]
-SPARES = '\n'.join(f'''          <div class="col-6 col-lg-4 pt8 pb8 o_colored_level" style="text-align:center"><a href="{u}"><img src="/web/image/product.template/{i}/image_512" class="img img-fluid mx-auto d-block" alt="{n}" loading="lazy"/></a><p><a href="{u}">{n}</a></p></div>''' for i, n, u in PARTS)
+SPARES = '\n'.join(f'''          <div class="col-6 col-lg-4 pt8 pb8 o_colored_level" style="text-align:center"><a href="{u}"><img src="/web/image/product.template/{i}/image_512" class="img img-fluid mx-auto d-block" style="height:150px;object-fit:contain" alt="{n}" loading="lazy"/></a><p><a href="{u}">{n}</a></p></div>''' for i, n, u in PARTS)
 
 spares = section('s_text_image', 'Text - Image', 'pt64 pb48 o_cc o_cc1', f'''  <div class="container">
     <div class="row align-items-center">
