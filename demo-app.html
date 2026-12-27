@@ -37,6 +37,12 @@
     });
     Object.defineProperty(window, 'indexedDB', { value: undefined, configurable: true });
 
+    /* The till puts the cursor in its search box. Here that pulled the whole
+       website up to this phone while somebody was reading further down. */
+    var touched = false, focus = HTMLElement.prototype.focus;
+    ['pointerdown', 'keydown'].forEach(function (what) { window.addEventListener(what, function () { touched = true; }, true); });
+    HTMLElement.prototype.focus = function () { if (touched) focus.call(this, { preventScroll: true }); };
+
     var ask = new URLSearchParams(location.search);
     var stage = null;
     try { stage = window.parent !== window ? window.parent.TX360Stage || null : null; } catch (err) { stage = null; }
