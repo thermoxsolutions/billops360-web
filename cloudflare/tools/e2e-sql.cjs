@@ -107,6 +107,16 @@ function freshRateWindow() {
   }
 }
 
+/* A shop may only ask for a join code once every couple of minutes, so a
+   stranger cannot sit there generating them. A test asking twice in a
+   row is not that stranger. */
+function freshJoinWindow() {
+  freshRateWindow();
+  for (const k of Object.keys(cacheStore)) {
+    if (k.indexOf('devreq') !== -1) delete cacheStore[k];
+  }
+}
+
 function check(label, cond, extra) {
   if (cond) { pass++; console.log('  PASS  ' + label); }
   else { fail++; console.log('  FAIL  ' + label + (extra !== undefined ? ' -> ' + JSON.stringify(extra) : '')); }
@@ -315,57 +325,133 @@ check('and that phone can no longer sign anyone in',
       post('device_staff', {}, DEVTOKEN).code === 'UNAUTHORIZED');
 
 freshRateWindow();
-console.log('\n=== 3e. SHOP ID AND A PIN ===');
-/* The plain way in, because the code-and-OTP arrangement was more
-   ceremony than a floor will do twice. The shop ID is on every bill the
-   shop prints, so it is not standing in for a password; the PIN is the
-   credential and counting is what protects it. */
+console.log('\n=== 3e. A PHONE JOINS THE SHOP, THEN A PIN ===');
+/* A shop ID is printed on every bill the shop hands out, so it cannot be
+   what decides whether a phone belongs to the shop. It used to be: an ID
+   bought the staff list and a PIN could then be guessed at from
+   anywhere. A phone proves it belongs first, with a code the owner reads
+   off their own screen, and only then sees any names. */
 r = post('shop_staff', { shop_id: TID });
-check('typing the shop ID lists who can sign in', r.ok, r.message);
-check('and names the shop, so a mistyped ID is obvious',
+check('typing the shop ID names the shop, so a mistyped ID is obvious',
       r.ok && r.data.business_name === 'Sharma Kirana', r.data && r.data.business_name);
-check('only people who have a PIN are offered',
-      r.ok && r.data.staff.length >= 1 && r.data.staff.every(function (x) { return !!x.user_id; }));
-check('and nothing beyond a name and a role leaks',
-      r.ok && Object.keys(r.data.staff[0]).sort().join(',') === 'full_name,role,user_id',
-      r.ok && Object.keys(r.data.staff[0]).join(','));
+check('but hands out nobody\'s name', r.ok && !r.data.staff, Object.keys(r.data || {}).join(','));
+check('and says a code is what comes next', r.ok && r.data.needs_code === true);
 var noShop = post('shop_staff', { shop_id: 'TNT-00000' });
 check('a shop ID that does not exist says so plainly',
       noShop.code === 'NOT_FOUND', noShop.code + ': ' + noShop.message);
 
+check('a stranger cannot ask for the names either',
+      post('device_staff', {}).code === 'UNAUTHORIZED');
+
+/* The owner is signed in, so the code belongs on their screen. */
+freshJoinWindow();
+r = post('device_request_code', { tenant_id: TID, label: 'Counter phone' });
+check('a phone may ask to be let on', r.ok, r.message);
+check('and is told nothing about whether the shop is real',
+      r.ok && !r.data.code && !r.data.tenant_id, Object.keys(r.data || {}).join(','));
+
+r = post('device_requests', {}, TOKEN);
+check('the owner sees the request on their own screen', r.ok && r.data.requests.length >= 1,
+      r.message);
+var waiting = r.ok && r.data.requests[0];
+check('with the code to read out', !!(waiting && /^[A-Z0-9]{6}$/.test(waiting.code)),
+      waiting && waiting.code);
+check('and which phone is asking',
+      !!(waiting && waiting.label === 'Counter phone'), waiting && waiting.label);
+
+check('a made-up code is refused',
+      post('device_join', { code: 'ZZZZZZ' }).code === 'UNAUTHORIZED');
+
+r = post('device_join', { code: waiting.code });
+check('the real code puts the phone on the shop', r.ok, r.message);
+const JOINED = r.ok && r.data.device_token;
+check('and the code does not work a second time',
+      post('device_join', { code: waiting.code }).code === 'UNAUTHORIZED');
+
+r = post('device_staff', {}, JOINED);
+check('now the phone may see who can sign in',
+      r.ok && r.data.staff.length >= 1, r.message);
+check('and nothing beyond a name and a role leaks',
+      r.ok && Object.keys(r.data.staff[0]).sort().join(',') === 'full_name,role,user_id',
+      r.ok && Object.keys(r.data.staff[0]).join(','));
+
 check('a wrong PIN is refused',
-      post('pin_sign_in', { shop_id: TID, user_id: WAITER_ID, pin: '0000' }).code === 'UNAUTHORIZED');
-check('and so is the right PIN at the wrong shop',
-      post('pin_sign_in', { shop_id: 'TNT-00000', user_id: WAITER_ID, pin: '7391' })
+      post('device_sign_in', { user_id: WAITER_ID, pin: '0000' }, JOINED)
         .code === 'UNAUTHORIZED');
 
-r = post('pin_sign_in', { shop_id: TID, user_id: WAITER_ID, pin: '7391' });
-check('the right PIN at the right shop signs in', r.ok, r.message);
+r = post('device_sign_in', { user_id: WAITER_ID, pin: '7391' }, JOINED);
+check('the right PIN on a joined phone signs in', r.ok, r.message);
 check('and brings everything a password sign-in brings',
       r.ok && r.data.tenant && r.data.access && r.data.landing, r.message);
 const PINTOKEN = r.ok && r.data.session_token;
 check('the session really works', post('tables_list', {}, PINTOKEN).ok);
+check('a waiter is not shown the codes for the shop',
+      post('device_requests', {}, PINTOKEN).code === 'FORBIDDEN',
+      post('device_requests', {}, PINTOKEN).code);
 
-/* Five wrong PINs and that person is locked out, the same as a password.
-   Without this a four digit PIN is ten thousand guesses from the floor.
-   On a staff member of its own, because locking someone out is exactly
-   what this does and the rest of the file still needs the waiter. */
+/* An owner who says a phone is not theirs kills its code there and then. */
+freshJoinWindow();
+post('device_request_code', { tenant_id: TID, label: 'Someone else' });
+var pending = post('device_requests', {}, TOKEN).data.requests
+  .filter(function (x) { return x.label === 'Someone else'; })[0];
+check('the second request reaches the owner too', !!pending);
+check('a request the owner does not recognise can be refused',
+      !!pending && post('device_request_deny', { request_id: pending.request_id }, TOKEN).ok);
+check('and that code is dead',
+      post('device_join', { code: pending.code }).code === 'UNAUTHORIZED');
+
+/* Wrong PINs lock that person out, the same as a password. Without this
+   a four digit PIN is ten thousand guesses from the floor. On a staff
+   member of its own, because locking someone out is exactly what this
+   does and the rest of the file still needs the waiter. */
 const LOCKME = post('staff_create', { full_name:'Lock Test', email:'lock@test.in',
   mobile:'9855555555', role:'WAITER', password:'Lock@1234' }, TOKEN).data.user.user_id;
 post('staff_set_pin', { user_id: LOCKME, pin: '5261' }, TOKEN);
+/* On a phone of its own. A run of wrong PINs is meant to throw the phone
+   off the account as well as lock the person out, so doing this on the
+   counter's phone would take the rest of the file down with it. */
+freshJoinWindow();
+post('device_request_code', { tenant_id: TID, label: 'Lock phone' });
+const LOCKDEV = post('device_join', {
+  code: post('device_requests', {}, TOKEN).data.requests
+          .filter(function (x) { return x.label === 'Lock phone'; })[0].code
+}).data.device_token;
 freshRateWindow();
 check('the right PIN works before any wrong ones',
-      post('pin_sign_in', { shop_id: TID, user_id: LOCKME, pin: '5261' }).ok);
-for (var lk = 0; lk < 5; lk++) {
+      post('device_sign_in', { user_id: LOCKME, pin: '5261' }, LOCKDEV).ok);
+for (var lk = 0; lk < APP.MAX_FAILED_LOGIN; lk++) {
   freshRateWindow();
-  post('pin_sign_in', { shop_id: TID, user_id: LOCKME, pin: '1111' });
+  post('device_sign_in', { user_id: LOCKME, pin: '1111' }, LOCKDEV);
 }
 freshRateWindow();
-var lockedOut = post('pin_sign_in', { shop_id: TID, user_id: LOCKME, pin: '5261' });
+var lockedOut = post('device_sign_in', { user_id: LOCKME, pin: '5261' }, LOCKDEV);
 check('too many wrong PINs locks that person out',
       lockedOut.code === 'RATE_LIMITED', lockedOut.code + ': ' + lockedOut.message);
-check('and says when they can try again',
-      /try again after/i.test(String(lockedOut.message)), lockedOut.message);
+/* Either limit may be the one that bites first - the person's and the
+   phone's are deliberately close together - and both have to say how
+   long is left rather than a time to work out against the till clock. */
+check('and says how long is left, not a clock time',
+      /\d+ minute/i.test(String(lockedOut.message))
+      && !/\d{1,2}:\d{2}/.test(String(lockedOut.message)), lockedOut.message);
+
+console.log('\n=== 3e2. SOMEBODY WITH NO EMAIL OF THEIR OWN ===');
+/* Most people on a shop floor have no address of their own. Insisting on
+   one meant a waiter could not be added at all, and the workaround was a
+   manager inventing an address or lending out their own. */
+r = post('staff_create', { full_name: 'Raju', mobile: '9812341234',
+                           role: 'WAITER', pin: '8264' }, TOKEN);
+check('a waiter with no email can be added', r.ok, r.message);
+const NOEMAIL_ID = r.ok && r.data.user.user_id;
+check('and no invented address is shown back',
+      r.ok && !r.data.user.email, r.ok && r.data.user.email);
+check('they can sign in on the shop phone straight away',
+      post('device_sign_in', { user_id: NOEMAIL_ID, pin: '8264' }, JOINED).ok);
+check('neither an email nor a PIN is not enough to go on',
+      post('staff_create', { full_name: 'Nobody', mobile: '9812341299',
+                             role: 'WAITER' }, TOKEN).code === 'VALIDATION_ERROR');
+check('their placeholder address cannot be signed in with',
+      post('login', { email: 'staff-919812341234@pin.invalid',
+                      password: 'Whatever@123' }).code === 'UNAUTHORIZED');
 
 console.log('\n=== 3f. WHAT EACH PERSON MAY OPEN ===');
 /* A role sets the baseline; the owner can switch individual screens off
@@ -384,7 +470,7 @@ check('the open session is dropped so the change bites immediately',
 /* Their session was dropped on purpose, so they sign in again - and the
    rest of this file keeps using that waiter. */
 freshRateWindow();
-var reSign = post('pin_sign_in', { shop_id: TID, user_id: WAITER_ID, pin: '7391' });
+var reSign = post('device_sign_in', { user_id: WAITER_ID, pin: '7391' }, JOINED);
 check('the waiter can sign in again after the change',
       reSign.ok, reSign.code + ': ' + reSign.message);
 WTOKEN = reSign.ok ? reSign.data.session_token : WTOKEN;
@@ -457,7 +543,7 @@ check('and giving it back sticks', !!waiterRow && waiterRow.denied_screens.lengt
       waiterRow ? JSON.stringify(waiterRow.denied_screens) : 'no waiter');
 
 freshRateWindow();
-reSign = post('pin_sign_in', { shop_id: TID, user_id: WAITER_ID, pin: '7391' });
+reSign = post('device_sign_in', { user_id: WAITER_ID, pin: '7391' }, JOINED);
 WTOKEN = reSign.ok ? reSign.data.session_token : WTOKEN;
 check('the screens they got back really work again',
       post('report_sales_by_day', {}, WTOKEN).ok);
@@ -466,7 +552,7 @@ check('the screens they got back really work again',
 post('staff_update', { user_id: WAITER_ID,
                        denied_screens: ['REPORTS', 'PRODUCTS'] }, TOKEN);
 freshRateWindow();
-reSign = post('pin_sign_in', { shop_id: TID, user_id: WAITER_ID, pin: '7391' });
+reSign = post('device_sign_in', { user_id: WAITER_ID, pin: '7391' }, JOINED);
 WTOKEN = reSign.ok ? reSign.data.session_token : WTOKEN;
 
 freshRateWindow();
@@ -2221,6 +2307,135 @@ check('export strips password hashes', JSON.stringify(exp.users).indexOf('pass_h
 check('export has row counts', exp.export_meta.row_counts.Retail_Bills > 0);
 const csv = post('export_csv',{table:'Retail_Bills'},TOKEN).data.csv;
 check('csv has header row', csv.split('\r\n')[0].indexOf('bill_id,invoice_no') === 0);
+
+freshRateWindow();
+console.log('\n=== 12b. RETURNS: WHAT COMES BACK, AND WHERE IT SHOWS ===');
+{
+  r = post('product_save', { name:'Return Probe', sku:'SKURET', unit:'pcs', hsn_code:'2501',
+    gst_rate:5, mrp:120, purchase_price:60, selling_price:105, tax_inclusive:true,
+    opening_stock:50, category:'Grocery' }, TOKEN);
+  const PID = r.data.product.product_id;
+  const stock = () => post('products_list', { search:'Return Probe' }, TOKEN).data.products[0].current_stock;
+  const sell = (qty, payments, customer, key) => post('bill_create',
+    { items:[{ product_id:PID, qty }], payments, customer, idempotency_key:key }, TOKEN).data.bill;
+  const linesOf = (id) => post('bill_get', { bill_id:id }, TOKEN).data.items;
+
+  const B1 = sell(3, { cash:315 }, undefined, 'ret-1');
+  check('sold three, stock says so', stock() === 47, stock());
+  const row1 = linesOf(B1.bill_id)[0].row_id;
+
+  const CASH = post('login', { email:'pooja@test.in', password:'Cash@1234' }).data.session_token;
+  let x = post('sales_return_create', { bill_id:B1.bill_id, items:[{ row_id:row1, qty:1 }],
+                                        reason:'Damaged' }, CASH);
+  check('a cashier needs the manager for a return', x.ok === false && x.code === 'FORBIDDEN', x.code);
+  check('and a refused return changes nothing', stock() === 47
+        && !Number(post('bill_get', { bill_id:B1.bill_id }, TOKEN).data.bill.returned_amount));
+  x = post('sales_return_create', { bill_id:B1.bill_id, items:[{ row_id:row1, qty:1 }],
+             reason:'Damaged', manager_pin:'4321', idempotency_key:'ret-1-a' }, CASH);
+  check('with the PIN it goes through', x.ok, x.message);
+  check('one of three gives back one third', x.ok && x.data.credit_note.net_amount === 105,
+        x.ok && x.data.credit_note.net_amount);
+  check('the credit note is ready to print, and says what it is',
+        x.ok && x.data.print.print.doc_title === 'CREDIT NOTE'
+             && x.data.print.print.against === B1.invoice_no, x.ok && x.data.print.print.doc_title);
+  check('it is back on the shelf', stock() === 48, stock());
+  const again = post('sales_return_create', { bill_id:B1.bill_id, items:[{ row_id:row1, qty:1 }],
+             reason:'Damaged', manager_pin:'4321', idempotency_key:'ret-1-a' }, CASH);
+  check('the same tap twice is one return', again.ok && again.data.replayed === true && stock() === 48,
+        [again.ok, stock()]);
+
+  x = post('sales_return_create', { bill_id:B1.bill_id, items:[{ row_id:row1, qty:3 }],
+                                    reason:'More' }, TOKEN);
+  check('more than is left cannot come back', x.ok === false && x.code === 'VALIDATION_ERROR', x.code);
+  x = post('sales_return_create', { bill_id:B1.bill_id, items:[{ row_id:'nope', qty:1 }],
+                                    reason:'x' }, TOKEN);
+  check('nor can a line from another bill', x.ok === false, x.code);
+  x = post('bill_void', { bill_id:B1.bill_id, reason:'after', manager_pin:'4321' }, TOKEN);
+  check('a bill with a return on it cannot also be voided', x.ok === false, x.code);
+
+  x = post('sales_return_create', { bill_id:B1.bill_id, items:[{ row_id:row1, qty:2 }],
+                                    reason:'Broken', restock:false }, TOKEN);
+  check('the rest comes back but not to the shelf', x.ok && stock() === 48, stock());
+  const done = post('bill_get', { bill_id:B1.bill_id }, TOKEN).data;
+  check('the whole bill has been given back, and no more',
+        Number(done.bill.returned_amount) === Number(done.bill.net_amount), done.bill.returned_amount);
+  check('both credit notes are listed on the bill', done.returns.length === 2, done.returns.length);
+
+  /* On account: the money was never taken, so it comes off the account. */
+  const who = { name:'Khata Return', mobile:'9876511122' };
+  const B2 = sell(2, { credit:210 }, who, 'ret-2');
+  const dueOf = () => post('customers_list', { search:'9876511122' }, TOKEN).data.customers[0].balance_due;
+  check('bought on account', dueOf() === 210, dueOf());
+  x = post('sales_return_create', { bill_id:B2.bill_id, reason:'Wrong item', refund_mode:'KHATA_ADJUST',
+             items:[{ row_id:linesOf(B2.bill_id)[0].row_id, qty:1 }] }, TOKEN);
+  check('a return against the account brings the account down', x.ok && dueOf() === 105, dueOf());
+  const cust = post('customers_list', { search:'9876511122' }, TOKEN).data.customers[0];
+  const st = post('khata_statement', { customer_id:cust.customer_id }, TOKEN);
+  check('and the statement shows why',
+        st.ok && st.data.ledger.map(e => e.kind + e.balance).join() === 'BILL210,RETURN105',
+        st.ok && st.data.ledger.map(e => e.kind + e.balance));
+  const B3 = sell(1, { cash:105 }, undefined, 'ret-3');
+  x = post('sales_return_create', { bill_id:B3.bill_id, reason:'x', refund_mode:'KHATA_ADJUST',
+             items:[{ row_id:linesOf(B3.bill_id)[0].row_id, qty:1 }] }, TOKEN);
+  check('a walk-in has no account to put it on', x.ok === false, x.code);
+
+  const list = post('sales_returns_list', { from:B1.bill_date, to:B1.bill_date }, TOKEN);
+  check('every return is on the returns page', list.ok && list.data.returns.length === 3
+        && list.data.total === 420, list.ok && [list.data.returns.length, list.data.total]);
+  const one = post('sales_return_get', { return_id:list.data.returns[0].return_id }, TOKEN);
+  check('and any of them can be printed again', one.ok && !!one.data.print.print.doc_title, one.message);
+  const WAITER = post('login', { email:'ravi.waiter@test.in', password:'Waiter@123' });
+  if (WAITER.ok) {
+    check('a waiter cannot give money back',
+      post('sales_return_create', { bill_id:B3.bill_id, items:[], reason:'x' },
+           WAITER.data.session_token).code === 'FORBIDDEN');
+  }
+
+  console.log('\n=== 12c. A PRICE CHANGED WHILE BILLING ===');
+  const cheap = (token, key) => post('bill_create', {
+    items:[{ product_id:PID, qty:1, rate:90, price_changed:true }],
+    payments:{ cash:90 }, idempotency_key:key }, token);
+  x = cheap(CASH, 'price-1');
+  check('switched off, nobody can', x.ok === false && x.code === 'FORBIDDEN', x.code);
+  check('not even the owner, until they switch it on', cheap(TOKEN, 'price-2').code === 'FORBIDDEN');
+  post('settings_update', { settings:{ 'invoice.price_change':'MANAGER' } }, TOKEN);
+  check('for managers: the cashier still cannot', cheap(CASH, 'price-3').code === 'FORBIDDEN');
+  x = cheap(TOKEN, 'price-4');
+  check('and the owner can', x.ok && x.data.bill.net_amount === 90, x.ok ? x.data.bill.net_amount : x.message);
+  post('settings_update', { settings:{ 'invoice.price_change':'ALL' } }, TOKEN);
+  x = cheap(CASH, 'price-5');
+  check('for everyone: the cashier can too', x.ok && x.data.bill.net_amount === 90, x.message);
+  const logs = post('audit_logs_list', { action:'PRICE_CHANGED' }, TOKEN).data.logs;
+  check('each change is written down with both prices', logs.length === 2
+        && /105/.test(JSON.stringify(logs[0])) && /90/.test(JSON.stringify(logs[0])), logs.length);
+  check('the product itself still costs what it did',
+        post('products_list', { search:'Return Probe' }, TOKEN).data.products[0].selling_price === 105);
+  check('a price option that does not exist is refused or ignored', (() => {
+    post('settings_update', { settings:{ 'invoice.price_change':'EVERYBODY' } }, TOKEN);
+    return cheap(CASH, 'price-6').ok === false
+        || post('settings_get', {}, TOKEN).data.settings['invoice.price_change'] !== 'EVERYBODY';
+  })());
+  post('settings_update', { settings:{ 'invoice.price_change':'OFF' } }, TOKEN);
+
+  console.log('\n=== 12d. THE KITCHEN PRINTER ===');
+  freshRateWindow();
+  const T = post('table_save', { section_name:'AC', table_name:'KP1', capacity:4 }, TOKEN).data.table.table_id;
+  const start = post('kot_print_take', {}, TOKEN);
+  check('the station can ask what to print', start.ok, start.message);
+  x = post('kot_create', { table_id:T, order_type:'DINE_IN', guest_count:2,
+                           items:[{ item_id:NAAN, qty:2, notes:'less butter' }] }, TOKEN);
+  check('an order goes in', x.ok, x.message);
+  let got = post('kot_print_take', {}, TOKEN).data;
+  check('it is handed to the station once, with what was asked for', got.kots.length === 1
+        && /less butter/.test(JSON.stringify(got.kots[0])), got.kots.length);
+  check('and never twice', post('kot_print_take', {}, TOKEN).data.kots.length === 0);
+  const kot = got.kots[0];
+  post('kot_cancel', { kot_id:kot.kot_id, reason:'Changed mind', manager_pin:'4321' }, TOKEN);
+  got = post('kot_print_take', {}, TOKEN).data;
+  check('a cancelled one is told to the kitchen, once', got.cancelled.length === 1
+        && got.cancelled[0].kot_id === kot.kot_id, got.cancelled.length);
+  check('the cancel slip is not repeated', post('kot_print_take', {}, TOKEN).data.cancelled.length === 0);
+}
 
 freshRateWindow();
 console.log('\n=== 13. SECURITY ===');

@@ -393,6 +393,7 @@ export function billCanvas(result, size = '80mm', opts = {}) {
                biz.fssai_no ? 'FSSAI ' + biz.fssai_no : ''].filter(Boolean).join('   ');
   if (ids) p.text(ids, { size: S.small, align: 'center' });
   if (info.copy_label) p.text(info.copy_label, { size: S.small, align: 'center' });
+  if (info.doc_title) p.text(tr(info.doc_title), { size: S.big, weight: 'bold', align: 'center' });
 
   /* ---- the one thing a takeaway customer looks for ---- */
   if (bill.order_token) {
@@ -417,6 +418,8 @@ export function billCanvas(result, size = '80mm', opts = {}) {
   } else {
     p.row(billNo, when, { size: S.body, weight: 'bold' });
   }
+
+  if (info.against) p.text(tr('Against bill {no}', { no: info.against }), { size: S.small });
 
   const meta = [];
   if (bill.order_type) meta.push(orderTypeLabel(bill.order_type));
@@ -545,6 +548,7 @@ export function billCanvas(result, size = '80mm', opts = {}) {
     totalRow(tr('Change returned'), money(change), { size: S.small });
   }
 
+  if (info.reason) p.text(tr('Reason') + ': ' + info.reason, { size: S.small });
   if (info.amount_in_words) {
     p.gap(3);
     p.text(info.amount_in_words, { size: S.small });
@@ -582,7 +586,7 @@ export function billCanvas(result, size = '80mm', opts = {}) {
 
   if (info.terms) { p.rule(); p.text(info.terms, { size: S.small }); }
   p.gap(6);
-  if (info.upi_id) {
+  if (info.upi_id && !info.against) {
     /* The code carries the exact amount, so a customer paying from the
        printed bill cannot key in the wrong figure. */
     if (info.show_upi_qr && Number(result.bill.net_amount) > 0) {
@@ -605,7 +609,7 @@ export function billCanvas(result, size = '80mm', opts = {}) {
 function str(v) { return v === undefined || v === null ? '' : String(v); }
 
 /** A kitchen ticket: big, plain and readable across a hot kitchen. */
-export function kotCanvas(kot, size = '80mm') {
+export function kotCanvas(kot, size = '80mm', opts = {}) {
   const width = dotsFor(size);
   const small = width <= 384;
   /* A kitchen ticket is read at a glance, from further away than a bill,
@@ -614,6 +618,7 @@ export function kotCanvas(kot, size = '80mm') {
   const p = sheet(width);
   const items = parseItems(kot.items_json || kot.items);
 
+  if (opts.cancelled) p.text(tr('CANCELLED'), { size: S.h, weight: 'bold', align: 'center' });
   p.text(kot.station || 'KITCHEN', { size: S.h, weight: 'bold', align: 'center' });
   p.rule('solid');
   p.row(tr('KOT'), kot.kot_no || '', { size: S.b, weight: 'bold' });
@@ -624,6 +629,7 @@ export function kotCanvas(kot, size = '80mm') {
   p.row(kot.table_name ? tr('Table') : tr('Order'),
         kot.table_name || orderTypeLabel(kot.order_type), { size: S.b, weight: 'bold' });
   if (Number(kot.kot_round) > 1) p.row(tr('Round'), kot.kot_round, { size: S.s });
+  if (kot.customer_name) p.row(tr('Customer'), kot.customer_name, { size: S.s });
   if (kot.waiter_name) p.row(tr('Waiter'), kot.waiter_name, { size: S.s });
   if (Number(kot.guest_count) > 0) p.row(tr('Guests'), kot.guest_count, { size: S.s });
   p.row(tr('Time'), String(kot.placed_at || '').slice(11, 16), { size: S.s });
@@ -645,6 +651,9 @@ export function kotCanvas(kot, size = '80mm') {
   }
 
   if (kot.notes) { p.rule(); p.text(tr('Note') + ': ' + kot.notes, { size: S.b, weight: 'bold' }); }
+  if (opts.cancelled && kot.cancel_reason) {
+    p.rule(); p.text(tr('Reason') + ': ' + kot.cancel_reason, { size: S.b, weight: 'bold' });
+  }
   return p.finish();
 }
 

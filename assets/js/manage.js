@@ -11,11 +11,11 @@ import * as localdb from './localdb.js';
 import { refresh as syncRefresh, syncNow, syncState, autoSyncOn, setAutoSync } from './sync.js';
 import { registerView, go, applyTheme } from './app.js';
 import {
-  store, can, setting, setSettings, prefs, setPref, setAccess, SKINS
+  store, can, can as allowed, setting, setSettings, prefs, setPref, setAccess, hasModule, SKINS
 } from './store.js';
 import {
   el, clear, input, select, textarea, field, table, money, badge, toastOk,
-  toastErr, modal, emptyState, spinner, normalizeMobile, prettyMobile,
+  toastErr, toastWarn, modal, emptyState, spinner, normalizeMobile, prettyMobile,
   fmtDateTime, debounce, confirmBox, promptBox, hasLocalDb, busy
 } from './core.js';
 import {
@@ -30,6 +30,7 @@ import {
   androidBridge
 } from './printers.js';
 import { icon } from './icons.js';
+import { isStation, setStation } from './kotprint.js';
 import { CONFIG } from './config.js';
 import { buyPlan } from './pay.js';
 import { STATE_OPTIONS, STATION_OPTIONS } from './consts.js';
@@ -126,7 +127,7 @@ function staffDialog(existing, onSave) {
     DASHBOARD: tr('Dashboard'), REPORTS: tr('Reports'), PRODUCTS: tr('Products & Stock'),
     CUSTOMERS: tr('Customers & Credit'), BILLS: tr('Bills'), RETAIL: tr('Billing'),
     DINING: tr('Dining'), KDS: tr('Kitchen'), DELIVERIES: tr('Deliveries'),
-    PARKING: tr('Parking'), SETTINGS: tr('Settings')
+    PARKING: tr('Parking'), SETTINGS: tr('Settings'), RETURNS: tr('Returns'), BUS: tr('Buses')
   };
   const denied = new Set(u.denied_screens || []);
   const screenBoxes = {};
@@ -142,6 +143,7 @@ function staffDialog(existing, onSave) {
   const isOwner = (u.role || '') === 'OWNER';
 
   const emailField = field(tr('Email'), email);
+  if (!isNew && !u.email) emailField.style.display = 'none';
   const pinBox = isNew ? el('div', {}, [
     field(tr('Sign-in PIN'), pin,
           { hint: tr('They tap their name on the shop phone and type this.') })
@@ -454,8 +456,22 @@ async function renderSettings(mount, params, ctx) {
   const narrow = () => (typeof window !== 'undefined' && window.matchMedia
     ? window.matchMedia('(max-width: 920px)').matches : false);
   let layout = null;
-  function showPane() { if (layout && narrow()) layout.classList.add('is-pane'); }
-  function showList() { if (layout) layout.classList.remove('is-pane'); }
+  /* The section opens at its top and the list comes back where it was
+     left. Both are the same scroller, so a tap near the foot of the list
+     used to open the next screen halfway down. */
+  let listAt = 0;
+  const scroller = () => mount.closest('.view') || mount;
+  function showPane() {
+    if (!layout || !narrow()) return;
+    if (!layout.classList.contains('is-pane')) listAt = scroller().scrollTop;
+    layout.classList.add('is-pane');
+    scroller().scrollTop = 0;
+  }
+  function showList() {
+    if (!layout || !layout.classList.contains('is-pane')) return;
+    layout.classList.remove('is-pane');
+    scroller().scrollTop = listAt;
+  }
 
   function drawList(filter = '') {
     clear(listBox);
@@ -526,6 +542,31 @@ async function renderSettings(mount, params, ctx) {
         mark(picked ? picked[0] : node.value, true);
       });
       return node;
+    }
+
+    if (def.type === 'MULTI') {
+      /* Tapped on and off. This was a box with DINE_IN,TAKEAWAY typed in
+         it, where one letter wrong quietly switched a way of selling off. */
+      const chosen = new Set(String(current || '').split(',').map((v) => v.trim()).filter(Boolean));
+      const row = el('div', { class: 'chips chips--set' });
+      def.options.forEach(([value, label]) => {
+        const chip = el('button', {
+          class: `chip${chosen.has(value) ? ' is-on' : ''}`, type: 'button', text: tr(String(label)),
+          'aria-pressed': String(chosen.has(value)),
+          onClick: () => {
+            if (chosen.has(value) && chosen.size === 1) {
+              toastWarn(tr('Keep at least one.'));
+              return;
+            }
+            if (chosen.has(value)) chosen.delete(value); else chosen.add(value);
+            chip.classList.toggle('is-on', chosen.has(value));
+            chip.setAttribute('aria-pressed', String(chosen.has(value)));
+            mark(def.options.map((o) => o[0]).filter((v) => chosen.has(v)).join(','), true);
+          }
+        });
+        row.appendChild(chip);
+      });
+      return row;
     }
 
     if (def.type === 'STATE') {
@@ -886,7 +927,7 @@ async function renderSettings(mount, params, ctx) {
    */
   function drawPrinting() {
     const box = el('div', {});
-    const listBox = el('div', { class: 'stack' });
+    const listBox = el('div', { class: 'stack mt-4' });
     const routeBox = el('div', { class: 'stack mt-4' });
 
     /* What this device can do, said plainly and before anything is
@@ -935,17 +976,23 @@ async function renderSettings(mount, params, ctx) {
 
       for (const p of printers) listBox.appendChild(printerRow(p));
 
-      /* What goes where. Pointless with one printer, which is why it only
-         appears once there are two. */
-      if (printers.length < 2) return;
+      /* What goes where. A shop that only bills has one kind of job and
+         one printer; a kitchen has two of each, and the second printer is
+         the whole reason a ticket does not have to be carried. */
+      const dining = hasModule('dining');
+      if (printers.length < 2 && !dining) return;
       routeBox.append(
         el('div', { class: 'set-head' }, [
           el('h3', { text: tr('What prints where') }),
           el('p', { class: 'faint',
-                    text: tr('A kitchen ticket should come out in the kitchen.') })
+                    text: printers.length < 2
+                      ? tr('Both come out of the same printer. Add the kitchen\u2019s own printer and pick it here.')
+                      : tr('A kitchen ticket should come out in the kitchen.') })
         ])
       );
-      for (const kind of JOB_KINDS) {
+      const kinds = !dining ? ['BILL', 'OTHER']
+        : printers.length < 2 ? ['BILL', 'KITCHEN'] : JOB_KINDS;
+      for (const kind of kinds) {
         const pick = select(printers.map((p) => ({ value: p.id, label: p.name })),
                             { value: routing()[kind] || printers[0].id });
         pick.addEventListener('change', () => {
@@ -957,6 +1004,46 @@ async function renderSettings(mount, params, ctx) {
           pick
         ]));
       }
+      if (dining && allowed('kot_print_take')) routeBox.appendChild(stationRow());
+    }
+
+    /* Waiters send orders from their own phones, and the kitchen's printer
+       is wired to one machine. That machine prints for all of them. */
+    function stationRow() {
+      const box = el('input', { type: 'checkbox', class: 'switch__input' });
+      box.checked = isStation();
+      box.addEventListener('change', async () => {
+        const on = box.checked;
+        try {
+          /* The shop's own setting has to agree, or the phone that took
+             the order would print it as well. */
+          if (allowed('settings_update')) {
+            await api.request('settings_update', { settings: {
+              'dining.auto_print_kot': true,
+              'dining.kot_print_from': on ? 'STATION' : 'SENDER' } });
+            setSettings(Object.assign({}, store.settings, {
+              'dining.auto_print_kot': true,
+              'dining.kot_print_from': on ? 'STATION' : 'SENDER' }));
+          } else if (on && String(setting('dining.kot_print_from', 'SENDER')) !== 'STATION') {
+            box.checked = false;
+            toastErr(tr('Ask the owner to choose "One counter device prints them all" in Settings, Dining first.'));
+            return;
+          }
+          setStation(on);
+          toastOk(on ? tr('Every KOT will now print on this device.')
+                     : tr('KOTs will print on the phone that takes the order.'));
+        } catch (err) { box.checked = !on; toastErr(err.message); }
+      });
+      return el('div', { class: 'set-row' }, [
+        el('div', {}, [
+          el('div', { class: 'set-row__label', text: tr('Print every KOT here') }),
+          el('div', { class: 'set-row__help',
+                      text: tr('For the one device the kitchen printer is connected to. Orders from every phone print here, as long as the app is open.') })
+        ]),
+        el('div', { class: 'set-row__control' }, [
+          el('label', { class: 'switch' }, [box, el('span', { class: 'switch__track' })])
+        ])
+      ]);
     }
 
     function printerRow(p) {
@@ -1077,6 +1164,17 @@ async function renderSettings(mount, params, ctx) {
         { value: 'darkest', label: tr('Darkest') }
       ], { value: p.density || 'normal' });
 
+      /* Asked while it is being added, because that is when the person
+         knows: they are standing at the kitchen with the printer in their
+         hand. */
+      const already = listPrinters().length;
+      const usedFor = select([
+        { value: 'BILL', label: tr('Bills') },
+        { value: 'KITCHEN', label: tr('Kitchen tickets (KOT)') },
+        { value: 'BOTH', label: tr('Bills and kitchen tickets') }
+      ], { value: already ? 'KITCHEN' : 'BOTH' });
+      const askUse = !existing && hasModule('dining');
+
       const connectBtn = el('button', { class: 'btn btn--block' });
       let pendingLink = null;
 
@@ -1165,6 +1263,7 @@ async function renderSettings(mount, params, ctx) {
       const body = el('div', {}, [
         field(tr('What to call it'), name,
               { hint: tr('Something you will recognise: Kitchen, Counter, Bar.') }),
+        askUse ? field(tr('What it prints'), usedFor) : null,
         field(tr('How it connects'), route),
         note,
         connectField,
@@ -1192,6 +1291,12 @@ async function renderSettings(mount, params, ctx) {
               };
               const saved = existing ? updatePrinter(existing.id, patch)
                                      : addPrinter(patch);
+              if (askUse && saved && already) {
+                const kitchen = ['KITCHEN', 'TANDOOR', 'BAR', 'COUNTER'];
+                const kinds = usedFor.value === 'BILL' ? ['BILL', 'OTHER']
+                  : usedFor.value === 'KITCHEN' ? kitchen : JOB_KINDS;
+                for (const kind of kinds) setRoute(kind, saved.id);
+              }
               /* The live connection belongs to the printer that was just
                  paired, so it is keyed once the printer has an id. */
               if (pendingLink && saved) {

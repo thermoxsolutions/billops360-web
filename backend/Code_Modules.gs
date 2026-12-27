@@ -57,8 +57,21 @@ function setting_(map, key, fallback) {
 
 function api_settingsGet_(payload, ctx) {
   var map = settingsMap_(ctx);
+  /* What the shop has chosen, over what applies until it chooses. Only
+     the first half was sent, so a switch the shop had never touched was
+     drawn as its default - on - and read by the rest of the app as not
+     being there at all. The kitchen ticket was one: shown as printing by
+     itself, and never once doing it. */
+  var effective = {};
+  var defs = settingsIndex_();
+  for (var dk in defs) if (defs.hasOwnProperty(dk)) effective[dk] = defs[dk].def;
+  for (var mk in map) {
+    if (map.hasOwnProperty(mk) && map[mk] !== '' && map[mk] !== null && map[mk] !== undefined) {
+      effective[mk] = map[mk];
+    }
+  }
   return ok_({
-    settings: map,
+    settings: effective,
     schema: settingsSchemaFor_(ctx, map),
     tenant: publicTenant_(ctx.tenant),
     access: ctx.access,
@@ -1213,6 +1226,15 @@ function api_khataStatement_(payload, ctx) {
       note: str_(paid[q].mode)
     });
   }
+  var back = repo.findAll(TT.RETURNS, 'customer_id', cust.customer_id);
+  for (var rt = 0; rt < back.length; rt++) {
+    if (str_(back[rt].refund_mode) !== 'KHATA_ADJUST') continue;
+    entries.push({
+      at: str_(back[rt].created_at), kind: 'RETURN', ref: str_(back[rt].credit_note_no),
+      amount: num_(back[rt].net_amount), amount_display: formatInr_(num_(back[rt].net_amount)),
+      note: 'Returned from ' + str_(back[rt].invoice_no)
+    });
+  }
   entries.sort(function (x, y) { return str_(x.at) < str_(y.at) ? -1 : 1; });
   var running = 0;
   for (var e = 0; e < entries.length; e++) {
@@ -1327,6 +1349,12 @@ function api_supplierStatement_(payload, ctx) {
  * Catalogue lines inherit HSN, GST rate and tax mode from the product so a
  * tampered payload cannot lower the tax charged.
  */
+function mayChangePrice_(settings, ctx) {
+  var who = str_(setting_(settings, 'invoice.price_change', 'OFF')).toUpperCase();
+  if (who === 'ALL') return true;
+  return who === 'MANAGER' && (ctx.role === ROLE.OWNER || ctx.role === ROLE.MANAGER);
+}
+
 function api_billCreate_(payload, ctx) {
   requireFields_(payload, ['items']);
   var repo = ctx.repo;
@@ -1336,9 +1364,21 @@ function api_billCreate_(payload, ctx) {
   for (var i = 0; i < catalogue.length; i++) byId[str_(catalogue[i].product_id)] = catalogue[i];
 
   var items = [];
+  var repriced = [];
   for (var j = 0; j < payload.items.length; j++) {
     var raw = payload.items[j];
     var p = byId[str_(raw.product_id)];
+    /* Somebody typed over the price. The shop says who may; anybody else
+       is refused here, whatever their screen let them do. */
+    if (p && bool_(raw.price_changed)) {
+      if (!mayChangePrice_(settings, ctx)) {
+        throw appError_(CODE.FORBIDDEN,
+          'Changing a price while billing is not allowed for you. It is set in Settings, Bill & invoice.');
+      }
+      if (round2_(raw.rate) !== num_(p.selling_price)) {
+        repriced.push(str_(p.name) + ' ' + formatInr_(num_(p.selling_price)) + ' -> ' + formatInr_(round2_(raw.rate)));
+      }
+    }
     items.push({
       source: 'RETAIL',
       product_id: p ? str_(p.product_id) : '',
@@ -1405,6 +1445,11 @@ function api_billCreate_(payload, ctx) {
     tenantAudit_(ctx, { module: 'RETAIL', action: 'BILL_CREATE', entity: 'BILL',
                         entity_id: result.bill.bill_id,
                         new_value: result.bill.invoice_no + ' ' + formatInr_(result.bill.net_amount) });
+    if (repriced.length) {
+      tenantAudit_(ctx, { module: 'RETAIL', action: 'PRICE_CHANGED', entity: 'BILL',
+                          entity_id: result.bill.bill_id, old_value: result.bill.invoice_no,
+                          new_value: repriced.join('; ').substring(0, 400) });
+    }
   }
   return ok_({
     bill: result.bill, items: result.items, hsn_summary: result.hsn_summary,
@@ -1483,6 +1528,12 @@ function api_billVoid_(payload, ctx) {
   var bill = repo.getRow(TT.BILLS, rowNum);
   if (str_(bill.bill_status) === 'VOID') {
     throw appError_(CODE.CONFLICT, 'This bill is already void.');
+  }
+  /* The goods and the money that came back are already accounted for.
+     Voiding on top would count both a second time. */
+  if (num_(bill.returned_amount) > 0) {
+    throw appError_(CODE.CONFLICT,
+      'Items on this bill have been returned. Return the rest of it instead of voiding.');
   }
   /* A PIN on a void is the default, because a cancelled bill is how money
      walks out. A business that trusts its counter can turn it off. */
@@ -1579,6 +1630,8 @@ function api_billGet_(payload, ctx) {
   var settings = settingsMap_(ctx);
   return ok_({
     bill: bill, items: items, hsn_summary: hsnSummary_(items),
+    returns: num_(bill.returned_amount) > 0
+      ? repo.findAll(TT.RETURNS, 'bill_id', bill.bill_id) : [],
     print: printPayload_(ctx, settings, bill, items)
   });
 }
@@ -1686,29 +1739,61 @@ function amountInWords_(amount) {
   return words + ' Only';
 }
 
-/** ACTION sales_return_create — credit note, optional stock restore. */
+/**
+ * ACTION sales_return_create - goods come back, money or credit goes out.
+ *
+ * Works from the original bill, line by line, so what is refunded is what
+ * was actually paid for that line: after its discount, after its share of
+ * a discount on the whole bill, with the tax it carried.
+ */
 function api_salesReturnCreate_(payload, ctx) {
   requireFields_(payload, ['bill_id', 'items', 'reason']);
   var repo = ctx.repo;
-  var bill = repo.findOne(TT.BILLS, 'bill_id', str_(payload.bill_id));
-  if (!bill) throw appError_(CODE.VALIDATION_ERROR, 'Original bill not found.');
+  var settings = settingsMap_(ctx);
+
+  var replay = findByIdempotency_(ctx, TT.RETURNS, payload.idempotency_key);
+  if (replay) {
+    return ok_({ credit_note: replay, print: creditNotePrint_(ctx, settings, replay),
+                 replayed: true }, {}, 'Already recorded.');
+  }
+
+  var billRow = repo.findRow(TT.BILLS, 'bill_id', str_(payload.bill_id));
+  if (!billRow) throw appError_(CODE.VALIDATION_ERROR, 'Original bill not found.');
+  var bill = repo.getRow(TT.BILLS, billRow);
   if (str_(bill.bill_status) !== 'COMPLETED') {
     throw appError_(CODE.VALIDATION_ERROR, 'Only completed bills can be returned.');
   }
-  var replay = findByIdempotency_(ctx, TT.RETURNS, payload.idempotency_key);
-  if (replay) return ok_({ credit_note: replay, replayed: true }, {}, 'Already recorded.');
+  var mode = oneOf_(payload.refund_mode || 'CASH',
+                    ['CASH', 'UPI', 'CARD', 'KHATA_ADJUST'], 'refund_mode');
+  if (mode === 'KHATA_ADJUST' && !str_(bill.customer_id)) {
+    throw appError_(CODE.VALIDATION_ERROR,
+      'This bill has no saved customer, so there is no account to put it on.');
+  }
+
+  var approver = '';
+  if (ctx.role !== ROLE.OWNER && ctx.role !== ROLE.MANAGER
+      && bool_(setting_(settings, 'security.return_needs_pin', true))) {
+    approver = requireManagerPin_(ctx, payload.manager_pin);
+  }
 
   var billItems = repo.findAll(TT.BILL_ITEMS, 'bill_id', bill.bill_id);
   var byRow = {};
   for (var i = 0; i < billItems.length; i++) byRow[str_(billItems[i].row_id)] = billItems[i];
 
-  var lines = [], restockItems = [];
-  var taxable = 0, cgst = 0, sgst = 0, igst = 0, net = 0;
+  /* Everything is checked before anything is written. It used to mark each
+     line returned as it went, so a mistake in the third line left the
+     first two marked with no credit note to show for it. */
+  var lines = [], restockItems = [], marks = [];
+  var taxable = 0, cgst = 0, sgst = 0, igst = 0, sum = 0;
+  var seen = {};
 
   for (var j = 0; j < payload.items.length; j++) {
     var req = payload.items[j];
     var src = byRow[str_(req.row_id)];
-    if (!src) throw appError_(CODE.VALIDATION_ERROR, 'Line not found on the original bill.');
+    if (!src || seen[str_(req.row_id)]) {
+      throw appError_(CODE.VALIDATION_ERROR, 'Line not found on the original bill.');
+    }
+    seen[str_(req.row_id)] = true;
     var qty = num_(req.qty);
     var already = num_(src.returned_qty);
     var available = round2_(num_(src.qty) - already);
@@ -1717,31 +1802,37 @@ function api_salesReturnCreate_(payload, ctx) {
         'Return quantity for "' + str_(src.name) + '" must be between 0 and ' + available + '.');
     }
     var ratio = qty / num_(src.qty);
-    var lineTaxable = round2_(num_(src.taxable_value) * ratio);
-    var lineCgst = round2_(num_(src.cgst_amount) * ratio);
-    var lineSgst = round2_(num_(src.sgst_amount) * ratio);
-    var lineIgst = round2_(num_(src.igst_amount) * ratio);
-    var lineTotal = round2_(lineTaxable + lineCgst + lineSgst + lineIgst);
+    var line = {
+      row_id: str_(src.row_id), product_id: str_(src.product_id), sku: str_(src.sku),
+      name: str_(src.name), hsn_code: str_(src.hsn_code), unit: str_(src.unit), qty: qty,
+      rate: num_(src.rate), gst_rate: num_(src.gst_rate),
+      taxable_value: round2_(num_(src.taxable_value) * ratio),
+      cgst_amount: round2_(num_(src.cgst_amount) * ratio),
+      sgst_amount: round2_(num_(src.sgst_amount) * ratio),
+      igst_amount: round2_(num_(src.igst_amount) * ratio),
+      cess_amount: round2_(num_(src.cess_amount) * ratio)
+    };
+    line.line_total = round2_(line.taxable_value + line.cgst_amount + line.sgst_amount
+                              + line.igst_amount + line.cess_amount);
+    lines.push(line);
+    marks.push({ row_id: line.row_id, returned_qty: round2_(already + qty) });
+    restockItems.push({ product_id: line.product_id, sku: line.sku, qty: qty, rate: line.rate,
+                        batch_no: str_(src.batch_no), expiry_date: str_(src.expiry_date) });
 
-    lines.push({
-      row_id: src.row_id, product_id: str_(src.product_id), sku: str_(src.sku),
-      name: str_(src.name), hsn_code: str_(src.hsn_code), qty: qty,
-      rate: num_(src.rate), gst_rate: num_(src.gst_rate), taxable: lineTaxable,
-      cgst: lineCgst, sgst: lineSgst, igst: lineIgst, line_total: lineTotal
-    });
-    restockItems.push({ product_id: str_(src.product_id), sku: str_(src.sku),
-                        qty: qty, rate: num_(src.rate), batch_no: str_(src.batch_no),
-                        expiry_date: str_(src.expiry_date) });
-
-    taxable = round2_(taxable + lineTaxable);
-    cgst = round2_(cgst + lineCgst);
-    sgst = round2_(sgst + lineSgst);
-    igst = round2_(igst + lineIgst);
-    net = round2_(net + lineTotal);
-
-    repo.updateWhere(TT.BILL_ITEMS, 'row_id', src.row_id,
-      { returned_qty: round2_(already + qty) });
+    taxable = round2_(taxable + line.taxable_value);
+    cgst = round2_(cgst + line.cgst_amount);
+    sgst = round2_(sgst + line.sgst_amount);
+    igst = round2_(igst + line.igst_amount);
+    sum = round2_(sum + line.line_total);
   }
+  if (!lines.length) throw appError_(CODE.VALIDATION_ERROR, 'Choose at least one item to return.');
+
+  /* The customer paid a rounded figure and is handed a rounded one back,
+     and never more over several visits than the bill was for. */
+  var before = num_(bill.returned_amount);
+  var left = round2_(num_(bill.net_amount) - before);
+  var net = bool_(setting_(settings, 'tax.round_off', true)) ? Math.round(sum) : sum;
+  if (net > left) net = left;
 
   var numbering = withLock_(function () { return nextCreditNoteNo_(ctx, ctx.now); });
   var restock = payload.restock === undefined ? true : bool_(payload.restock);
@@ -1754,33 +1845,104 @@ function api_salesReturnCreate_(payload, ctx) {
     customer_id: str_(bill.customer_id), customer_name: str_(bill.customer_name),
     items_json: jsonString_(lines), taxable_amount: taxable,
     cgst_amount: cgst, sgst_amount: sgst, igst_amount: igst, net_amount: net,
-    refund_mode: oneOf_(payload.refund_mode || 'CASH',
-                        ['CASH', 'UPI', 'CARD', 'KHATA_ADJUST'], 'refund_mode'),
-    restock: restock, reason: str_(payload.reason), user_id: ctx.session.user_id,
+    round_off: round2_(net - sum), refund_mode: mode,
+    restock: restock, reason: str_(payload.reason).substring(0, 200),
+    user_id: ctx.session.user_id, user_name: str_(ctx.session.full_name),
+    shift_id: currentShiftId_(ctx), source: str_(bill.source) || 'RETAIL', approved_by: approver,
     created_at: nowIso_(ctx.now), idempotency_key: str_(payload.idempotency_key)
   };
   repo.append(TT.RETURNS, creditNote);
+  for (var m = 0; m < marks.length; m++) {
+    repo.updateWhere(TT.BILL_ITEMS, 'row_id', marks[m].row_id,
+                     { returned_qty: marks[m].returned_qty });
+  }
+  repo.updateRow(TT.BILLS, billRow, { returned_amount: round2_(before + net),
+                                      updated_at: nowIso_(ctx.now) });
 
   if (restock) {
     applyStockForBill_(ctx, { bill_id: creditNote.return_id }, restockItems, 'RETURN_IN');
   }
-  if (creditNote.refund_mode === 'KHATA_ADJUST' && str_(bill.customer_id)) {
-    var cRow = repo.findRow(TT.CUSTOMERS, 'customer_id', bill.customer_id);
-    if (cRow) {
-      var c = repo.getRow(TT.CUSTOMERS, cRow);
-      repo.updateRow(TT.CUSTOMERS, cRow, {
-        balance_due: round2_(num_(c.balance_due) - net), updated_at: nowIso_(ctx.now)
-      });
-    }
+  var cRow = str_(bill.customer_id)
+    ? repo.findRow(TT.CUSTOMERS, 'customer_id', bill.customer_id) : 0;
+  if (cRow) {
+    var c = repo.getRow(TT.CUSTOMERS, cRow);
+    var patch = { total_business: round2_(num_(c.total_business) - net),
+                  updated_at: nowIso_(ctx.now) };
+    if (mode === 'KHATA_ADJUST') patch.balance_due = round2_(num_(c.balance_due) - net);
+    repo.updateRow(TT.CUSTOMERS, cRow, patch);
   }
 
   tenantAudit_(ctx, { module: 'RETAIL', action: 'SALES_RETURN', entity: 'BILL',
                       entity_id: bill.bill_id, old_value: str_(bill.invoice_no),
                       new_value: creditNote.credit_note_no + ' ' + formatInr_(net),
-                      reason: str_(payload.reason) });
-  return ok_({ credit_note: creditNote, lines: lines,
-               net_display: formatInr_(net) }, {},
+                      reason: str_(payload.reason) + (approver ? ' | PIN by ' + approver : '') });
+  return ok_({ credit_note: creditNote, lines: lines, net_display: formatInr_(net),
+               print: creditNotePrint_(ctx, settings, creditNote) }, {},
              'Credit note ' + creditNote.credit_note_no + ' created.');
+}
+
+/**
+ * A credit note, in the shape the bill printer already prints.
+ *
+ * Same paper, same shop details, same columns - with its own heading, the
+ * number of the bill it is against, and no request to pay for anything.
+ */
+function creditNotePrint_(ctx, settings, note) {
+  var items = jsonParse_(note.items_json, []) || [];
+  var net = num_(note.net_amount);
+  var paid = { CASH: 'paid_cash', UPI: 'paid_upi', CARD: 'paid_card',
+               KHATA_ADJUST: 'paid_credit' }[str_(note.refund_mode)];
+  var bill = {
+    bill_id: str_(note.return_id), invoice_no: str_(note.credit_note_no),
+    bill_date: str_(note.return_date), bill_time: str_(note.created_at).substring(11, 16),
+    created_at: str_(note.created_at), customer_name: str_(note.customer_name),
+    user_name: str_(note.user_name), gross_amount: num_(note.taxable_amount),
+    item_discount_total: 0, bill_discount_amount: 0,
+    taxable_amount: num_(note.taxable_amount), cgst_amount: num_(note.cgst_amount),
+    sgst_amount: num_(note.sgst_amount), igst_amount: num_(note.igst_amount),
+    cess_amount: 0, is_interstate: num_(note.igst_amount) > 0,
+    round_off: num_(note.round_off), net_amount: net
+  };
+  if (paid) bill[paid] = net;
+  var print = printPayload_(ctx, settings, bill, items);
+  print.doc_title = 'CREDIT NOTE';
+  print.against = str_(note.invoice_no);
+  print.reason = str_(note.reason);
+  print.show_upi_qr = false;
+  print.terms = '';
+  return { bill: bill, items: items, print: print };
+}
+
+/** ACTION sales_return_get - one credit note, ready to print again. */
+function api_salesReturnGet_(payload, ctx) {
+  requireFields_(payload, ['return_id']);
+  var note = ctx.repo.findOne(TT.RETURNS, 'return_id', str_(payload.return_id));
+  if (!note) throw appError_(CODE.NOT_FOUND, 'That credit note is not here.');
+  return ok_({ credit_note: note, lines: jsonParse_(note.items_json, []) || [],
+               print: creditNotePrint_(ctx, settingsMap_(ctx), note) });
+}
+
+/** What came back in a stretch of days, and how the money went out. */
+function returnsIn_(ctx, from, to) {
+  return ctx.repo.between(TT.RETURNS, 'return_date', from, to);
+}
+
+function sumReturns_(rows) {
+  var t = { count: 0, net: 0, taxable: 0, cgst: 0, sgst: 0, igst: 0,
+            cash: 0, upi: 0, card: 0, credit: 0 };
+  var bucket = { CASH: 'cash', UPI: 'upi', CARD: 'card', KHATA_ADJUST: 'credit' };
+  for (var i = 0; i < rows.length; i++) {
+    var n = num_(rows[i].net_amount);
+    t.count++;
+    t.net = round2_(t.net + n);
+    t.taxable = round2_(t.taxable + num_(rows[i].taxable_amount));
+    t.cgst = round2_(t.cgst + num_(rows[i].cgst_amount));
+    t.sgst = round2_(t.sgst + num_(rows[i].sgst_amount));
+    t.igst = round2_(t.igst + num_(rows[i].igst_amount));
+    var b = bucket[str_(rows[i].refund_mode)] || 'cash';
+    t[b] = round2_(t[b] + n);
+  }
+  return t;
 }
 
 function api_salesReturnsList_(payload, ctx) {
@@ -2270,7 +2432,7 @@ function buildKotLines_(ctx, rawItems) {
       category: str_(m.category), food_type: str_(m.food_type),
       station: str_(m.station) || 'KITCHEN', qty: qty, variant: variantName,
       price: round2_(price), gst_rate: num_(m.gst_rate), hsn_code: str_(m.hsn_code),
-      addons: chosen, note: str_(raw.note), prep_minutes: num_(m.prep_minutes),
+      addons: chosen, note: str_(raw.note || raw.notes), prep_minutes: num_(m.prep_minutes),
       settled_qty: 0, cancelled_qty: 0
     });
   }
@@ -2489,8 +2651,51 @@ function expandKot_(k) {
     served_at: str_(k.served_at), cancel_reason: str_(k.cancel_reason),
     guest_count: num_(k.guest_count), customer_name: str_(k.customer_name),
     customer_mobile: str_(k.customer_mobile), bill_id: str_(k.bill_id),
+    order_token: str_(k.order_token), delivery_address: str_(k.delivery_address),
+    delivery_mobile: str_(k.delivery_mobile), printed_at: str_(k.printed_at),
     notes: str_(k.notes)
   };
+}
+
+/**
+ * ACTION kot_print_take - the tickets this device should print now.
+ *
+ * For a kitchen that works from paper. Waiters send orders from their own
+ * phones, and none of those phones is anywhere near the kitchen printer;
+ * one device that is - usually the one at the counter - asks for whatever
+ * has not been printed and prints it.
+ *
+ * Taking a ticket marks it, here, in the same breath. Two devices both
+ * switched on for this still print each ticket once, and one that was off
+ * for ten minutes prints what it missed when it comes back.
+ */
+function api_kotPrintTake_(payload, ctx) {
+  var repo = ctx.repo;
+  var since = parseIso_(payload.since) || addMinutes_(ctx.now, -30);
+  var floor = addMinutes_(ctx.now, -180);
+  if (since < floor) since = floor;              /* yesterday's are cold */
+
+  var rows = repo.lastRows(TT.KOT, 200);
+  var fresh = [], stopped = [];
+  for (var i = 0; i < rows.length; i++) {
+    var k = rows[i];
+    var placed = parseIso_(k.placed_at);
+    if (!placed || placed < since) continue;
+    var cancelled = str_(k.status) === 'CANCELLED';
+    if (!str_(k.printed_at)) {
+      /* Sent and cancelled before anybody saw it: nothing to print. */
+      repo.updateWhere(TT.KOT, 'kot_id', str_(k.kot_id),
+        cancelled ? { printed_at: nowIso_(ctx.now), cancel_printed_at: nowIso_(ctx.now) }
+                  : { printed_at: nowIso_(ctx.now) });
+      if (!cancelled) fresh.push(expandKot_(k));
+    } else if (cancelled && !str_(k.cancel_printed_at)) {
+      repo.updateWhere(TT.KOT, 'kot_id', str_(k.kot_id),
+                       { cancel_printed_at: nowIso_(ctx.now) });
+      stopped.push(expandKot_(k));
+    }
+  }
+  fresh.sort(function (a, b) { return a.placed_at < b.placed_at ? -1 : 1; });
+  return ok_({ kots: fresh, cancelled: stopped, server_time: nowIso_(ctx.now) });
 }
 
 /** ACTION kds_feed — the auto-refreshing Kitchen Display Screen. */
@@ -2613,7 +2818,8 @@ function api_kotCancel_(payload, ctx) {
                       entity_id: str_(kot.kot_id), old_value: str_(kot.status),
                       new_value: patch.status || 'PARTIAL_CANCEL',
                       reason: str_(payload.reason) + ' | PIN by ' + approver });
-  return ok_({ kot_id: str_(kot.kot_id), status: patch.status || str_(kot.status) }, {},
+  return ok_({ kot_id: str_(kot.kot_id), status: patch.status || str_(kot.status),
+               kot: expandKot_(repo.getRow(TT.KOT, rowNum)) }, {},
              'Cancellation recorded and audited.');
 }
 
@@ -2658,6 +2864,8 @@ function orderOpenLines_(ctx, orderId) {
 function orderState_(ctx, orderId) {
   var settings = settingsMap_(ctx);
   var open = orderOpenLines_(ctx, str_(orderId));
+  var orderKind = str_(open.kots.length ? open.kots[0].order_type : '').toUpperCase() || 'DINE_IN';
+  var added = orderTypeCharges_(settings, orderKind, { taxable: 0 });
   var preview = computeBill_(open.lines.map(function (L) {
     return {
       source: 'DINING', product_id: L.item_id, name: L.name, hsn_code: L.hsn_code,
@@ -2667,9 +2875,14 @@ function orderState_(ctx, orderId) {
     };
   }), {
     is_interstate: false,
-    service_charge_pct: bool_(setting_(settings, 'dining.service_charge_enabled', false))
+    /* The same three rules the bill itself follows. This left them out, so
+       a shop with no GSTIN saw tax on the running total that was never on
+       the bill, and a table was shown a packing charge it did not pay. */
+    tax_free: !str_(setting_(settings, 'biz.gstin', ctx.tenant.gstin)),
+    service_charge_pct: orderKind === 'DINE_IN'
+        && bool_(setting_(settings, 'dining.service_charge_enabled', false))
       ? num_(setting_(settings, 'dining.service_charge_pct', 0)) : 0,
-    packaging_charge: num_(setting_(settings, 'dining.packaging_charge', 0)),
+    packaging_charge: round2_(added.packaging_charge + added.delivery_charge),
     round_off_enabled: setting_(settings, 'tax.round_off', true)
   });
   return {
@@ -3605,6 +3818,11 @@ function expireLapsedPasses_(repoT) {
  * 5. SHIFT / DAY CLOSING — X-REPORT & Z-REPORT
  * ========================================================================== */
 
+/** What ought to be in the drawer, worked out in one place. */
+function drawerShould_(opening, totals) {
+  return round2_(opening + totals.cash - totals.expense_total - num_(totals.refund_cash));
+}
+
 function computeShiftTotals_(ctx, shiftId, shiftDate) {
   var repo = ctx.repo;
   var bills = repo.readAll(TT.BILLS);
@@ -3657,6 +3875,16 @@ function computeShiftTotals_(ctx, shiftId, shiftDate) {
   });
   totals.expense_total = expenseTotal;
   totals.expenses = expenseRows;
+
+  /* Money handed back out of this drawer. Without it a day with a cash
+     refund closed short by exactly that much, every time, and the person
+     on the counter had to explain it. */
+  var back = sumReturns_(repo.query(TT.RETURNS, function (r) {
+    return shiftId ? str_(r.shift_id) === shiftId : str_(r.return_date) === shiftDate;
+  }));
+  totals.refund_count = back.count;
+  totals.refund_total = back.net;
+  totals.refund_cash = back.cash;
   return totals;
 }
 
@@ -3670,8 +3898,8 @@ function api_shiftCurrent_(payload, ctx) {
   var totals = computeShiftTotals_(ctx, shiftId, todayStr_(ctx.now));
   return ok_({
     open: true, shift: shift, totals: totals,
-    expected_cash: round2_(num_(shift.opening_cash) + totals.cash - totals.expense_total),
-    expected_cash_display: formatInr_(num_(shift.opening_cash) + totals.cash - totals.expense_total)
+    expected_cash: drawerShould_(num_(shift.opening_cash), totals),
+    expected_cash_display: formatInr_(drawerShould_(num_(shift.opening_cash), totals))
   });
 }
 
@@ -3743,7 +3971,7 @@ function api_shiftXReport_(payload, ctx) {
   var shift = shiftId ? ctx.repo.findOne(TT.SHIFT, 'shift_id', shiftId) : null;
   var totals = computeShiftTotals_(ctx, shiftId, day);
   var opening = shift ? num_(shift.opening_cash) : 0;
-  var expected = round2_(opening + totals.cash - totals.expense_total);
+  var expected = drawerShould_(opening, totals);
   return ok_({
     report_type: 'X', shift_id: shiftId, shift_date: shift ? str_(shift.shift_date) : day,
     opened_at: shift ? str_(shift.opened_at) : '', opening_cash: opening,
@@ -3752,6 +3980,7 @@ function api_shiftXReport_(payload, ctx) {
       opening: formatInr_(opening), cash: formatInr_(totals.cash),
       upi: formatInr_(totals.upi), card: formatInr_(totals.card),
       credit: formatInr_(totals.credit), expenses: formatInr_(totals.expense_total),
+      refunds: formatInr_(totals.refund_cash),
       expected: formatInr_(expected), net: formatInr_(totals.net)
     },
     generated_at: nowIso_(ctx.now)
@@ -3777,7 +4006,7 @@ function api_shiftClose_(payload, ctx) {
 
   var totals = computeShiftTotals_(ctx, shiftId, str_(shift.shift_date));
   var opening = num_(shift.opening_cash);
-  var expected = round2_(opening + totals.cash - totals.expense_total);
+  var expected = drawerShould_(opening, totals);
   var physical = round2_(payload.physical_cash);
   var variance = round2_(physical - expected);
 
@@ -3834,6 +4063,7 @@ function api_shiftClose_(payload, ctx) {
       opening: formatInr_(opening), cash: formatInr_(totals.cash),
       upi: formatInr_(totals.upi), card: formatInr_(totals.card),
       credit: formatInr_(totals.credit), expenses: formatInr_(totals.expense_total),
+      refunds: formatInr_(totals.refund_cash),
       expected: formatInr_(expected), physical: formatInr_(physical),
       variance: formatInr_(variance), net: formatInr_(totals.net)
     },
@@ -4197,7 +4427,7 @@ function resolveRange_(payload, ctx) {
  * period before it are counted by the same code. A comparison is only
  * worth putting on screen if both halves were worked out identically.
  */
-function tallyBills_(bills, range) {
+function tallyBills_(bills, range, returns) {
   var trend = {}, bySource = { RETAIL: 0, DINING: 0, PARKING: 0 };
   var payMix = { cash: 0, upi: 0, card: 0, credit: 0 };
   var orderTypes = {};
@@ -4243,6 +4473,28 @@ function tallyBills_(bills, range) {
     payMix.credit = round2_(payMix.credit + num_(b.paid_credit));
   }
   totals.average = totals.bills ? round2_(totals.net / totals.bills) : 0;
+
+  /* What came back comes off: off the day it came back, off the way it
+     was paid out and off the tax. `billed` keeps the figure before. */
+  var back = sumReturns_(returns || []);
+  totals.billed = totals.net;
+  totals.returns = back.net;
+  totals.returns_count = back.count;
+  totals.net = round2_(totals.net - back.net);
+  totals.taxable = round2_(totals.taxable - back.taxable);
+  totals.cgst = round2_(totals.cgst - back.cgst);
+  totals.sgst = round2_(totals.sgst - back.sgst);
+  totals.igst = round2_(totals.igst - back.igst);
+  payMix.cash = round2_(payMix.cash - back.cash);
+  payMix.upi = round2_(payMix.upi - back.upi);
+  payMix.card = round2_(payMix.card - back.card);
+  payMix.credit = round2_(payMix.credit - back.credit);
+  for (var q = 0; q < (returns || []).length; q++) {
+    var rd = str_(returns[q].return_date);
+    trend[rd] = round2_((trend[rd] || 0) - num_(returns[q].net_amount));
+    var from = str_(returns[q].source) || 'RETAIL';
+    bySource[from] = round2_((bySource[from] || 0) - num_(returns[q].net_amount));
+  }
   totals.gst_liability = round2_(totals.cgst + totals.sgst + totals.igst + totals.cess);
 
   return { totals: totals, trend: trend, bySource: bySource, payMix: payMix,
@@ -4259,7 +4511,7 @@ function api_dashboardSummary_(payload, ctx) {
   for (var __b = 0; __b < bills.length; __b++) __billIds.push(bills[__b].bill_id);
   var billItems = repo.whereIn(TT.BILL_ITEMS, 'bill_id', __billIds);
 
-  var tally = tallyBills_(bills, range);
+  var tally = tallyBills_(bills, range, returnsIn_(ctx, range.from, range.to));
   var totals = tally.totals, trend = tally.trend, bySource = tally.bySource;
   var payMix = tally.payMix, billIds = tally.billIds;
 
@@ -4271,7 +4523,8 @@ function api_dashboardSummary_(payload, ctx) {
   var prevTo = shiftDateStr_(range.from, -1);
   var prevRange = { from: shiftDateStr_(prevTo, -(span - 1)), to: prevTo };
   var prevTally = tallyBills_(
-    repo.between(TT.BILLS, 'bill_date', prevRange.from, prevRange.to), prevRange);
+    repo.between(TT.BILLS, 'bill_date', prevRange.from, prevRange.to), prevRange,
+    returnsIn_(ctx, prevRange.from, prevRange.to));
 
   /* Top items across all three modules. */
   var itemMap = {};

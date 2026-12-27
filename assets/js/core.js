@@ -15,6 +15,25 @@ import { t as tr } from './i18n.js';
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
+/** Whether this is worked with a finger rather than a mouse. */
+export function isTouch() {
+  return typeof window !== 'undefined' && !!window.matchMedia
+    && window.matchMedia('(pointer: coarse)').matches;
+}
+
+/**
+ * Put the caret somewhere to save a click - where that is what it does.
+ *
+ * On a computer a ready caret costs nothing. On a phone it opens the
+ * keyboard, and the keyboard is half the screen: the billing screen came
+ * up with its items crushed into what was left, and every dialog with
+ * its own buttons on top of its own fields, before anybody had asked to
+ * type anything. A phone waits to be tapped.
+ */
+export function takeFocus(node) {
+  if (node && !isTouch()) node.focus();
+}
+
 export function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
   for (const key of Object.keys(attrs)) {
@@ -395,7 +414,17 @@ export function modal({ title, body, actions = [], width = '520px', onClose = nu
   document.addEventListener('keydown', onKey);
   requestAnimationFrame(() => {
     overlay.classList.add('is-in');
-    const focusable = box.querySelector('input,select,textarea,button:not(.icon-btn)');
+    const fields = box.querySelectorAll('input,select,textarea');
+    /* ...unless the answer is likely in the list under the box. */
+    if (isTouch() && (fields.length !== 1 || fields[0].type === 'search')) {
+      /* Focus still has to come inside the dialog, or a screen reader is
+         left reading the page underneath. A question with one box - a
+         PIN, a reason - is the exception: the keyboard is the answer. */
+      box.setAttribute('tabindex', '-1');
+      box.focus({ preventScroll: true });
+      return;
+    }
+    const focusable = fields[0] || box.querySelector('button:not(.icon-btn)');
     if (focusable) focusable.focus();
   });
 
@@ -419,9 +448,9 @@ export function confirmBox(message, { title = tr('Are you sure?'), okLabel = tr(
 
 export function promptBox(message, { title = 'Input', value = '', type = 'text',
                                      placeholder = '', okLabel = tr('OK'),
-                                     required = true } = {}) {
+                                     required = true, inputmode = null } = {}) {
   return new Promise((resolve) => {
-    const input = el('input', { class: 'input', type, value, placeholder });
+    const input = el('input', { class: 'input', type, value, placeholder, inputmode });
     const err = el('p', { class: 'field__err', text: '' });
     const body = el('div', {}, [
       el('p', { class: 'modal__text', text: message }), input, err
@@ -451,7 +480,7 @@ export function promptBox(message, { title = 'Input', value = '', type = 'text',
 
 /* Manager PIN maangne ke liye - void / cancel jaise kaamon mein */
 export function pinBox(message = tr('Enter the manager PIN')) {
-  return promptBox(message, { title: tr('Manager PIN'), type: 'password',
+  return promptBox(message, { title: tr('Manager PIN'), type: 'password', inputmode: 'numeric',
                               placeholder: tr('4-6 digits'), okLabel: tr('Confirm') });
 }
 

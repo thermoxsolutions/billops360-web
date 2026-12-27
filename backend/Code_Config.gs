@@ -343,7 +343,8 @@ TENANT_SCHEMA[TT.BILLS] = [
   'order_id', 'order_type', 'order_token', 'delivery_charge',
   'delivery_address', 'delivery_rider',
   'table_name', 'waiter_user_id', 'ticket_id', 'shift_id', 'counter_id',
-  'user_id', 'user_name', 'idempotency_key', 'created_at', 'updated_at', 'notes'
+  'user_id', 'user_name', 'idempotency_key', 'created_at', 'updated_at', 'notes',
+  'returned_amount'
 ];
 TENANT_SCHEMA[TT.BILL_ITEMS] = [
   'row_id', 'bill_id', 'line_no', 'source', 'product_id', 'sku', 'name',
@@ -357,7 +358,10 @@ TENANT_SCHEMA[TT.RETURNS] = [
   'return_id', 'credit_note_no', 'return_date', 'bill_id', 'invoice_no',
   'customer_id', 'customer_name', 'items_json', 'taxable_amount', 'cgst_amount',
   'sgst_amount', 'igst_amount', 'net_amount', 'refund_mode', 'restock', 'reason',
-  'user_id', 'created_at', 'idempotency_key'
+  'user_id', 'created_at', 'idempotency_key',
+  /* Whose drawer the money came out of, which counter the sale had been
+     on, and the paise that made the refund match the bill. */
+  'user_name', 'shift_id', 'source', 'round_off', 'approved_by'
 ];
 TENANT_SCHEMA[TT.TABLES] = [
   'table_id', 'section_name', 'table_name', 'capacity', 'status',
@@ -380,7 +384,11 @@ TENANT_SCHEMA[TT.KOT] = [
   'items_json', 'status', 'placed_at', 'preparing_at', 'ready_at', 'served_at',
   'cancelled_at', 'cancel_reason', 'approved_by', 'guest_count', 'customer_name',
   'customer_mobile', 'bill_id', 'order_token', 'delivery_address',
-  'delivery_rider', 'delivery_mobile', 'idempotency_key', 'notes'
+  'delivery_rider', 'delivery_mobile', 'idempotency_key', 'notes',
+  /* When the kitchen's paper came out, and when the slip saying to stop
+     did. Written as a ticket is handed to a printer, so two counters
+     cannot both print it and a restart does not print it again. */
+  'printed_at', 'cancel_printed_at'
 ];
 TENANT_SCHEMA[TT.PARK_RATES] = [
   'rate_id', 'category_code', 'category_name', 'rate_type', 'flat_rate',
@@ -2003,6 +2011,7 @@ var SCREEN_ACTIONS = {
   CUSTOMERS:  ['customer', 'khata_'],
   BILLS:      ['bills_list', 'bill_void', 'bill_get'],
   RETAIL:     ['bill_create', 'bill_hold', 'bill_resume'],
+  RETURNS:    ['sales_return'],
   DINING:     ['table', 'kot_', 'order_', 'dining_'],
   KDS:        ['kds_'],
   DELIVERIES: ['delivery_'],
@@ -2164,8 +2173,9 @@ function ROUTES_() {
     'bill_void':              { auth: 'session', roles: MGMT, write: true, fn: api_billVoid_ },
     'bills_list':             { auth: 'session', roles: ALL, fn: api_billsList_ },
     'bill_get':               { auth: 'session', roles: ALL, fn: api_billGet_ },
-    'sales_return_create':    { auth: 'session', roles: MGMT, write: true, fn: api_salesReturnCreate_ },
-    'sales_returns_list':     { auth: 'session', roles: BOOKS, fn: api_salesReturnsList_ },
+    'sales_return_create':    { auth: 'session', roles: BILLING, write: true, fn: api_salesReturnCreate_ },
+    'sales_returns_list':     { auth: 'session', roles: BILLING.concat([ROLE.ACCOUNTANT]), fn: api_salesReturnsList_ },
+    'sales_return_get':       { auth: 'session', roles: BILLING.concat([ROLE.ACCOUNTANT]), fn: api_salesReturnGet_ },
 
     /* ---------- dining --------------------------------------------------- */
     'tables_list':            { auth: 'session', module: 'dining', roles: ALL, fn: api_tablesList_ },
@@ -2182,6 +2192,7 @@ function ROUTES_() {
     'kot_create':             { auth: 'session', module: 'dining', roles: FLOOR, write: true, fn: api_kotCreate_ },
     'kot_list':               { auth: 'session', module: 'dining', roles: ALL, fn: api_kotList_ },
     'kds_feed':               { auth: 'session', module: 'dining', roles: KITCHEN, fn: api_kdsFeed_ },
+    'kot_print_take':         { auth: 'session', module: 'dining', roles: KITCHEN.concat([ROLE.CASHIER]), write: true, fn: api_kotPrintTake_ },
     'kot_set_status':         { auth: 'session', module: 'dining', roles: KITCHEN, write: true, fn: api_kotSetStatus_ },
     'kot_cancel':             { auth: 'session', module: 'dining', roles: FLOOR, write: true, fn: api_kotCancel_ },
     'order_get':              { auth: 'session', module: 'dining', roles: ALL, fn: api_orderGet_ },
@@ -2261,6 +2272,7 @@ function ROUTES_() {
     'backup_now':             { auth: 'session', roles: OWNER_ONLY, fn: api_backupNow_ },
 
     /* ---------- super admin console ---------------------------------------- */
+    'admin_ping':             { auth: 'super', fn: api_adminPing_ },
     'admin_overview':         { auth: 'super', fn: api_adminOverview_ },
     'admin_tenants_list':     { auth: 'super', fn: api_adminTenantsList_ },
     'admin_tenant_get':       { auth: 'super', fn: api_adminTenantGet_ },

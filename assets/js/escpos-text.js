@@ -199,10 +199,16 @@ export function billText(result, size, opts = {}) {
   /* ---- which bill ---- */
   const billNo = String(bill.invoice_no || bill.bill_no || bill.bill_id || '');
   const when = `${fmtDate(bill.bill_date)} ${String(bill.bill_time || '').slice(0, 5)}`.trim();
+  if (bill.order_token) {
+    raw(CMD.center); raw(CMD.sizeDouble); raw(CMD.boldOn);
+    line(String(bill.order_token));
+    raw(CMD.boldOff); raw(CMD.sizeNormal); raw(CMD.left);
+  }
   raw(CMD.boldOn);
   line(billNo);
   raw(CMD.boldOff);
   if (when) line(when);
+  if (info.against) line('Against ' + info.against);
   const meta = [];
   if (bill.table_name) meta.push('Table ' + bill.table_name);
   if (bill.user_name) meta.push(String(bill.user_name));
@@ -254,30 +260,37 @@ export function billText(result, size, opts = {}) {
     line(pair(label, money(value), cols));
   };
   add('Gross', bill.gross_amount);
-  add('Discount', bill.item_discount_total);
+  add('Discount', (Number(bill.item_discount_total) || 0) + (Number(bill.bill_discount_amount) || 0));
   add('Taxable', bill.taxable_amount);
   const cgst = Number(bill.cgst_amount) || 0;
   const sgst = Number(bill.sgst_amount) || 0;
   if (cgst || sgst) add('CGST + SGST', cgst + sgst);
   add('IGST', bill.igst_amount);
   add('Cess', bill.cess_amount);
+  /* Everything that is in the total is on the paper above it. */
+  add('Service charge', bill.service_charge_amount);
+  add('Packaging', bill.packaging_charge);
+  add('Delivery', bill.delivery_charge);
+  add('Tip', bill.tip_amount);
   add('Round off', bill.round_off);
   ruleDash();
   if (big) raw(CMD.sizeTallOnly);
 
   raw(CMD.sizeTallOnly);
   raw(CMD.boldOn);
-  line(pair('TOTAL', money(bill.net_amount), cols));
+  line(pair(info.against ? 'REFUND' : 'TOTAL', money(bill.net_amount), cols));
   raw(CMD.boldOff);
   raw(CMD.sizeNormal);
   ruleDash();
 
   /* ---- how it was paid ---- */
   if (big) raw(CMD.sizeNormal);
-  const paid = [['Cash', bill.paid_cash], ['UPI', bill.paid_upi],
-                ['Card', bill.paid_card], ['Khata', bill.paid_credit]];
+  const change = Number(bill.change_returned) || 0;
+  const paid = [[change ? 'Cash received' : 'Cash', (Number(bill.paid_cash) || 0) + change],
+                ['UPI', bill.paid_upi], ['Card', bill.paid_card], ['Khata', bill.paid_credit]];
   for (const [label, value] of paid) if (Number(value)) line(pair(label, money(value), cols));
-  if (Number(bill.change_due)) line(pair('Change', money(bill.change_due), cols));
+  if (change) line(pair('Change', money(change), cols));
+  if (info.reason) for (const l of wrap('Reason: ' + info.reason, cols)) line(l);
   if (info.amount_in_words) for (const l of wrap(info.amount_in_words, cols)) line(l);
 
   /* ---- the GST breakup, where the paper is wide enough to hold it ---- */
@@ -377,14 +390,18 @@ export function kotText(kot, size, opts = {}) {
   raw(CMD.center);
   raw(CMD.sizeDouble);
   raw(CMD.boldOn);
+  if (opts.cancelled) line('CANCELLED');
   line(kot.station || 'KITCHEN');
+  /* The number a takeaway is called out by. */
+  if (kot.order_token) line(String(kot.order_token));
   raw(CMD.boldOff);
   raw(CMD.sizeNormal);
   raw(CMD.left);
   line('='.repeat(cols));
 
+  const at = String(kot.placed_at || kot.created_at || '').slice(11, 16);
   raw(CMD.boldOn);
-  line(String(kot.kot_no || ''));
+  line(pair(String(kot.kot_no || ''), at, cols));
   raw(CMD.boldOff);
   const where = [];
   if (kot.table_name) where.push('Table ' + kot.table_name);
@@ -400,7 +417,8 @@ export function kotText(kot, size, opts = {}) {
     raw(CMD.boldOff);
   }
   if (kot.customer_mobile) line(String(kot.customer_mobile));
-  if (kot.at) line(String(kot.at));
+  if (kot.waiter_name) line('Waiter ' + String(kot.waiter_name));
+  if (kot.delivery_address) for (const l of wrap(String(kot.delivery_address), cols)) line(l);
   line('-'.repeat(cols));
 
   /* The quantity is what a cook reads first, so it leads the line and is
@@ -408,13 +426,21 @@ export function kotText(kot, size, opts = {}) {
   raw(CMD.sizeTallOnly);
   for (const it of (kot.items || [])) {
     const qty = String(it.qty === undefined ? '' : it.qty);
-    const head = qty.padStart(2) + ' x ' + String(it.name || '');
-    for (const l of wrap(head, cols)) line(l);
-    if (it.note) for (const l of wrap('    ! ' + it.note, cols)) line(l);
+    const head = qty.padStart(2) + ' x ' + String(it.name || '')
+      + (it.variant ? ' (' + it.variant + ')' : '');
+    const lines = wrap(head, cols);
+    line(lines[0]);
+    for (const l of lines.slice(1)) line('     ' + l);
+    for (const a of it.addons || []) line('     + ' + String(a.name || a));
+    /* The instruction is called `note` by the server and `notes` by the
+       order screen; either way a cook has to see it. */
+    const say = it.note || it.notes;
+    if (say) for (const l of wrap(String(say), cols - 8)) line('     ** ' + l);
   }
   raw(CMD.sizeNormal);
 
-  if (kot.note) { line('-'.repeat(cols)); for (const l of wrap(kot.note, cols)) line(l); }
+  const overall = opts.cancelled ? kot.cancel_reason : (kot.notes || kot.note);
+  if (overall) { line('-'.repeat(cols)); for (const l of wrap(String(overall), cols)) line(l); }
 
   if (failed) return null;
   raw([ESC, 0x64, opts.feedLines === undefined ? 4 : opts.feedLines]);

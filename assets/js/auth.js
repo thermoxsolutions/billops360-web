@@ -88,7 +88,7 @@ export function initAuth(handler) {
  * ==================================================================== */
 
 function logoMark() {
-  return el('div', { class: 'nav__logo', text: 'B3' });
+  return el('div', { class: 'nav__logo', text: 'TX' });
 }
 
 function authShell(title, sub, bodyNode, footNode, wide) {
@@ -173,25 +173,32 @@ export function renderLogin(mount) {
   });
 
   const foot = el('div', { class: 'auth__foot' }, [
-    /* The way staff get on. An owner signs in with an email; a waiter
-       should never have to type one on a phone. */
-    el('button', { class: 'auth__link', type: 'button',
-                   text: tr('Staff? Sign in with your shop ID'),
-                   onClick: async () => {
-                     const { renderStaffPicker } = await import('./device.js');
-                     renderStaffPicker(mount, {
-                       onSignedIn: (data) => onSignedIn(data),
-                       onUseEmail: () => renderLogin(mount)
-                     });
-                   } }),
     el('button', { class: 'auth__link', type: 'button', text: tr('Forgot password?'),
                    onClick: () => renderForgot(mount) }),
     el('button', { class: 'auth__link', type: 'button', text: tr('New business? Sign up'),
                    onClick: () => renderSignupModules(mount) })
   ]);
 
+  /* Two kinds of people open this screen and they need different things.
+     The staff way in was a line of small print under the owner's form,
+     so a waiter saw "Email" and "Password" and stopped there. */
+  const who = el('div', { class: 'seg', role: 'tablist' }, [
+    el('button', { class: 'seg__btn is-on', type: 'button', role: 'tab',
+                   'aria-selected': 'true', text: tr('Owner') }),
+    el('button', { class: 'seg__btn', type: 'button', role: 'tab',
+                   'aria-selected': 'false', text: tr('Staff'),
+                   onClick: async () => {
+                     const { renderStaffPicker } = await import('./device.js');
+                     renderStaffPicker(mount, {
+                       onSignedIn: (data) => onSignedIn(data),
+                       onUseEmail: () => renderLogin(mount)
+                     });
+                   } })
+  ]);
+
   clear(mount).appendChild(
-    authShell(tr('Welcome back'), tr('Sign in to your business account.'), form, foot)
+    authShell(tr('Sign in'), tr('Owner: email and password. Staff: shop code and PIN.'),
+              el('div', {}, [who, form]), foot)
   );
   /* With the address already filled in, the caret belongs in the only
      box still empty. */

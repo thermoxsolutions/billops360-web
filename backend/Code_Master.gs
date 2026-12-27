@@ -229,7 +229,10 @@ function seedPlans_(repo) {
 /* How long a session of this kind lasts for this shop. A support view is
    deliberately short and must never be extended into a working day. */
 function sessionHoursFor_(tenantId, scope) {
-  if (str_(scope) === 'SUPPORT') return 0;
+  /* The scope is SUPPORT_READONLY; matching only the first word of it
+     here meant a half-hour support view was stretched to a fortnight
+     the moment it was used. */
+  if (str_(scope).indexOf('SUPPORT') === 0) return 0;
   if (str_(scope) === 'DEVICE') return DEVICE_SESSION_HOURS;
   return tenantSessionHours_(tenantId) || APP.SESSION_HOURS;
 }
@@ -316,7 +319,13 @@ function verifySession_(rawToken) {
 
   /* Role/status may have changed since issue — re-check the user every time
      the cache misses, so a disabled staff member is locked out promptly. */
-  if (row.role !== ROLE.SUPER_ADMIN) {
+  if (str_(row.scope) === 'DEVICE') {
+    /* A phone on the counter is nobody in particular - that is the whole
+       idea of it - so there is no person to look up. Looking anyway found
+       no such user and revoked the phone, so every shop phone fell off
+       the account the first time its session was read back from disk,
+       which is to say within the half hour. */
+  } else if (row.role !== ROLE.SUPER_ADMIN) {
     var user = repo.findOne(MT.USERS, 'user_id', row.user_id);
     if (!user || str_(user.status) !== 'ACTIVE') {
       repo.updateRow(MT.SESSIONS, row._row, { revoked: true, revoked_at: nowIso_() });
@@ -1105,7 +1114,9 @@ function api_changePassword_(payload, ctx) {
   var rowNum = repo.findRow(MT.USERS, 'user_id', ctx.session.user_id);
   var user = repo.getRow(MT.USERS, rowNum);
   if (!verifyCredential_(String(payload.current_password), user.pass_hash, user.pass_salt)) {
-    throw appError_(CODE.UNAUTHORIZED, 'Your current password is incorrect.');
+    /* Not UNAUTHORIZED: that means "sign in again", and the app does as it
+       is told - so a slip on this form signed the person out. */
+    throw appError_(CODE.VALIDATION_ERROR, 'Your current password is incorrect.');
   }
   var pw = validatePassword_(payload.new_password);
   var cred = makeCredential_(pw);
@@ -1210,6 +1221,11 @@ function api_forgotPasswordVerify_(payload, ctx) {
  * ========================================================================== */
 
 function nextTenantId_() {
+  /* On the Worker each shop is its own database and cannot see the
+     others, so counting here gave every shop the same first number. The
+     directory counts instead and says which id this one is to have. */
+  var issued = str_(prop_('SHOP_ID', ''));
+  if (issued) return issued;
   var seq = num_(prop_('TENANT_SEQ', '10000')) + 1;
   setProp_('TENANT_SEQ', String(seq));
   return 'TNT-' + seq;
@@ -2279,6 +2295,17 @@ function tenantRowSummary_(t) {
 }
 
 /** ACTION admin_overview — the console landing tiles. */
+/**
+ * ACTION admin_ping - is this really the super admin?
+ *
+ * The Worker asks this before it sends anything to a shop on the super
+ * admin's behalf. Reaching this line is the answer: the route is only
+ * open to a verified super-admin session.
+ */
+function api_adminPing_() {
+  return ok_({ super_admin: true });
+}
+
 function api_adminOverview_(payload, ctx) {
   var repo = Repo_Master();
   var tenants = repo.readAll(MT.TENANTS);

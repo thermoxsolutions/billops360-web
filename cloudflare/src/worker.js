@@ -137,6 +137,10 @@ export class Tenant extends DurableObject {
        asked for them - the module-level install above guarantees that,
        and this one gives the request its own secrets and outbox. */
     const props = this.props();
+    /* The id this shop is to have, when the request is the one that
+       makes it. Issued by the directory, which is the only thing that
+       can see every shop and so the only thing that can count them. */
+    props.SHOP_ID = String((body && body.internal_shop_id) || '');
     installShims(globalThis, {
       props,
       cache: this.cache || (this.cache = new Map()),
@@ -341,6 +345,33 @@ export class Tenant extends DurableObject {
     }
   }
 
+  /**
+   * Give this shop a different id.
+   *
+   * Only for a shop that was handed one another shop already had. The
+   * object holds one shop and nothing else, so every row in it that
+   * names the old id means this shop. Bills already printed keep the id
+   * they were printed with; nothing looks a bill up by it.
+   */
+  async renumber(from, to) {
+    this.prepare();
+    const db = this.db();
+    let changed = 0;
+    for (const schema of [backend.MASTER_SCHEMA, backend.TENANT_SCHEMA]) {
+      for (const tab of Object.keys(schema)) {
+        if (schema[tab].indexOf('tenant_id') === -1) continue;
+        const n = db.exec('SELECT COUNT(*) AS n FROM "' + tab + '" WHERE tenant_id = ?',
+                          [from])[0].n;
+        if (!n) continue;
+        db.exec('UPDATE "' + tab + '" SET tenant_id = ? WHERE tenant_id = ?', [to, from]);
+        changed += n;
+      }
+    }
+    /* Sessions and the shop's own record are cached under the old id. */
+    this.cache = new Map();
+    return changed;
+  }
+
   async stats() {
     this.prepare();
     backend.__bindDb(this.db());
@@ -404,6 +435,47 @@ export class Directory extends DurableObject {
       'ON CONFLICT(kind, key) DO UPDATE SET tenant_id = excluded.tenant_id',
       kind, k, String(tenantId));
     return true;
+  }
+
+  /**
+   * Say that a shop id belongs to this shop - unless somebody already
+   * has it.
+   *
+   * Returns whoever holds the id afterwards. Every shop used to number
+   * itself, inside its own object, starting from the same place - so
+   * every shop that ever signed up was TNT-10001, and whichever of them
+   * signed in last took the entry here. The staff of one shop, typing
+   * the id off their own bill, arrived in somebody else's.
+   */
+  async claimShop(shopId, tenantId) {
+    const holder = await this.find('shop', shopId);
+    if (holder && holder !== String(tenantId)) return holder;
+    await this.put('shop', shopId, tenantId);
+    return String(tenantId);
+  }
+
+  /**
+   * The shop id for one object: the one it already holds, or the next
+   * number nobody has. Reserved as it is handed out, so two sign-ups at
+   * the same moment cannot be given the same one. With no object named,
+   * the id names the object too - a shop the super admin opens by hand.
+   */
+  async shopIdFor(tenantId) {
+    if (tenantId) {
+      const held = this.sql.exec(
+        "SELECT key FROM lookup WHERE kind = 'shop' AND tenant_id = ? LIMIT 1",
+        String(tenantId)).toArray();
+      if (held.length) return String(held[0].key).toUpperCase();
+    }
+    let top = 10000;
+    for (const r of this.sql.exec(
+      "SELECT key FROM lookup WHERE kind IN ('shop', 'tenant')").toArray()) {
+      const m = /^tnt-(\d{5,8})$/.exec(String(r.key));
+      if (m && Number(m[1]) > top) top = Number(m[1]);
+    }
+    const id = 'TNT-' + (top + 1);
+    await this.put('shop', id, tenantId || id);
+    return id;
   }
 
   async forget(kind, key) {
@@ -655,6 +727,11 @@ export default {
     const stripped = Object.assign({}, body);
     /* Nothing from outside may claim to be the super admin. */
     delete stripped.internal_super;
+    delete stripped.internal_shop_id;
+    /* The step that makes the shop is told which id to use. */
+    if (action === 'signup_verify_otp' && tenantId && tenantId !== ADMIN_TENANT) {
+      stripped.internal_shop_id = await dir(env).shopIdFor(tenantId);
+    }
     const split = splitToken(body.session_token
       || (body.payload && body.payload.session_token) || '');
     if (split.tenant) {
@@ -704,7 +781,7 @@ export default {
        that comes out. */
     const stub = env.TENANT.get(env.TENANT.idFromName(tenantId), HOME);
     const inner = stripped;
-    const envelope = await stub.call(inner);
+    let envelope = await stub.call(inner);
 
     /* A fresh session has to be findable on the next request, and a
        session that was just signed out has to stop being findable.
@@ -712,6 +789,14 @@ export default {
        token even if somebody reads it. */
     const issued = envelope && envelope.ok && envelope.data && envelope.data.session_token;
     if (issued) envelope.data.session_token = joinToken(tenantId, issued);
+
+    /* And so does the token a phone keeps. It went out bare, so the very
+       next thing a phone asked - who works here - named no shop, could
+       not be placed, and came back "Your session has ended". The code
+       was right, the phone was on the account, and nobody could sign in
+       on it: not once, on any shop. */
+    const phone = envelope && envelope.ok && envelope.data && envelope.data.device_token;
+    if (phone) envelope.data.device_token = joinToken(tenantId, phone);
 
     /* A sign-up step can hand back a fresh code id, and the step after
        it - the code itself - carries nothing else to find the shop by.
@@ -737,8 +822,17 @@ export default {
           || (envelope.data.tenant && envelope.data.tenant.tenant_id));
     if (knownAs && String(knownAs) !== tenantId) {
       const d2 = dir(env);
-      await d2.put('shop', String(knownAs), tenantId);
       await d2.put('tenant', tenantId, tenantId);
+      const holder = await d2.claimShop(String(knownAs), tenantId);
+      if (holder !== tenantId) {
+        /* Another shop already answers to this id. This one is given a
+           number of its own, everywhere it wrote the old one, and the
+           reply on its way out says the new one. */
+        const own = await d2.shopIdFor(tenantId);
+        await stub.renumber(String(knownAs), own);
+        envelope = JSON.parse(JSON.stringify(envelope)
+          .split('"' + String(knownAs) + '"').join('"' + own + '"'));
+      }
     }
 
     /* The order at the gateway is made here rather than in the handler,

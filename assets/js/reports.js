@@ -1028,6 +1028,7 @@ async function renderShift(mount, params, ctx) {
         statTile(tr('Card'), d.card || money(t.card)),
         statTile(tr('Credit'), d.credit || money(t.credit)),
         statTile(tr('Expenses'), d.expenses || money(t.expense_total)),
+        Number(t.refund_cash) ? statTile(tr('Cash refunds'), money(t.refund_cash)) : null,
         statTile(tr('Should be in the drawer'), d.expected || money(x && x.expected_cash)),
         statTile(tr('Net sale'), d.net || money(t.net))
       ]),
@@ -1161,6 +1162,7 @@ async function renderShift(mount, params, ctx) {
         row(tr('Card'), d.card || money(t.card)),
         row(tr('Credit'), d.credit || money(t.credit)),
         row(tr('Expenses'), d.expenses || money(t.expense_total)),
+        Number(t.refund_cash) ? row(tr('Cash refunds'), money(t.refund_cash)) : null,
         row(tr('Bills'), String(t.bills_count === undefined ? '' : t.bills_count)),
         row(tr('Should be in the drawer'),
             d.expected || money(z && z.shift && z.shift.expected_cash)),

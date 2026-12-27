@@ -204,9 +204,9 @@ export async function routeOf(body, env) {
         known = await env.TENANT.get(env.TENANT.idFromName(id), HOME).shopId();
       } catch (err) { continue; }
       if (!known) continue;
-      await d.put('shop', String(known).toUpperCase(), id);
       await d.put('tenant', id, id);
-      if (String(known).toUpperCase() === typed) return id;
+      const holder = await d.claimShop(String(known).toUpperCase(), id);
+      if (holder === id && String(known).toUpperCase() === typed) return id;
     }
   }
   return null;
@@ -322,29 +322,53 @@ export async function adminRoute(action, body, env, from) {
   }
 
   const named = body.payload && body.payload.tenant_id;
-  if (named && String(named) !== ADMIN_TENANT) {
-    const stub = env.TENANT.get(env.TENANT.idFromName(String(named)), HOME);
-    const answer = await stub.call(body);
+  const creating = action === 'admin_tenant_create';
+  if (creating || (named && String(named) !== ADMIN_TENANT)) {
+    /* `from` above is read off the front of the token, which anybody can
+       type. The admin object is what actually knows whether the session
+       behind it is real, so it is asked before anything goes near a
+       shop - the shop cannot check it, having never seen it. */
+    const vouched = await adminStub.call({ action: 'admin_ping', payload: {},
+                                           session_token: body.session_token });
+    if (!vouched.ok) return reply(vouched);
+
+    const d = dir(env);
+    /* The console names a shop by the id on its bills. That is not what
+       its object is called, and opening the object by that name opened
+       an empty one - so a shop could be listed and never opened, and
+       nothing done to it ever took. */
+    const id = creating ? await d.shopIdFor('')
+      : ((await d.find('shop', named)) || String(named));
+    const asSuper = Object.assign({}, body, { internal_super: true });
+    delete asSuper.session_token;
+    delete asSuper.internal_shop_id;
+    if (creating) asSuper.internal_shop_id = id;
+
+    const answer = await env.TENANT.get(env.TENANT.idFromName(id), HOME).call(asSuper);
+    if (!answer.ok) {
+      if (creating) await d.forget('shop', id);
+      return reply(answer);
+    }
+    /* A support view hands back a session inside the shop, and it has to
+       say which shop, like every other session does. */
+    if (answer.data && answer.data.session_token) {
+      answer.data.session_token = joinToken(id, answer.data.session_token);
+    }
+    if (creating) {
+      await d.put('tenant', id, id);
+      const email = (answer.data && answer.data.tenant && answer.data.tenant.owner_email)
+        || (body.payload && (body.payload.owner_email || body.payload.email));
+      if (email) await d.put('email', email, id);
+    }
     /* A shop that has been closed should stop being offered at sign-in. */
-    if (answer.ok && action === 'admin_tenant_status') {
+    if (action === 'admin_tenant_status') {
       const status = String((answer.data && answer.data.tenant && answer.data.tenant.status) || '');
-      if (status === 'CLOSED') await dir(env).forget('shop', String(named));
+      if (status === 'CLOSED') await d.forget('shop', String(named));
     }
     return reply(answer);
   }
 
-  const answer = await adminStub.call(body);
-
-  /* Creating a shop: give it its own object and put it in the directory
-     under the code the owner types and under their email. */
-  if (answer.ok && action === 'admin_tenant_create' && answer.data && answer.data.tenant) {
-    const t = answer.data.tenant;
-    const d = dir(env);
-    await d.put('tenant', t.tenant_id, t.tenant_id);
-    await d.put('shop', t.tenant_id, t.tenant_id);
-    if (t.owner_email) await d.put('email', t.owner_email, t.tenant_id);
-  }
-  return reply(answer);
+  return reply(await adminStub.call(body));
 }
 
 export function reply(envelope) {

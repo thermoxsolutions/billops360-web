@@ -26,11 +26,14 @@
 
 var DEVICE_ROLE = 'DEVICE';
 
-/* No I, O, 0 or 1: the code gets read off one screen and typed into another,
-   usually in a kitchen doorway, and those four are where that goes wrong. */
-var DEVICE_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+/* Digits only, like every other code people are sent. Letters needed the
+   full keyboard, a decision about capitals, and spelling out loud across a
+   counter. Six digits is a smaller lock than six letters, so the guessing
+   is counted: a code that has been guessed at a few times stops working. */
+var DEVICE_CODE_CHARS = '0123456789';
 var DEVICE_CODE_LEN = 6;
-var DEVICE_CODE_TTL_MIN = 20;
+var DEVICE_CODE_TTL_MIN = 15;
+var DEVICE_CODE_MAX_WRONG = 6;
 var DEVICE_CODE_PURPOSE = 'DEVICE_JOIN';
 
 /* A phone stays on the account across shifts; only the person signs out. */
@@ -52,7 +55,7 @@ function managerIsAround_(tenantId) {
   var live = Repo_Master().query(MT.SESSIONS, function (row) {
     if (str_(row.tenant_id) !== str_(tenantId)) return false;
     if (bool_(row.revoked)) return false;
-    if (str_(row.scope) === 'DEVICE' || str_(row.scope) === 'SUPPORT') return false;
+    if (str_(row.scope) === 'DEVICE' || str_(row.scope).indexOf('SUPPORT') === 0) return false;
     if (str_(row.role) !== ROLE.OWNER && str_(row.role) !== ROLE.MANAGER) return false;
     var seen = parseIso_(row.last_seen_at) || parseIso_(row.created_at);
     return !!seen && seen > cut;
@@ -128,17 +131,25 @@ function api_deviceCodeCreate_(payload, ctx) {
  * minutes, and the reply says the same thing whether or not the shop
  * exists, so it cannot be used to find out which IDs are real.
  */
+function deviceAskKey_(shopId) {
+  return cacheKey_('devreq', sha256b64_(str_(shopId).toUpperCase()).substring(0, 16));
+}
+
+function deviceAskAgain_(shopId) {
+  if (shopId) cacheDrop_(deviceAskKey_(shopId));
+}
+
 function api_deviceRequestCode_(payload, ctx) {
   requireFields_(payload, ['tenant_id']);
   var wanted = str_(payload.tenant_id).toUpperCase().trim();
   /* Says nothing about whether the shop is real: the same sentence comes
      back either way, so typing IDs at this cannot be used to find out
      which ones exist. */
-  var vague = 'If that shop ID is right, the owner can now see a code on their screen.';
+  var vague = 'The owner can see a 6-digit code at the top of their screen.';
 
   rateLimit_('device_request_code', str_(ctx.client_hint));
 
-  var cooldown = cacheKey_('devreq', sha256b64_(wanted).substring(0, 16));
+  var cooldown = deviceAskKey_(wanted);
   if (cacheGet_(cooldown)) {
     /* Same wording as the success case: a different one here would say
        "this shop is real" to anyone typing IDs at it. */
@@ -236,7 +247,7 @@ function api_deviceJoin_(payload, ctx) {
   var code = normalizeDeviceCode_(payload.code);
   if (code.length !== DEVICE_CODE_LEN) {
     throw appError_(CODE.VALIDATION_ERROR,
-      'A join code is ' + DEVICE_CODE_LEN + ' characters.');
+      'The code is ' + DEVICE_CODE_LEN + ' digits.');
   }
   rateLimit_('device_join', str_(ctx.client_hint) + '|' + code.substring(0, 2));
 
@@ -260,11 +271,23 @@ function api_deviceJoin_(payload, ctx) {
     }
   }
   if (!match) {
+    /* A wrong guess counts against every code still open, because there is
+       no telling which one it was aimed at. */
+    for (var w = 0; w < live.length; w++) {
+      var wrong = num_(live[w].attempts) + 1;
+      var dead = wrong >= DEVICE_CODE_MAX_WRONG;
+      repo.updateWhere(MT.OTPS, 'otp_id', live[w].otp_id,
+        dead ? { attempts: wrong, consumed_at: nowIso_(now) } : { attempts: wrong });
+      if (dead) deviceAskAgain_(str_((jsonParse_(live[w].payload_json, {}) || {}).tenant_id));
+    }
     throw appError_(CODE.UNAUTHORIZED,
-      'That code is wrong or has expired. Ask for a new one.');
+      'That code is not right, or it has run out. Check it with the owner, or ask for a new one.');
   }
 
   var meta = jsonParse_(match.payload_json, {}) || {};
+  /* The next phone can ask straight away: a shop setting up five phones
+     should not wait two minutes between each. */
+  deviceAskAgain_(str_(meta.tenant_id));
   var tenant = loadTenant_(str_(meta.tenant_id));
   if (!tenant) throw appError_(CODE.UNAUTHORIZED, 'That shop is no longer available.');
 

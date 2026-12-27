@@ -197,11 +197,15 @@ export function receiptHtml(result, size, themeName) {
   }).join('');
 
   const payments = [];
-  if (Number(bill.cash_amount)) payments.push(`Cash ${Number(bill.cash_amount).toFixed(2)}`);
-  if (Number(bill.upi_amount)) payments.push(`UPI ${Number(bill.upi_amount).toFixed(2)}`);
-  if (Number(bill.card_amount)) payments.push(`Card ${Number(bill.card_amount).toFixed(2)}`);
-  if (Number(bill.credit_amount)) payments.push(`Udhaar ${Number(bill.credit_amount).toFixed(2)}`);
-  if (Number(bill.change_amount)) payments.push(`Wapas ${Number(bill.change_amount).toFixed(2)}`);
+  /* The names the server uses. These read cash_amount and its like, which
+     nothing has ever sent, so this version of the bill never said how it
+     had been paid. */
+  const change = Number(bill.change_returned) || 0;
+  if (Number(bill.paid_cash)) payments.push(`Cash ${(Number(bill.paid_cash) + change).toFixed(2)}`);
+  if (Number(bill.paid_upi)) payments.push(`UPI ${Number(bill.paid_upi).toFixed(2)}`);
+  if (Number(bill.paid_card)) payments.push(`Card ${Number(bill.paid_card).toFixed(2)}`);
+  if (Number(bill.paid_credit)) payments.push(`Khata ${Number(bill.paid_credit).toFixed(2)}`);
+  if (change) payments.push(`Change ${change.toFixed(2)}`);
 
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -249,9 +253,10 @@ export function receiptHtml(result, size, themeName) {
     ${biz.fssai_no ? `<div>FSSAI: ${escapeHtml(biz.fssai_no)}</div>` : ''}
   </div>
   <div class="rule"></div>
-  <div class="c b">${biz.gstin ? 'TAX INVOICE' : 'BILL OF SUPPLY'}</div>
+  <div class="c b">${escapeHtml(meta.doc_title || (biz.gstin ? 'TAX INVOICE' : 'BILL OF SUPPLY'))}</div>
   <div class="rule"></div>
   <div class="kv"><span>No:</span><span class="b">${escapeHtml(bill.invoice_no || bill.bill_no || '')}</span></div>
+  ${meta.against ? `<div class="kv"><span>Against:</span><span>${escapeHtml(meta.against)}</span></div>` : ''}
   <div class="kv"><span>Date:</span><span>${escapeHtml(fmtDateTime(bill.created_at))}</span></div>
   ${bill.customer_name && bill.customer_name !== 'Walk-in'
     ? `<div class="kv"><span>Party:</span><span>${escapeHtml(bill.customer_name)}</span></div>` : ''}
@@ -277,10 +282,11 @@ export function receiptHtml(result, size, themeName) {
   ${Number(tax.cess) ? `<div class="kv"><span>Cess</span><span>${Number(tax.cess).toFixed(2)}</span></div>` : ''}
   ${Number(bill.service_charge_amount) ? `<div class="kv"><span>Service charge</span><span>${Number(bill.service_charge_amount).toFixed(2)}</span></div>` : ''}
   ${Number(bill.packaging_charge) ? `<div class="kv"><span>Packaging</span><span>${Number(bill.packaging_charge).toFixed(2)}</span></div>` : ''}
+  ${Number(bill.delivery_charge) ? `<div class="kv"><span>Delivery</span><span>${Number(bill.delivery_charge).toFixed(2)}</span></div>` : ''}
   ${Number(bill.tip_amount) ? `<div class="kv"><span>Tip</span><span>${Number(bill.tip_amount).toFixed(2)}</span></div>` : ''}
   ${Number(bill.round_off) ? `<div class="kv"><span>Round off</span><span>${Number(bill.round_off).toFixed(2)}</span></div>` : ''}
   <div class="rule"></div>
-  <div class="kv grand"><span>TOTAL</span><span>${Number(bill.net_amount || 0).toFixed(2)}</span></div>
+  <div class="kv grand"><span>${meta.against ? 'REFUND' : 'TOTAL'}</span><span>${Number(bill.net_amount || 0).toFixed(2)}</span></div>
   ${meta.amount_in_words ? `<div style="font-size:${narrow ? '8.5px' : '9.5px'}">${escapeHtml(meta.amount_in_words)}</div>` : ''}
   ${payments.length ? `<div class="rule"></div><div>${escapeHtml(payments.join('  |  '))}</div>` : ''}
   ${(hsn || (T.alwaysHsn && items.length)) ? `<div class="rule"></div>
@@ -428,7 +434,7 @@ export function invoiceA4Html(result, themeName) {
     </div>
   </div>
 
-  <div class="kind">${biz.gstin ? escapeHtml(tr('TAX INVOICE')) : escapeHtml(tr('BILL OF SUPPLY'))}</div>
+  <div class="kind">${escapeHtml(tr(meta.doc_title || (biz.gstin ? 'TAX INVOICE' : 'BILL OF SUPPLY')))}</div>
 
   <div class="parties">
     <div class="party">
@@ -596,7 +602,7 @@ export function printPaymentReceipt(receipt, { size, theme } = {}) {
  * KOT ticket (kitchen)
  * ==================================================================== */
 
-function kotHtml(kot, size) {
+function kotHtml(kot, size, opts = {}) {
   const items = kot.items || [];
   const narrow = size === '58mm';
   const paper = narrow ? '58mm' : '80mm';
@@ -617,14 +623,18 @@ function kotHtml(kot, size) {
   .q { font-weight:700; min-width:28px; }
   .note { font-size:11px; padding-left:36px; }
 </style></head><body>
-  <div class="c big">KOT ${escapeHtml(kot.kot_no || '')}</div>
+  ${opts.cancelled ? '<div class="c big">CANCELLED</div>' : ''}
+  ${kot.order_token ? `<div class="c big">${escapeHtml(kot.order_token)}</div>` : ''}
+  <div class="c big">${escapeHtml(kot.kot_no || '')}</div>
   <div class="c">${escapeHtml(kot.station || 'KITCHEN')}</div>
   <div class="rule"></div>
   <div class="kv"><span>Table</span><span class="b">${escapeHtml(kot.table_name || kot.order_type || '-')}</span></div>
-  <div class="kv"><span>Time</span><span>${escapeHtml(fmtDateTime(kot.created_at))}</span></div>
+  <div class="kv"><span>Time</span><span>${escapeHtml(fmtDateTime(kot.placed_at || kot.created_at))}</span></div>
+  ${kot.customer_name ? `<div class="kv"><span>Customer</span><span>${escapeHtml(kot.customer_name)}</span></div>` : ''}
   ${kot.waiter_name ? `<div class="kv"><span>Waiter</span><span>${escapeHtml(kot.waiter_name)}</span></div>` : ''}
   <div class="rule"></div>
-  ${items.map((i) => `<div class="item"><span class="q">${fmtQty(i.qty)}</span><span>${escapeHtml(i.name)}</span></div>
+  ${items.map((i) => `<div class="item"><span class="q">${fmtQty(i.qty)}</span><span>${escapeHtml(i.name)}${i.variant ? ` (${escapeHtml(i.variant)})` : ''}</span></div>
+    ${(i.addons || []).map((a) => `<div class="note">+ ${escapeHtml(a.name || a)}</div>`).join('')}
     ${(i.note || i.notes) ? `<div class="note">** ${escapeHtml(i.note || i.notes)}</div>` : ''}`).join('')}
   <div class="rule"></div>
   ${kot.notes ? `<div class="note" style="padding-left:0">${escapeHtml(kot.notes)}</div>` : ''}
@@ -855,17 +865,18 @@ export async function openPrint(result, { size, drawer, theme } = {}) {
  * bar's. That is the entire reason a shop buys a second printer, and
  * until now every job went to whatever this device was pointed at.
  */
-export function printKot(kot) {
+export function printKot(kot, { cancelled = false } = {}) {
   if (!kot) return Promise.resolve('none');
   const printer = hasPrinters()
     ? printerFor(kindForStation(kot && kot.station)) : null;
   const chosen = (printer && printer.width) === '58mm' ? '58mm'
     : printer ? '80mm' : (paperSize(null, null) === '58mm' ? '58mm' : '80mm');
   return sendCanvas(
-    () => kotCanvas(kot, chosen),
-    () => printHtml(kotHtml(kot, chosen)),
+    () => kotCanvas(kot, chosen, { cancelled }),
+    () => printHtml(kotHtml(kot, chosen, { cancelled })),
     { drawer: false, printer,
       makeText: () => kotText(kot, chosen, {
+        cancelled,
         cut: (printer || printerPrefs()).cut !== false,
         density: (printer || printerPrefs()).density
       }) }

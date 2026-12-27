@@ -37,7 +37,13 @@ global.Event = window.Event;
 global.CustomEvent = window.CustomEvent;
 global.getComputedStyle = window.getComputedStyle.bind(window);
 global.requestAnimationFrame = (fn) => setTimeout(fn, 0);
-global.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+/* A finger or a mouse. The screens behave differently: a ready caret
+   helps on a computer, and opens the keyboard over the page on a phone. */
+let finger = false;
+global.matchMedia = (query) => ({
+  matches: finger && /pointer:\s*coarse/.test(String(query)),
+  addEventListener() {}, removeEventListener() {}
+});
 window.matchMedia = global.matchMedia;
 window.requestAnimationFrame = global.requestAnimationFrame;
 Object.defineProperty(window.navigator, 'onLine', { value: true, configurable: true });
@@ -758,6 +764,7 @@ console.log('\n=== 6d. taking the money ===');
   /* Checkout used to open with four number fields, and on a phone the
      keyboard covered the dialog while the figure both people are
      looking at - what to collect - sat at the bottom under a note. */
+  finger = true;
   window.location.hash = '#/retail';
   window.dispatchEvent(new window.Event('hashchange'));
   await new Promise((r) => setTimeout(r, 320));
@@ -818,6 +825,8 @@ console.log('\n=== 6d. taking the money ===');
     }
   }
 }
+
+finger = false;
 
 console.log('\n=== 6e. the parking gate, one button ===');
 {

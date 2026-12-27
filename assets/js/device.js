@@ -19,7 +19,7 @@
  * waiter is two taps from working rather than back at a join code.
  *****************************************************************************/
 
-import { el, clear, ls, field, toastOk, toastErr } from './core.js';
+import { el, clear, ls, toastOk } from './core.js';
 import { t as tr } from './i18n.js';
 import { setSession } from './store.js';
 import api from './api.js';
@@ -40,16 +40,41 @@ export function forgetDevice() {
 }
 
 function deviceToken() {
-  return (deviceInfo() || {}).device_token || '';
+  const token = (deviceInfo() || {}).device_token || '';
+  /* Phones that joined before the shop was written on the token are
+     holding one no server can place. It is worth nothing, so it is
+     treated as not being there and the phone simply asks again. */
+  return token.indexOf('~') > 0 ? token : '';
 }
 
-function keepDevice(data, shopId) {
+function keepDevice(data, shopId, how) {
   ls.set(DEVICE_KEY, {
     device_token: data.device_token,
     shop_id: shopId || (knownShop() || {}).shop_id || '',
     label: data.label || '',
+    /* 'code' is a staff phone; 'password' is an owner's own machine that
+       was let on along the way. They open on different screens. */
+    how: how || 'code',
     joined_at: new Date().toISOString()
   });
+}
+
+/** What to call this phone, so nobody has to be asked. */
+async function phoneName() {
+  const nav = typeof navigator === 'undefined' ? {} : navigator;
+  try {
+    const more = nav.userAgentData && nav.userAgentData.getHighEntropyValues
+      ? await nav.userAgentData.getHighEntropyValues(['model']) : null;
+    if (more && more.model) return more.model;
+  } catch (err) { /* the browser keeps it to itself */ }
+  const ua = String(nav.userAgent || '');
+  const built = ua.match(/;\s*([^;()]+?)\s+Build\//);
+  if (built && built[1].length > 1) return built[1];
+  if (/iPhone/.test(ua)) return 'iPhone';
+  if (/iPad/.test(ua)) return 'iPad';
+  if (/Android/.test(ua)) return tr('Android phone');
+  if (/Windows/.test(ua)) return tr('Windows computer');
+  return tr('Staff phone');
 }
 
 /* Every call a phone makes before anybody has proved who they are goes
@@ -90,7 +115,7 @@ export async function rememberForPin(data) {
     try {
       const made = await api.request('device_enrol',
         { label: 'This device' }, { allowQueue: false, retries: 1 });
-      if (made && made.device_token) keepDevice(made, tenant.tenant_id);
+      if (made && made.device_token) keepDevice(made, tenant.tenant_id, 'password');
     } catch (err) { /* nothing is lost by not having one */ }
   }
   ls.set(SHOP_KEY, {
@@ -102,10 +127,14 @@ export async function rememberForPin(data) {
   });
 }
 
-/* True only once somebody has signed in with a PIN on this device. */
+/* Whether this is a staff phone: it was put on the shop with a code, or
+   somebody has signed in with a PIN here. Those open on the names; an
+   owner's own machine opens on the email form. */
 export function pinUsedHere() {
   const shop = knownShop();
-  return !!(shop && shop.shop_id && shop.last_user);
+  if (!shop || !shop.shop_id) return false;
+  if (shop.last_user) return true;
+  return !!deviceToken() && (deviceInfo() || {}).how === 'code';
 }
 
 /* ======================================================================
@@ -126,11 +155,19 @@ export function forgetShop() {
   ls.del(SHOP_KEY);
 }
 
+/* "10001", "tnt-10001" and "TNT 10001" are all the same shop, and the
+   letters are the same on every one, so nobody is made to type them. */
+function shopIdFrom(typed) {
+  const v = String(typed || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^TNT/, '');
+  return v ? 'TNT-' + v : '';
+}
+
 export function renderShopId(mount, { onDone, onCancel } = {}) {
   const known = knownShop() || {};
   const shopId = el('input', {
-    class: 'input input--big', value: known.shop_id || '',
-    placeholder: 'TNT-10001', autocapitalize: 'characters',
+    class: 'input input--big shopcode__no',
+    value: String(known.shop_id || '').replace(/^TNT-/, ''),
+    placeholder: '10001', inputmode: 'numeric', 'aria-label': tr('Shop code'),
     autocomplete: 'off', spellcheck: 'false'
   });
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
@@ -140,16 +177,16 @@ export function renderShopId(mount, { onDone, onCancel } = {}) {
 
   const form = el('form', { class: 'stack' }, [
     error,
-    el('p', { class: 'faint',
-              text: tr('Your shop ID is printed on every bill. Ask the owner if you cannot find it.') }),
-    shopId,
+    el('label', { class: 'shopcode' }, [
+      el('span', { class: 'shopcode__tnt', text: 'TNT-' }), shopId
+    ]),
     submit
   ]);
 
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     error.style.display = 'none';
-    const id = shopId.value.trim().toUpperCase();
+    const id = shopIdFrom(shopId.value);
     if (!id) { shopId.focus(); return; }
     submit.disabled = true;
     submit.textContent = tr('Checking\u2026');
@@ -170,8 +207,8 @@ export function renderShopId(mount, { onDone, onCancel } = {}) {
   });
 
   clear(mount).appendChild(shell(
-    tr('Which shop?'),
-    tr('Type your shop ID once. This phone will remember it.'),
+    tr('Shop code'),
+    tr('It is printed on every bill. You type it only once.'),
     form,
     onCancel
       ? el('div', { class: 'auth__foot' }, [
@@ -186,108 +223,119 @@ export function renderShopId(mount, { onDone, onCancel } = {}) {
 /* ======================================================================
  * Screen 1b: this phone asks to be let on
  * ----------------------------------------------------------------------
- * A shop id is printed on every bill the shop hands out, so on its own
+ * A shop code is printed on every bill the shop hands out, so on its own
  * it says nothing about whether a phone belongs to the shop. The owner
- * sees a code on their own screen and reads it out; the phone is on the
- * account only once that code has been typed here.
+ * sees six digits on their own screen and reads them out. One box, and
+ * the sixth digit is the button.
  * ==================================================================== */
+
+const ASK_AGAIN_SECONDS = 30;
 
 export function renderJoinCode(mount, { onDone, onCancel } = {}) {
   const shop = knownShop() || {};
   const code = el('input', {
-    class: 'input input--big otp-input', placeholder: '\u2014\u2014\u2014\u2014\u2014\u2014',
-    maxlength: '7', autocapitalize: 'characters', autocomplete: 'one-time-code',
-    spellcheck: 'false'
+    class: 'input input--big otp-input', placeholder: '\u2022\u2022\u2022\u2022\u2022\u2022',
+    maxlength: '6', inputmode: 'numeric', autocomplete: 'one-time-code',
+    'aria-label': tr('Code from the owner')
   });
-  const label = el('input', { class: 'input', placeholder: tr('e.g. Counter phone'),
-                              maxlength: '40' });
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
-  const note = el('p', { class: 'faint' });
   const submit = el('button', { class: 'btn btn--primary btn--lg btn--block',
-                                type: 'submit', text: tr('Join this shop') });
-  const ask = el('button', { class: 'btn btn--ghost btn--block mt-2', type: 'button',
-                             text: tr('Ask the owner again') });
+                                type: 'submit', text: tr('Continue') });
+  const ask = el('button', { class: 'auth__link', type: 'button' });
 
-  let asking = false;
-  async function askForCode(first) {
-    if (asking) return;
-    asking = true;
-    ask.disabled = true;
-    note.textContent = tr('Asking\u2026');
+  const say = (message) => {
+    error.textContent = message || '';
+    error.style.display = message ? 'block' : 'none';
+  };
+
+  /* Counted down in sight, so nobody presses it five times wondering. */
+  let left = 0;
+  let tick = null;
+  const drawAsk = () => {
+    ask.disabled = left > 0;
+    ask.textContent = left > 0 ? tr('New code in {n} s', { n: left }) : tr('Send a new code');
+  };
+  const rest = () => {
+    left = ASK_AGAIN_SECONDS;
+    clearInterval(tick);
+    drawAsk();
+    tick = setInterval(() => {
+      left -= 1;
+      if (left <= 0 || !ask.isConnected) { left = 0; clearInterval(tick); }
+      drawAsk();
+    }, 1000);
+  };
+
+  async function askForCode() {
+    say('');
+    rest();
     try {
-      const answer = await api.request('device_request_code',
-        { tenant_id: shop.shop_id, label: label.value.trim() || tr('Staff phone') },
+      await api.request('device_request_code',
+        { tenant_id: shop.shop_id, label: await phoneName() },
         { allowQueue: false, retries: 1 });
-      note.textContent = answer.message
-        || tr('The owner can see a code at the top of their screen.');
     } catch (err) {
-      note.textContent = '';
-      error.textContent = err.message;
-      error.style.display = 'block';
-    } finally {
-      asking = false;
-      ask.disabled = false;
-      if (!first) code.focus();
+      left = 0; clearInterval(tick); drawAsk();
+      say(err.message);
     }
   }
 
-  const form = el('form', { class: 'stack' }, [
-    error,
-    el('p', { class: 'faint',
-              text: tr('Ask the owner for the code showing on their screen, then type it here.') }),
-    field(tr('Name this phone'), label,
-          { hint: tr('So the owner knows which phone is asking') }),
-    field(tr('Code'), code),
-    note,
-    submit,
-    ask
-  ]);
-
-  form.addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    error.style.display = 'none';
-    const typed = code.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  let busy = false;
+  async function join() {
+    const typed = code.value.replace(/\D/g, '');
+    if (busy) return;
     if (typed.length < 6) { code.focus(); return; }
+    busy = true;
+    say('');
     submit.disabled = true;
     submit.textContent = tr('Checking\u2026');
     try {
       /* The shop goes along with it. The code alone does not say which
          shop it belongs to, so without this the request has nowhere to
-         be sent and comes back asking the phone to sign in - which is
-         the one thing it cannot do yet. The code is still what proves
-         anything; this only says where to ask. */
+         be sent. The code is still what proves anything; this only says
+         where to ask. */
       const data = await api.request('device_join',
                                      { code: typed, tenant_id: shop.shop_id },
                                      { allowQueue: false, retries: 1 });
-      keepDevice(data, shop.shop_id);
+      clearInterval(tick);
+      keepDevice(data, shop.shop_id, 'code');
       ls.set(SHOP_KEY, Object.assign({}, knownShop(),
                                      { business_name: data.business_name }));
       if (onDone) onDone(data);
     } catch (err) {
-      error.textContent = err.message;
-      error.style.display = 'block';
+      say(err.message);
       code.value = '';
       code.focus();
     } finally {
+      busy = false;
       submit.disabled = false;
-      submit.textContent = tr('Join this shop');
+      submit.textContent = tr('Continue');
     }
-  });
+  }
 
-  ask.addEventListener('click', () => askForCode(false));
+  const form = el('form', { class: 'stack' }, [error, code, submit]);
+  form.addEventListener('submit', (ev) => { ev.preventDefault(); join(); });
+  code.addEventListener('input', () => {
+    const digits = code.value.replace(/\D/g, '').slice(0, 6);
+    if (digits !== code.value) code.value = digits;
+    if (digits.length === 6) join();
+  });
+  ask.addEventListener('click', () => { askForCode(); code.focus(); });
 
   clear(mount).appendChild(shell(
-    shop.business_name || tr('Join this shop'),
-    tr('This phone has not been on this shop before.'),
+    shop.business_name || tr('Shop code'),
+    tr('A 6-digit code is now on the owner\u2019s screen, at the top. Ask for it and type it here.'),
     form,
     el('div', { class: 'auth__foot' }, [
+      ask,
       el('button', { class: 'auth__link', type: 'button',
                      text: tr('This is a different shop'),
-                     onClick: () => { forgetShop(); if (onCancel) onCancel(); } })
+                     onClick: () => { clearInterval(tick); forgetShop();
+                                      if (onCancel) onCancel(); } })
     ])
   ));
-  label.focus();
-  askForCode(true);
+  drawAsk();
+  code.focus();
+  askForCode();
 }
 
 /* ======================================================================
@@ -308,7 +356,7 @@ export function renderStaffPicker(mount, { onSignedIn, onUseEmail } = {}) {
   if (!deviceToken()) {
     renderJoinCode(mount, {
       onDone: () => renderStaffPicker(mount, { onSignedIn, onUseEmail }),
-      onCancel: onUseEmail
+      onCancel: () => renderStaffPicker(mount, { onSignedIn, onUseEmail })
     });
     return;
   }
@@ -375,7 +423,7 @@ export function renderStaffPicker(mount, { onSignedIn, onUseEmail } = {}) {
         forgetDevice();
         renderJoinCode(mount, {
           onDone: () => renderStaffPicker(mount, { onSignedIn, onUseEmail }),
-          onCancel: onUseEmail
+          onCancel: () => renderStaffPicker(mount, { onSignedIn, onUseEmail })
         });
         return;
       }
@@ -400,6 +448,7 @@ export function renderStaffPicker(mount, { onSignedIn, onUseEmail } = {}) {
   function askPin(person) {
     const dots = el('div', { class: 'pin-dots' });
     let pin = '';
+    let soon = null;
 
     const draw = () => {
       clear(dots);
@@ -416,18 +465,20 @@ export function renderStaffPicker(mount, { onSignedIn, onUseEmail } = {}) {
       else if (pin.length < 6) pin += ch;
       draw();
       error.style.display = 'none';
-      /* Four is the common case, so it submits itself there; a longer PIN
-         needs the tick. Nobody should have to find a button to sign in. */
-      if (pin.length === 4) attempt();
+      /* Four is the common case, so it goes by itself after four - but
+         only after a breath. It used to go at once, which meant a five or
+         six digit PIN was sent as its first four, refused, and cleared:
+         it could be set and never used. Another key in time and it waits
+         for that one instead; six is as long as a PIN gets. */
+      clearTimeout(soon);
+      if (pin.length === 6) attempt();
+      else if (pin.length >= 4) soon = setTimeout(attempt, 650);
     };
     for (const ch of ['1', '2', '3', '4', '5', '6', '7', '8', '9']) {
       pad.appendChild(el('button', { class: 'pin-key', type: 'button', text: ch,
                                      onClick: () => press(ch) }));
     }
-    pad.appendChild(el('button', { class: 'pin-key pin-key--soft', type: 'button',
-                                   text: tr('Back'),
-                                   onClick: () => renderStaffPicker(mount,
-                                     { onSignedIn, onUseEmail }) }));
+    pad.appendChild(el('span', { 'aria-hidden': 'true' }));   /* keeps 0 in the middle */
     pad.appendChild(el('button', { class: 'pin-key', type: 'button', text: '0',
                                    onClick: () => press('0') }));
     pad.appendChild(el('button', { class: 'pin-key pin-key--soft', type: 'button',
@@ -440,6 +491,7 @@ export function renderStaffPicker(mount, { onSignedIn, onUseEmail } = {}) {
 
     let busy = false;
     async function attempt() {
+      clearTimeout(soon);
       if (busy || pin.length < 4) return;
       busy = true;
       go.disabled = true;
@@ -462,6 +514,16 @@ export function renderStaffPicker(mount, { onSignedIn, onUseEmail } = {}) {
         go.textContent = tr('Sign in');
       }
     }
+
+    /* A counter computer has a number row; the pad is for fingers. */
+    const onKey = (ev) => {
+      if (!pad.isConnected) { document.removeEventListener('keydown', onKey); return; }
+      if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
+      if (/^\d$/.test(ev.key)) press(ev.key);
+      else if (ev.key === 'Backspace') press('del');
+      else if (ev.key === 'Enter') { ev.preventDefault(); attempt(); }
+    };
+    document.addEventListener('keydown', onKey);
 
     clear(body);
     body.append(

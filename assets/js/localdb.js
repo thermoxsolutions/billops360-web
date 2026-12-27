@@ -68,7 +68,7 @@ export const WRITE_TOUCHES = {
   stock_adjust:        ['products'],
   bill_create:         ['products', 'customers', 'bills_today'],
   bill_void:           ['products', 'customers', 'bills_today'],
-  sales_return_create: ['products', 'bills_today'],
+  sales_return_create: ['products', 'bills_today', 'customers'],
   customer_save:       ['customers'],
   khata_payment:       ['customers'],
   supplier_save:       ['suppliers'],

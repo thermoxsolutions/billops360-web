@@ -1,4 +1,4 @@
--- Tenant: 23 tables, generated from the handlers' own schema
+-- Tenant: 25 tables, generated from the handlers' own schema
 CREATE TABLE IF NOT EXISTS "Tenant_Settings" (
   "setting_key",
   "setting_value",
@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS "Products_Inventory" (
   "barcode",
   "name",
   "category",
+  "sub_category",
   "brand",
   "unit",
   "hsn_code",
@@ -104,6 +105,37 @@ CREATE INDEX IF NOT EXISTS "ix_Customers_Khata_mobile" ON "Customers_Khata" ("mo
 CREATE INDEX IF NOT EXISTS "ix_Customers_Khata_email" ON "Customers_Khata" ("email");
 CREATE INDEX IF NOT EXISTS "ix_Customers_Khata_created_at" ON "Customers_Khata" ("created_at");
 
+CREATE TABLE IF NOT EXISTS "Party_Payments" (
+  "payment_id",
+  "at",
+  "party_type",
+  "party_id",
+  "party_name",
+  "party_mobile",
+  "direction",
+  "amount",
+  "mode",
+  "ref_no",
+  "balance_before",
+  "balance_after",
+  "bill_id",
+  "received_by",
+  "notes"
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "ux_Party_Payments_payment_id" ON "Party_Payments" ("payment_id");
+CREATE INDEX IF NOT EXISTS "ix_Party_Payments_bill_id" ON "Party_Payments" ("bill_id");
+
+CREATE TABLE IF NOT EXISTS "Product_Photos" (
+  "product_id",
+  "hash",
+  "mime",
+  "bytes",
+  "data",
+  "updated_at",
+  "updated_by"
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "ux_Product_Photos_product_id" ON "Product_Photos" ("product_id");
+
 CREATE TABLE IF NOT EXISTS "Retail_Bills" (
   "bill_id",
   "invoice_no",
@@ -157,7 +189,8 @@ CREATE TABLE IF NOT EXISTS "Retail_Bills" (
   "idempotency_key",
   "created_at",
   "updated_at",
-  "notes"
+  "notes",
+  "returned_amount"
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "ux_Retail_Bills_bill_id" ON "Retail_Bills" ("bill_id");
 CREATE INDEX IF NOT EXISTS "ix_Retail_Bills_invoice_no" ON "Retail_Bills" ("invoice_no");
@@ -225,7 +258,12 @@ CREATE TABLE IF NOT EXISTS "Sales_Returns" (
   "reason",
   "user_id",
   "created_at",
-  "idempotency_key"
+  "idempotency_key",
+  "user_name",
+  "shift_id",
+  "source",
+  "round_off",
+  "approved_by"
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "ux_Sales_Returns_return_id" ON "Sales_Returns" ("return_id");
 CREATE INDEX IF NOT EXISTS "ix_Sales_Returns_bill_id" ON "Sales_Returns" ("bill_id");
@@ -256,6 +294,7 @@ CREATE INDEX IF NOT EXISTS "ix_Dining_Sections_Tables_status" ON "Dining_Section
 
 CREATE TABLE IF NOT EXISTS "Menu_Items" (
   "item_id",
+  "product_id",
   "code",
   "name",
   "category",
@@ -279,6 +318,7 @@ CREATE TABLE IF NOT EXISTS "Menu_Items" (
   "updated_at"
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "ux_Menu_Items_item_id" ON "Menu_Items" ("item_id");
+CREATE INDEX IF NOT EXISTS "ix_Menu_Items_product_id" ON "Menu_Items" ("product_id");
 CREATE INDEX IF NOT EXISTS "ix_Menu_Items_created_at" ON "Menu_Items" ("created_at");
 
 CREATE TABLE IF NOT EXISTS "KOT_Orders" (
@@ -311,7 +351,9 @@ CREATE TABLE IF NOT EXISTS "KOT_Orders" (
   "delivery_rider",
   "delivery_mobile",
   "idempotency_key",
-  "notes"
+  "notes",
+  "printed_at",
+  "cancel_printed_at"
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "ux_KOT_Orders_order_id" ON "KOT_Orders" ("order_id");
 CREATE INDEX IF NOT EXISTS "ix_KOT_Orders_kot_id" ON "KOT_Orders" ("kot_id");

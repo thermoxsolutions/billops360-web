@@ -7,6 +7,7 @@
 import { start } from './app.js';
 import { t as tr } from './i18n.js';
 import { install as installRetail } from './retail.js';
+import { install as installReturns } from './returns.js';
 import { install as installCatalog } from './catalog.js';
 import { install as installDining } from './dining.js';
 import { install as installParking } from './parking.js';
@@ -18,6 +19,7 @@ import { install as installAdmin } from './admin.js';
 start([
   async () => installReports(),
   async () => installRetail(),
+  async () => installReturns(),
   async () => installCatalog(),
   async () => installDining(),
   async () => installParking(),

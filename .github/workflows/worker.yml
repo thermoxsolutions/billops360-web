@@ -55,6 +55,16 @@ jobs:
           node tools/t-photos.mjs
           node tools/t-catalog.mjs
 
+      - name: Run the real Worker and use it the way a phone does
+        working-directory: cloudflare
+        timeout-minutes: 6
+        run: |
+          # Everything above calls the handlers directly. This goes in by
+          # the front door - sign up, join a phone with a code, tap a name,
+          # type a PIN, restart, come back - which is where staff sign-in
+          # was broken while every other test passed.
+          node tools/t-live.mjs
+
       - name: Check the token is there before wrangler asks for it
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

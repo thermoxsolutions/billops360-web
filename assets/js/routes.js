@@ -536,7 +536,8 @@ export const ROUTES = {
     "auth": "session",
     "roles": [
       "OWNER",
-      "MANAGER"
+      "MANAGER",
+      "CASHIER"
     ],
     "write": true
   },
@@ -545,6 +546,16 @@ export const ROUTES = {
     "roles": [
       "OWNER",
       "MANAGER",
+      "CASHIER",
+      "ACCOUNTANT"
+    ]
+  },
+  "sales_return_get": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "CASHIER",
       "ACCOUNTANT"
     ]
   },
@@ -687,6 +698,18 @@ export const ROUTES = {
       "KITCHEN",
       "WAITER"
     ],
+    "module": "dining"
+  },
+  "kot_print_take": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER",
+      "KITCHEN",
+      "WAITER",
+      "CASHIER"
+    ],
+    "write": true,
     "module": "dining"
   },
   "kot_set_status": {
@@ -1288,6 +1311,9 @@ export const ROUTES = {
       "OWNER"
     ]
   },
+  "admin_ping": {
+    "auth": "super"
+  },
   "admin_overview": {
     "auth": "super"
   },
@@ -1375,7 +1401,7 @@ export const TENANT_ROLES = ["OWNER","MANAGER","CASHIER","WAITER","KITCHEN","DEL
 
 /* The screens an owner may switch off for one member of staff, generated
    from the backend's own list so the two cannot drift. */
-export const DENIABLE_SCREENS = ["DASHBOARD","REPORTS","PRODUCTS","CUSTOMERS","BILLS","RETAIL","DINING","KDS","DELIVERIES","PARKING","BUS","SETTINGS"];
+export const DENIABLE_SCREENS = ["DASHBOARD","REPORTS","PRODUCTS","CUSTOMERS","BILLS","RETAIL","RETURNS","DINING","KDS","DELIVERIES","PARKING","BUS","SETTINGS"];
 
 export const ROLE_LABEL = {
   OWNER: 'Owner',

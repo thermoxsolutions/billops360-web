@@ -18,12 +18,12 @@ import {
   appendAll, el, clear, input, select, field, table, money, badge, toastOk, toastErr,
   toastWarn, modal, emptyState, spinner, debounce, humanDuration,
   fmtDateTime, fmtTime, prettyVehicle, isVehicleNo, normalizeMobile,
-  prettyMobile, todayStr
+  prettyMobile, todayStr, takeFocus
 } from './core.js';
 import { icon } from './icons.js';
 import { printParkingTicket, openPrint, printNode } from './print.js';
 import { PARKING_CATEGORY_OPTIONS } from './consts.js';
-import { scanOnce, scanSupported } from './scan.js';
+import { scanOnce, scanSupported, onGun } from './scan.js';
 
 function list(data, key) {
   if (!data) return [];
@@ -114,7 +114,7 @@ async function renderParking(mount, params, ctx) {
         typeRow.appendChild(el('button', {
           class: `chip chip--pick${chosen === t.code ? ' is-on' : ''}`,
           type: 'button', text: t.name,
-          onClick: () => { chosen = t.code; drawTypes(); vehicle.focus(); }
+          onClick: () => { chosen = t.code; drawTypes(); takeFocus(vehicle); }
         }));
       }
     }
@@ -122,7 +122,7 @@ async function renderParking(mount, params, ctx) {
 
     vehicle.addEventListener('input', () => {
       vehicle.value = vehicle.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
-      action.textContent = tr('Check in or out (Enter)');
+      action.textContent = tr('Check in or out');
     });
 
     /*
@@ -179,11 +179,11 @@ async function renderParking(mount, params, ctx) {
         printParkingTicket(ticket);
         noteRecent(ticket);
         vehicle.value = ''; mobile.value = ''; notes.value = '';
-        vehicle.focus();
+        takeFocus(vehicle);
       } catch (err) {
         if (err instanceof ApiError && err.isQueued) {
           toastWarn(err.message);
-          vehicle.value = ''; vehicle.focus();
+          vehicle.value = ''; takeFocus(vehicle);
         } else toastErr(err.message);
       }
     }
@@ -237,7 +237,7 @@ async function renderParking(mount, params, ctx) {
     });
 
     const action = el('button', {
-      class: 'btn btn--primary btn--lg', text: tr('Check in or out (Enter)'),
+      class: 'btn btn--primary btn--lg', text: tr('Check in or out'),
       onClick: () => doGate()
     });
 
@@ -265,7 +265,8 @@ async function renderParking(mount, params, ctx) {
       recent,
       result
     ]);
-    vehicle.focus();
+    onGun(vehicle, (code) => { vehicle.value = ''; doGate(code); });
+    takeFocus(vehicle);
   }
 
   function tile(label, value) {

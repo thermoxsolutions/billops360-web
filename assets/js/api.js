@@ -400,6 +400,7 @@ export const api = {
       throw new ApiError('OFFLINE', tr('There is no internet connection.'), { action });
     }
 
+    const sentWith = token();
     setBusy(1);
     try {
       let lastErr = null;
@@ -435,7 +436,17 @@ export const api = {
             await sleep(CONFIG.RETRY_BASE_DELAY_MS * Math.pow(2, attempt));
             continue;
           }
-          if (code === 'UNAUTHORIZED') emitApi('auth:expired', { action });
+          /* A session has only run out if there was one, and this was
+             asked with it. A wrong PIN, a mistyped code and a wrong
+             password are all "unauthorised" too, and every one of them
+             used to throw up "Your session has expired" and sweep the
+             screen away - from under somebody who had no session and was
+             in the middle of trying to get one. */
+          const heldNow = token();
+          if (code === 'UNAUTHORIZED' && !asToken && sentWith && sentWith === heldNow
+              && !(ROUTES[action] && ROUTES[action].auth === 'none')) {
+            emitApi('auth:expired', { action });
+          }
           if (code === 'TRIAL_EXPIRED' || code === 'SUSPENDED') {
             emitApi('access:blocked', { code, message, meta });
           }

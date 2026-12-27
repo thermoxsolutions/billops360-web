@@ -144,6 +144,18 @@ export function settingNum(key, fallback = 0) {
   return Number.isFinite(n) ? n : fallback;
 }
 
+/**
+ * Is this shop registered for GST?
+ *
+ * Without a GSTIN a shop may not charge it, and the server does not: the
+ * bill comes out with no tax on it whatever the items say. The screens
+ * were adding it anyway, so the figure asked for at the counter was not
+ * the figure on the bill.
+ */
+export function chargesGst() {
+  return !!String(setting('biz.gstin', (state.tenant && state.tenant.gstin) || '')).trim();
+}
+
 export function setShift(shift) {
   state.shift = shift || null;
   notify('shift');

@@ -57,7 +57,8 @@ CREATE TABLE IF NOT EXISTS "Master_Users" (
   "updated_at",
   "created_by",
   "notes",
-  "denied_screens"
+  "denied_screens",
+  "pin_only"
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "ux_Master_Users_user_id" ON "Master_Users" ("user_id");
 CREATE INDEX IF NOT EXISTS "ix_Master_Users_tenant_id" ON "Master_Users" ("tenant_id");

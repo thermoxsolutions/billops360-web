@@ -18,6 +18,38 @@
 import { t as tr } from './i18n.js';
 import { el, modal, toastErr } from './core.js';
 
+/**
+ * A barcode gun, on a device with no box selected.
+ *
+ * A gun is a keyboard that types very fast and presses Enter. The billing
+ * screen used to keep its search box selected so the typing had somewhere
+ * to land, and on a phone that kept the on-screen keyboard open over half
+ * the shop. This listens instead: a run of characters faster than any
+ * hand, ending in Enter, with nothing else selected, is a scan. It stops
+ * by itself when the screen it belongs to goes away.
+ */
+export function onGun(node, handler) {
+  let run = '';
+  let last = 0;
+  const listen = (ev) => {
+    if (!node.isConnected) { document.removeEventListener('keydown', listen); return; }
+    const at = document.activeElement;
+    if (at && /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName)) return;
+    if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
+    const now = Date.now();
+    if (now - last > 80) run = '';
+    last = now;
+    if (ev.key === 'Enter') {
+      const code = run;
+      run = '';
+      if (code.length >= 4) { ev.preventDefault(); handler(code); }
+    } else if (ev.key.length === 1) {
+      run += ev.key;
+    }
+  };
+  document.addEventListener('keydown', listen);
+}
+
 /** Formats worth looking for. QR for our own tickets, the rest for goods. */
 const FORMATS = ['qr_code', 'code_128', 'ean_13', 'ean_8', 'code_39', 'upc_a', 'upc_e'];
 

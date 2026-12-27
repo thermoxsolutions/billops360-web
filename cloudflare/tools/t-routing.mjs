@@ -174,8 +174,29 @@ function makeEnv(shops, lookup, opts) {
   const { env, seen } = makeEnv(shops, {});
   await adminRoute('admin_tenant_get',
     { action: 'admin_tenant_get', payload: { tenant_id: 'TNT-7' } }, env, ADMIN_TENANT);
+  const shopsAsked = seen.filter((x) => x[0] !== ADMIN_TENANT);
   check('work aimed at one shop reaches only that shop',
-        seen.length === 1 && seen[0][0] === 'TNT-7', seen);
+        shopsAsked.length === 1 && shopsAsked[0][0] === 'TNT-7', seen);
+  check('and only after the admin has been vouched for',
+        seen[0][0] === ADMIN_TENANT && seen[0][1] === 'admin_ping', seen);
+}
+
+/* The other side of that: somebody the admin object does not vouch for
+   gets no further, however good the shop id is. */
+{
+  const shops = {
+    [ADMIN_TENANT]: { ok: false, error: { code: 'UNAUTHORIZED', message: 'Sign in again.' } },
+    'TNT-7': { ok: true, data: { tenant: { tenant_id: 'TNT-7', status: 'ACTIVE' } } }
+  };
+  const { env, seen } = makeEnv(shops, {});
+  let answer = null;
+  try {
+    const res = await adminRoute('admin_tenant_get',
+      { action: 'admin_tenant_get', payload: { tenant_id: 'TNT-7' } }, env, ADMIN_TENANT);
+    answer = await res.json();
+  } catch (err) { answer = { ok: false, error: { message: err.message } }; }
+  check('a session the admin object refuses never reaches a shop',
+        seen.every((x) => x[0] === ADMIN_TENANT) && answer.ok === false, seen);
 }
 
 /* Closing a shop takes it out of the directory, so nobody can still

@@ -18,16 +18,19 @@ import * as photos from './photos.js';
 import { refresh as syncRefresh } from './sync.js';
 import { registerView, shortcut } from './app.js';
 import {
-  can, canWrite, setting, settingBool, whyNot
+  can, canWrite, setting, settingBool, settingNum, whyNot, chargesGst, store
 } from './store.js';
 import {
   appendAll, el, clear, input, select, field, table, money, qty as fmtQty, round2,
   badge, toastOk, toastErr, toastWarn, modal, confirmBox, pinBox,
   emptyState, spinner, debounce, normalizeMobile, prettyMobile,
-  fmtDateTime, todayStr
+  fmtDateTime, todayStr, takeFocus, isTouch, download
 } from './core.js';
 import { icon } from './icons.js';
 import { openPrint } from './print.js';
+import { onGun, scanOnce, scanSupported } from './scan.js';
+import { billLines, returnDialog } from './returns.js';
+import { stepper, itemTile, applyTillView, viewToggle, cartSheet } from './till.js';
 
 /* ======================================================================
  * Cart state
@@ -79,7 +82,7 @@ function restoreSale() {
 
 function addToCart(product) {
   const existing = cart.lines.find((l) => l.product_id === product.product_id
-                                       && l.discount_type === 'NONE');
+                                       && l.discount_type === 'NONE' && !l.price_changed);
   if (existing) {
     existing.qty = round2(existing.qty + 1);
   } else {
@@ -104,7 +107,18 @@ function addToCart(product) {
 }
 
 /* Client-side preview. Server ka computeBill_ hi asli source of truth hai. */
+/* What the way of selling adds - the same sums the server does, off the
+   same settings, or the customer is asked for one figure and handed a
+   bill for another. */
+function typeCharges() {
+  const type = cart.orderType;
+  const packs = type === 'TAKEAWAY' || type === 'DELIVERY';
+  return round2((packs ? settingNum('dining.packaging_charge', 0) : 0)
+              + (type === 'DELIVERY' ? settingNum('dining.delivery_charge', 0) : 0));
+}
+
 function previewTotals() {
+  const gst = chargesGst();
   let gross = 0;
   let itemDisc = 0;
   let taxable = 0;
@@ -119,7 +133,7 @@ function previewTotals() {
     itemDisc = round2(itemDisc + disc);
 
     const net = round2(lineGross - disc);
-    const rate = Number(line.gst_rate) + Number(line.cess_rate || 0);
+    const rate = gst ? Number(line.gst_rate) + Number(line.cess_rate || 0) : 0;
     const base = line.tax_inclusive && rate > 0 ? round2(net * 100 / (100 + rate)) : net;
     taxable = round2(taxable + base);
     tax = round2(tax + (line.tax_inclusive ? round2(net - base) : round2(base * rate / 100)));
@@ -135,11 +149,12 @@ function previewTotals() {
   taxable = round2(taxable * ratio);
   tax = round2(tax * ratio);
 
-  const beforeRound = round2(taxable + tax);
+  const charges = cart.lines.length ? typeCharges() : 0;
+  const beforeRound = round2(taxable + tax + charges);
   const net = settingBool('tax.round_off', true) ? Math.round(beforeRound) : beforeRound;
 
   return {
-    gross, itemDisc, billDisc, taxable, tax,
+    gross, itemDisc, billDisc, taxable, tax, charges,
     roundOff: round2(net - beforeRound),
     net: round2(net),
     count: cart.lines.length,
@@ -151,57 +166,57 @@ function previewTotals() {
  * POS view
  * ==================================================================== */
 
-async function renderPos(mount, params, api_) {
+/* Who may type over a price at the counter. The shop decides, in Bill
+   settings; the server holds everyone to the same answer. */
+function mayChangePrice() {
+  const who = String(setting('invoice.price_change', 'OFF')).toUpperCase();
+  if (who === 'ALL') return true;
+  return who === 'MANAGER' && (store.role === 'OWNER' || store.role === 'MANAGER');
+}
+
+async function renderPos(mount) {
   let products = [];
   let categories = [];
   let activeCat = '';
   let searchTerm = '';
 
-  const searchBox = input({ placeholder: tr('Search a product or scan a barcode...'),
-                            autocomplete: 'off' });
+  const searchBox = input({ type: 'search', placeholder: tr('Search a product or scan a barcode...'),
+                            autocomplete: 'off', enterkeyhint: 'done' });
   const grid = el('div', { class: 'pos__items' });
   const catsRow = el('div', { class: 'pos__cats' });
   const cartLines = el('div', { class: 'cart__lines' });
   const totalsBox = el('div', { class: 'cart__totals' });
   const actionsBox = el('div', { class: 'cart__actions' });
-  const customerBtn = el('button', { class: 'btn btn--ghost btn--sm' });
+  const customerBtn = el('button', { class: 'btn btn--ghost cart__who', type: 'button' });
 
   const writable = canWrite() && can('bill_create');
 
   /* ---- product load ----
      Cache se turant paint, phir server se taaza data. Spinner tabhi dikhta
      hai jab pehli baar hai aur cache khali hai. */
-  async function loadProducts({ force = false } = {}) {
-    let painted = false;
-    const apply = (data) => {
-      products = (data && data.products) || data || [];
-      if (!Array.isArray(products)) products = [];
+  async function loadProducts() {
+    const apply = (rows) => {
+      products = Array.isArray(rows) ? rows : [];
       const set = new Set();
-      for (const p of products) if (p.category) set.add(p.category);
+      for (const p of products) if (p.category && isLive(p)) set.add(p.category);
       categories = Array.from(set).sort();
+      if (activeCat && categories.indexOf(activeCat) === -1) activeCat = '';
       drawCats();
       drawGrid();
-      painted = true;
     };
 
     /* The catalogue is on the device, so the counter is usable the moment
-       it opens. Refresh only when asked, or when nothing is held yet. */
+       it opens. */
     const held = localdb.rows('products');
-    if (held.length && !force) {
-      apply({ products: held });
-      if (force) await syncRefresh('products');
-      return;
-    }
+    if (held.length) { apply(held); return; }
 
     clear(grid).appendChild(spinner(tr('Loading products...')));
     try {
       const data = await api.request('products_list', { limit: 2000 });
       await localdb.put('products', data);
-      apply({ products: localdb.rows('products') });
+      apply(localdb.rows('products'));
     } catch (err) {
-      if (!painted) {
-        clear(grid).appendChild(emptyState(tr('Could not load.'), err.message));
-      }
+      clear(grid).appendChild(emptyState(tr('Could not load.'), err.message));
     }
   }
 
@@ -213,12 +228,18 @@ async function renderPos(mount, params, api_) {
     }
   }
 
+  function isLive(p) {
+    return !(p.is_active === false || p.is_active === 'false'
+             || p.is_active === 0 || p.is_active === '0');
+  }
+
   function drawCats() {
     clear(catsRow);
+    if (!categories.length) return;
     const mk = (label, value) => el('button', {
-      class: `chip${activeCat === value ? ' is-on' : ''}`,
+      class: `chip${activeCat === value ? ' is-on' : ''}`, type: 'button',
       text: label,
-      onClick: () => { activeCat = value; drawCats(); drawGrid(); }
+      onClick: () => { activeCat = value; drawCats(); drawGrid(); grid.scrollTop = 0; }
     });
     catsRow.appendChild(mk(tr('All'), ''));
     for (const c of categories) catsRow.appendChild(mk(c, c));
@@ -227,7 +248,7 @@ async function renderPos(mount, params, api_) {
   function visibleProducts() {
     const term = searchTerm.trim().toLowerCase();
     return products.filter((p) => {
-      if (p.is_active === false || p.is_active === 'false') return false;
+      if (!isLive(p)) return false;
       if (activeCat && p.category !== activeCat) return false;
       if (!term) return true;
       return String(p.name || '').toLowerCase().includes(term)
@@ -236,70 +257,71 @@ async function renderPos(mount, params, api_) {
     });
   }
 
+  function onBill(productId) {
+    return round2(cart.lines.reduce(
+      (sum, l) => sum + (l.product_id === productId ? Number(l.qty) || 0 : 0), 0));
+  }
+
+  function sell(p) {
+    const stock = Number(p.current_stock);
+    if (Number.isFinite(stock) && stock <= onBill(p.product_id)
+        && !settingBool('pos.allow_negative_stock', false)) {
+      toastWarn(stock <= 0 ? tr('{name} is out of stock.', { name: p.name })
+                           : tr('Only {n} of {name} left.', { n: fmtQty(stock), name: p.name }));
+      return;
+    }
+    addToCart(p);
+    drawCart();
+  }
+
+  function takeOne(p) {
+    /* The last line added is the one just tapped by mistake. */
+    for (let i = cart.lines.length - 1; i >= 0; i -= 1) {
+      if (cart.lines[i].product_id !== p.product_id) continue;
+      cart.lines[i].qty = round2(cart.lines[i].qty - 1);
+      if (cart.lines[i].qty <= 0) cart.lines.splice(i, 1);
+      break;
+    }
+    drawCart();
+  }
+
   function drawGrid() {
-    const list = visibleProducts();
+    const list = visibleProducts().slice(0, 300);
+    const at = grid.scrollTop;
     clear(grid);
+    applyTillView(grid);
     if (!list.length) {
       grid.appendChild(emptyState(tr('No products found.'),
         products.length ? tr('Try a different search or category.')
                         : tr('Add stock in the Products section first.')));
       return;
     }
-    for (const p of list.slice(0, 300)) {
+    const pics = list.map((p) => photos.photoFor(p.product_id));
+    const withPics = pics.some(Boolean);
+    list.forEach((p, i) => {
       const stock = Number(p.current_stock);
       const low = Number(p.low_stock_alert) || 0;
-      const isOut = Number.isFinite(stock) && stock <= 0;
-      const isLow = Number.isFinite(stock) && low > 0 && stock <= low && stock > 0;
-      grid.appendChild(el('button', {
-        class: `prod${isOut ? ' is-out' : ''}${isLow ? ' is-low' : ''}`,
-        onClick: () => {
-          if (isOut && !settingBool('pos.allow_negative_stock', false)) {
-            toastWarn(tr('{name} is out of stock.', { name: p.name }));
-            return;
-          }
-          addToCart(p);
-          drawCart();
-
-  const heldTypes = localdb.whole('order_types');
-  orderTypes = (heldTypes && heldTypes.order_types) || [];
-  drawTypes();
-  if (!orderTypes.length && can('order_types')) {
-    api.tryRequest('order_types', {}).then(async (data) => {
-      if (!data) return;
-      await localdb.put('order_types', data);
-      orderTypes = data.order_types || [];
-      drawTypes();
+      const known = Number.isFinite(stock);
+      grid.appendChild(itemTile({
+        name: p.name, price: p.selling_price, photo: pics[i], withPics,
+        qty: onBill(p.product_id),
+        out: known && stock <= 0,
+        low: known && low > 0 && stock <= low && stock > 0,
+        note: !known ? '' : stock <= 0 ? tr('Out of stock')
+          : tr('{n} left', { n: `${fmtQty(stock)} ${p.unit || ''}`.trim() }),
+        onAdd: () => sell(p), onLess: () => takeOne(p)
+      }));
     });
-  }
-        }
-      }, [
-        /* A picture finds the right tile faster than reading the name,
-           which is the whole point of having one. Nothing is drawn when
-           there is no picture, so a catalogue without them looks exactly
-           as it did. */
-        photos.photoFor(p.product_id)
-          ? el('img', { class: 'prod__shot', src: photos.photoFor(p.product_id),
-                        alt: '', loading: 'lazy' })
-          : null,
-        el('div', { class: 'prod__name', text: p.name }),
-        el('div', { class: 'prod__meta',
-                    text: [p.sku, p.unit].filter(Boolean).join(' \u00B7 ') }),
-        el('div', { class: 'prod__price', text: money(p.selling_price) }),
-        Number.isFinite(stock)
-          ? el('div', { class: 'prod__stock',
-                        text: isOut ? tr('Out of stock')
-                                   : tr('Stock: {n}', { n: `${fmtQty(stock)} ${p.unit || ''}`.trim() }) })
-          : null
-      ]));
-    }
+    grid.scrollTop = at;
   }
 
   /* ---- cart ---- */
   function drawCart() {
+    const at = cartLines.scrollTop;
     clear(cartLines);
     if (!cart.lines.length) {
-      cartLines.appendChild(emptyState(tr('The cart is empty.'),
-        tr('Tap a product on the left, or scan a barcode.')));
+      cartLines.appendChild(el('p', { class: 'cart__none',
+                                      text: tr('Nothing on this bill yet. Tap an item to add it.') }));
     }
 
     cart.lines.forEach((line, index) => {
@@ -308,112 +330,92 @@ async function renderPos(mount, params, api_) {
       if (line.discount_type === 'PCT') disc = round2(lineGross * line.discount_value / 100);
       else if (line.discount_type === 'AMT') disc = Math.min(line.discount_value, lineGross);
 
-      const qtyInput = el('input', {
-        value: String(line.qty), inputmode: 'decimal',
-        onChange: (ev) => {
-          const v = Number(ev.target.value);
-          if (!Number.isFinite(v) || v <= 0) { cart.lines.splice(index, 1); }
-          else line.qty = round2(v);
-          drawCart();
-        }
-      });
-
       cartLines.appendChild(el('div', { class: 'line' }, [
         el('div', { class: 'line__name', text: line.name }),
         el('div', { class: 'line__amt', text: money(round2(lineGross - disc)) }),
-        el('div', { class: 'line__meta' }, [
-          el('span', { class: 'qty-ctl' }, [
-            el('button', { type: 'button', text: '\u2212', 'aria-label': tr('Less'),
-                           onClick: () => {
-                             line.qty = round2(line.qty - 1);
-                             if (line.qty <= 0) cart.lines.splice(index, 1);
-                             drawCart();
-                           } }),
-            qtyInput,
-            el('button', { type: 'button', text: '+', 'aria-label': tr('More'),
-                           onClick: () => { line.qty = round2(line.qty + 1); drawCart(); } })
-          ]),
-          el('span', { text: `\u00D7 ${money(line.rate)}` }),
-          line.gst_rate ? el('span', { class: 'faint',
-            text: `GST ${line.gst_rate}%${line.tax_inclusive ? ' incl' : ''}` }) : null,
+        el('button', { class: 'line__edit', type: 'button',
+                       onClick: () => lineDialog(line, index, drawCart) }, [
+          el('span', { class: line.price_changed ? 'line__rate is-changed' : 'line__rate',
+                       text: `${money(line.rate)} / ${line.unit || 'pcs'}` }),
           disc ? el('span', { class: 'badge badge--ok', text: `-${money(disc)}` }) : null,
-          el('button', { class: 'btn btn--quiet btn--sm', text: tr('Discount'),
-                         onClick: () => lineDiscountDialog(line, drawCart) }),
-          el('button', { class: 'btn btn--quiet btn--sm', text: tr('Remove'),
-                         onClick: () => { cart.lines.splice(index, 1); drawCart(); } })
-        ])
+          el('span', { class: 'line__editword' }, [icon('edit', 13), tr('Edit')])
+        ]),
+        stepper({ qty: line.qty, name: line.name, onChange: (n) => {
+          if (n <= 0) cart.lines.splice(index, 1);
+          else line.qty = n;
+          drawCart();
+        } })
       ]));
     });
+    cartLines.scrollTop = at;
 
     drawTotals();
     drawActions();
-    customerBtn.textContent = cart.customer
-      ? `${cart.customer.name}${cart.customer.mobile ? ' \u00B7 ' + prettyMobile(cart.customer.mobile) : ''}`
-      : 'Walk-in customer';
+    drawGrid();
+    clear(customerBtn).append(icon('user', 16), el('span', {
+      text: cart.customer
+        ? `${cart.customer.name}${cart.customer.mobile ? ' \u00B7 ' + prettyMobile(cart.customer.mobile) : ''}`
+        : tr('Add customer')
+    }));
   }
 
-  let openedOnce = false;
   function drawTotals() {
     const t = previewTotals();
-    drawPeek(t);
-    /* The first item added is the moment someone wants to see the cart.
-       After that they decide; it never reopens on its own. */
-    if (!openedOnce && cart.lines.length === 1 && window.matchMedia
-        && window.matchMedia('(max-width: 860px)').matches) {
-      openedOnce = true;
-      toggleCart(true);
-    }
     clear(totalsBox);
+    if (!cart.lines.length) return;
     const row = (label, value, cls = '') =>
       el('div', { class: `total-row ${cls}` }, [
         el('span', { text: label }), el('span', { text: value })
       ]);
 
+    /* Only what changes the figure. A plain sale has one number on it,
+       not seven that say the same thing. */
     appendAll(totalsBox, [
-      row(tr('Items'), `${t.count} (${fmtQty(t.units)} units)`),
-      row('Gross', money(t.gross)),
-      t.itemDisc ? row('Item discount', `- ${money(t.itemDisc)}`) : el('span'),
-      t.billDisc ? row(tr('Bill discount'), `- ${money(t.billDisc)}`) : el('span'),
-      row(tr('Taxable'), money(t.taxable)),
-      row(tr('GST'), money(t.tax)),
-      t.roundOff ? row('Round off', money(t.roundOff)) : el('span'),
+      row(tr('{n} items', { n: fmtQty(t.units) }), money(t.gross)),
+      t.itemDisc ? row(tr('Item discount'), `- ${money(t.itemDisc)}`) : null,
+      t.billDisc ? row(tr('Bill discount'), `- ${money(t.billDisc)}`) : null,
+      t.tax ? row(tr('GST'), money(t.tax)) : null,
+      t.charges ? row(tr('Packing and delivery'), money(t.charges)) : null,
+      t.roundOff ? row(tr('Round off'), money(t.roundOff)) : null,
       row(tr('To pay'), money(t.net), 'total-row--grand')
     ]);
+  }
+
+  function pay() {
+    paymentDialog(previewTotals(), afterBill, () => drawCart());
   }
 
   function drawActions() {
     clear(actionsBox);
     const t = previewTotals();
     const hasItems = cart.lines.length > 0;
-
-    const payBtn = el('button', {
-      class: 'btn btn--primary btn--lg', disabled: !hasItems || !writable,
-      onClick: () => paymentDialog(t, afterBill, () => drawCart())
-    }, [`Payment \u00B7 ${money(t.net)}`]);
+    const small = (label, name, onClick, disabled) => el('button', {
+      class: 'act', type: 'button', disabled, onClick
+    }, [icon(name, 18), el('span', { text: label })]);
 
     appendAll(actionsBox, [
-      el('div', { class: 'btn-row' }, [
-        el('button', { class: 'btn', text: tr('Discount (F4)'), disabled: !hasItems,
-                       onClick: () => billDiscountDialog(drawCart) }),
-        el('button', { class: 'btn', text: tr('Hold (F6)'), disabled: !hasItems || !writable,
-                       onClick: holdBill })
+      el('div', { class: 'acts' }, [
+        small(tr('Discount'), 'percent', () => billDiscountDialog(drawCart), !hasItems),
+        small(tr('Hold'), 'clock', holdBill, !hasItems || !writable),
+        small(tr('Held bills'), 'list', resumeDialog, false),
+        small(tr('Clear'), 'refresh', async () => {
+          if (await confirmBox(tr('Empty the cart?'), { danger: true,
+                                                        okLabel: tr('Yes, clear') })) {
+            resetCart(); drawCart(); sheet.toggle(false);
+          }
+        }, !hasItems)
       ]),
-      el('div', { class: 'btn-row' }, [
-        el('button', { class: 'btn', text: tr('Resume (F7)'), onClick: resumeDialog }),
-        el('button', { class: 'btn', text: tr('Clear'), disabled: !hasItems,
-                       onClick: async () => {
-                         if (await confirmBox(tr('Empty the cart?'), { danger: true,
-                                                                       okLabel: tr('Yes, clear') })) {
-                           resetCart(); drawCart();
-                         }
-                       } })
-      ]),
-      payBtn
+      el('button', { class: 'btn btn--primary btn--lg', type: 'button',
+                     disabled: !hasItems || !writable,
+                     text: hasItems ? tr('Take payment \u00B7 {amount}', { amount: money(t.net) })
+                                    : tr('Take payment'),
+                     onClick: pay }),
+      !writable ? el('p', { class: 'faint', text: whyNot('bill_create') }) : null
     ]);
 
-    if (!writable) {
-      actionsBox.appendChild(el('p', { class: 'faint', text: whyNot('bill_create') }));
-    }
+    sheet.update({ count: fmtQty(t.units), total: t.net,
+                   next: { label: tr('Take payment'), disabled: !hasItems || !writable,
+                           onClick: pay } });
   }
 
   /**
@@ -423,10 +425,13 @@ async function renderPos(mount, params, api_) {
    * takes the five to seven second wait out of the cashier's way.
    */
   async function afterBill(result) {
-    resetCart();
-    drawCart();
-    if (!result || !result.bill) return;        /* the first, empty call */
-    if (result.print) openPrint(result);
+    if (!result || !result.bill) {              /* the first, empty call */
+      resetCart();
+      drawCart();
+      sheet.toggle(false);
+      return;
+    }
+    if (result.print && settingBool('pos.auto_print', true)) openPrint(result);
     refreshProducts();                          /* stock moved; catch up */
   }
 
@@ -443,25 +448,31 @@ async function renderPos(mount, params, api_) {
       toastOk(tr('Bill put on hold.'));
       resetCart();
       drawCart();
+      sheet.toggle(false);
     } catch (err) {
       if (err instanceof ApiError && err.isQueued) {
-        toastWarn(err.message); resetCart(); drawCart();
+        toastWarn(err.message); resetCart(); drawCart(); sheet.toggle(false);
       } else toastErr(err.message);
     }
   }
 
   async function resumeDialog() {
-    const data = await api.request('bills_list', { status: 'HELD', limit: 50 });
+    let data = null;
+    try { data = await api.request('bills_list', { status: 'HELD', limit: 50 }); }
+    catch (err) { toastErr(err.message); return; }
     const held = (data && data.bills) || [];
     if (!held.length) { toastWarn(tr('There are no held bills.')); return; }
 
     const body = table([
       { label: tr('Bill'), get: (b) => b.invoice_no || b.bill_no || b.bill_id },
-      { label: tr('Customer'), get: (b) => b.customer_name || 'Walk-in' },
-      { label: tr('Items'), get: (b) => b.item_count || '', align: 'right' },
+      { label: tr('Customer'), get: (b) => b.customer_name || tr('Walk-in') },
+      { label: tr('Items'), get: (b) => b.items_count || '', align: 'right' },
       { label: tr('Amount'), get: (b) => money(b.net_amount), align: 'right' },
       { label: tr('Time'), get: (b) => fmtDateTime(b.created_at) }
     ], held, { rowClick: async (b) => {
+      if (cart.lines.length
+          && !(await confirmBox(tr('This replaces the bill you are on. Hold that one first if you need it.'),
+                                { okLabel: tr('Replace it') }))) return;
       dialog.close(null);
       try {
         const full = await api.request('bill_resume', { bill_id: b.bill_id });
@@ -492,61 +503,48 @@ async function renderPos(mount, params, api_) {
   }
 
   /* ---- events ---- */
-  const doSearch = debounce(() => { searchTerm = searchBox.value; drawGrid(); }, 160);
+  const doSearch = debounce(() => { searchTerm = searchBox.value; drawGrid(); grid.scrollTop = 0; }, 160);
   searchBox.addEventListener('input', doSearch);
 
-  /* Barcode scanner Enter bhejta hai - exact match ho to seedha cart mein */
+  function clearSearch() {
+    searchBox.value = '';
+    searchTerm = '';
+  }
+
+  /* A code from a gun, from the camera or typed by hand: an exact match
+     goes straight on the bill. */
+  function byCode(code) {
+    const term = String(code || '').trim().toLowerCase();
+    if (!term) return;
+    const live = products.filter(isLive);
+    const hit = live.find((p) => String(p.barcode || '').toLowerCase() === term)
+             || live.find((p) => String(p.sku || '').toLowerCase() === term);
+    if (hit) { clearSearch(); sell(hit); return; }
+    searchTerm = term;
+    const list = visibleProducts();
+    if (list.length === 1) { clearSearch(); sell(list[0]); return; }
+    drawGrid();
+    if (!list.length) toastWarn(tr('That barcode or SKU was not found.'));
+  }
+
   searchBox.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Enter') return;
     ev.preventDefault();
-    const term = searchBox.value.trim().toLowerCase();
-    if (!term) return;
-    const hit = products.find((p) => String(p.barcode || '').toLowerCase() === term)
-             || products.find((p) => String(p.sku || '').toLowerCase() === term);
-    const list = visibleProducts();
-    if (hit) { addToCart(hit); drawCart(); searchBox.value = ''; searchTerm = ''; drawGrid(); }
-    else if (list.length === 1) { addToCart(list[0]); drawCart(); searchBox.value = ''; searchTerm = ''; drawGrid(); }
-    else toastWarn(tr('That barcode or SKU was not found.'));
+    byCode(searchBox.value);
+    /* On a phone the keyboard has done its job; put it away so the list
+       it found can be seen. */
+    if (isTouch()) searchBox.blur();
   });
+  onGun(grid, byCode);
 
   customerBtn.addEventListener('click', () => customerDialog(drawCart));
 
-  shortcut('f2', () => searchBox.focus(), 'Product search');
+  shortcut('f2', () => searchBox.focus(), tr('Search a product'));
   shortcut('f4', () => { if (cart.lines.length) billDiscountDialog(drawCart); }, tr('Bill discount'));
-  shortcut('f6', () => { if (cart.lines.length) holdBill(); }, 'Hold the bill');
-  shortcut('f7', () => resumeDialog(), 'Hold bill resume');
-  shortcut('f8', () => {
-    if (cart.lines.length && writable) {
-      paymentDialog(previewTotals(), afterBill, () => drawCart());
-    }
-  }, 'Payment screen');
-  shortcut('f9', () => customerDialog(drawCart), 'Customer chuniye');
-
-  /* ---- the sheet handle on a handheld ----
-     On a phone or a 5-inch POS the cart is a sheet pinned to the bottom.
-     This bar is the part that is always visible: how many lines and what
-     it comes to, so nobody has to open it to know the total. */
-  const peekBar = el('div', { class: 'cart__peek' });
-
-  function drawPeek(totals) {
-    const count = cart.lines.length;
-    clear(peekBar).append(
-      el('span', { class: 'cart__peek-count', text: String(count) }),
-      el('span', { class: 'cart__peek-total',
-                   text: money(totals ? totals.net : 0) }),
-      el('span', { class: 'cart__peek-hint',
-                   text: cartOpen ? tr('Tap to close') : tr('Tap to open') })
-    );
-  }
-
-  let cartOpen = false;
-  function toggleCart(force) {
-    cartOpen = force === undefined ? !cartOpen : force;
-    const node = mount.querySelector('.cart');
-    if (node) node.classList.toggle('is-open', cartOpen);
-    drawPeek(previewTotals());
-  }
-  peekBar.addEventListener('click', () => toggleCart());
+  shortcut('f6', () => { if (cart.lines.length) holdBill(); }, tr('Hold the bill'));
+  shortcut('f7', () => resumeDialog(), tr('Held bills'));
+  shortcut('f8', () => { if (cart.lines.length && writable) pay(); }, tr('Take payment'));
+  shortcut('f9', () => customerDialog(drawCart), tr('Add customer'));
 
   /* ---- how this sale is being made ----
      A shop that only sells over the counter never configured order types
@@ -557,14 +555,17 @@ async function renderPos(mount, params, api_) {
 
   function drawTypes() {
     clear(typeRow);
-    if (orderTypes.length < 2) return;
+    /* A table is served from Dining, not from here. */
+    const offered = orderTypes.filter((x) => !x.needs_table);
+    if (offered.length < 2) return;
     typeRow.appendChild(el('button', {
-      class: `chip${cart.orderType === '' ? ' is-on' : ''}`, text: tr('Plain sale'),
+      class: `chip${cart.orderType === '' ? ' is-on' : ''}`, type: 'button', text: tr('Plain sale'),
       onClick: () => { cart.orderType = ''; drawTypes(); drawCart(); }
     }));
-    for (const type of orderTypes) {
+    for (const type of offered) {
+      if (type.key === 'COUNTER') continue;       /* the same thing by another name */
       typeRow.appendChild(el('button', {
-        class: `chip${cart.orderType === type.key ? ' is-on' : ''}`,
+        class: `chip${cart.orderType === type.key ? ' is-on' : ''}`, type: 'button',
         text: tr(type.name),
         onClick: () => {
           cart.orderType = type.key;
@@ -574,10 +575,10 @@ async function renderPos(mount, params, api_) {
         }
       }));
     }
-    const picked = orderTypes.find((x) => x.key === cart.orderType);
+    const picked = offered.find((x) => x.key === cart.orderType);
     if (picked && picked.needs_address) {
       typeRow.appendChild(el('button', {
-        class: `btn btn--sm ${cart.delivery.address ? '' : 'btn--primary'}`,
+        class: `chip ${cart.delivery.address ? '' : 'chip--need'}`, type: 'button',
         text: cart.delivery.address ? tr('Change address') : tr('Add address'),
         onClick: deliveryDialog
       }));
@@ -608,58 +609,115 @@ async function renderPos(mount, params, api_) {
   }
 
   /* ---- layout ---- */
+  const cartNode = el('aside', { class: 'cart' }, [
+    el('div', { class: 'cart__head' }, [customerBtn]),
+    cartLines, totalsBox, actionsBox
+  ]);
   clear(mount).appendChild(el('div', { class: 'pos' }, [
     el('div', { class: 'pos__left' }, [
       typeRow,
       el('div', { class: 'pos__search' }, [
         el('div', { class: 'pos__search-row' }, [
           searchBox,
-          el('button', { class: 'btn', title: tr('Refresh'),
-                       onClick: () => refreshProducts() },
-             [icon('refresh', 16)])
+          scanSupported() ? el('button', { class: 'btn btn--ghost btn--icon', type: 'button',
+            'aria-label': tr('Scan a barcode'), title: tr('Scan a barcode'),
+            onClick: async () => { byCode(await scanOnce({ title: tr('Scan a barcode') })); }
+          }, [icon('camera', 18)]) : null,
+          viewToggle(grid, () => drawGrid())
         ])
       ]),
       catsRow,
       grid
     ]),
-    el('aside', { class: 'cart' }, [
-      peekBar,
-      el('div', { class: 'cart__head' }, [
-        customerBtn,
-        el('div', { class: 'spacer' }),
-        el('span', { class: 'faint', text: tr('F1 = shortcuts') })
-      ]),
-      cartLines, totalsBox, actionsBox
-    ])
+    cartNode
   ]));
+  const sheet = cartSheet(cartNode, {
+    title: () => tr('Bill \u00B7 {n} items', { n: fmtQty(cart.lines.reduce((n, l) => n + Number(l.qty), 0)) })
+  });
 
   drawCart();
   await loadProducts();
-  searchBox.focus();
+  takeFocus(searchBox);
+
+  const heldTypes = localdb.whole('order_types');
+  orderTypes = (heldTypes && heldTypes.order_types) || [];
+  drawTypes();
+  if (!orderTypes.length && can('order_types')) {
+    api.tryRequest('order_types', {}).then(async (data) => {
+      if (!data) return;
+      await localdb.put('order_types', data);
+      orderTypes = data.order_types || [];
+      drawTypes();
+    });
+  }
 }
 
 /* ======================================================================
  * Dialogs
  * ==================================================================== */
 
-function lineDiscountDialog(line, redraw) {
+/**
+ * Everything about one line, in one place: how many, at what price, and
+ * what is off it. They were three different buttons on every line, and on
+ * a phone three buttons on every line is most of the bill.
+ */
+function lineDialog(line, index, redraw) {
+  const qtyBox = input({ type: 'number', step: 'any', min: '0', inputmode: 'decimal',
+                         class: 'input input--num', value: String(line.qty) });
+  const mayPrice = mayChangePrice();
+  const price = input({ type: 'number', step: '0.01', min: '0', inputmode: 'decimal',
+                        class: 'input input--num', value: String(line.rate) });
   const type = select([
     { value: 'NONE', label: tr('No discount') },
     { value: 'PCT', label: tr('Percent (%)') },
     { value: 'AMT', label: tr('Rupees (\u20B9)') }
   ], { value: line.discount_type });
-  const value = input({ type: 'number', step: '0.01', min: '0', class: 'input input--num',
-                        value: String(line.discount_value || '') });
+  const value = input({ type: 'number', step: '0.01', min: '0', inputmode: 'decimal',
+                        class: 'input input--num', value: String(line.discount_value || '') });
+  value.addEventListener('input', () => {
+    /* A figure typed with no kind chosen is rupees off, which is what a
+       person at a counter means by it. */
+    if (type.value === 'NONE' && Number(value.value) > 0) type.value = 'AMT';
+  });
 
   modal({
-    title: `Discount \u00B7 ${line.name}`,
-    body: el('div', {}, [field(tr('Type'), type), field(tr('Value'), value)]),
-    width: '380px',
+    title: line.name, width: '420px',
+    body: el('div', {}, [
+      el('div', { class: 'field-row field-row--2' }, [
+        field(tr('Quantity'), qtyBox),
+        mayPrice
+          ? field(tr('Price'), price, line.list_rate !== undefined && line.list_rate !== line.rate
+              ? { hint: tr('Usual price {amount}', { amount: money(line.list_rate) }) } : {})
+          : field(tr('Price'), input({ value: money(line.rate), readonly: true,
+                                       class: 'input input--num' }))
+      ]),
+      el('div', { class: 'field-row field-row--2' }, [
+        field(tr('Discount'), type), field(tr('How much'), value)
+      ])
+    ]),
     actions: [
+      { label: tr('Remove'), class: 'btn--danger', onClick: (close) => {
+          cart.lines.splice(index, 1); close(true); redraw();
+        } },
       { label: tr('Cancel'), class: 'btn--ghost' },
-      { label: tr('Apply'), class: 'btn--primary', onClick: (close) => {
+      { label: tr('Done'), class: 'btn--primary', onClick: (close) => {
+          const n = Number(qtyBox.value);
+          if (!Number.isFinite(n) || n < 0) { toastErr(tr('Check the quantity.')); return; }
+          if (mayPrice) {
+            const p = Number(price.value);
+            if (price.value === '' || !Number.isFinite(p) || p < 0) {
+              toastErr(tr('Check the price.')); return;
+            }
+            if (round2(p) !== line.rate) {
+              if (line.list_rate === undefined) line.list_rate = line.rate;
+              line.rate = round2(p);
+              line.price_changed = line.rate !== line.list_rate;
+            }
+          }
           line.discount_type = type.value;
-          line.discount_value = type.value === 'NONE' ? 0 : Number(value.value) || 0;
+          line.discount_value = type.value === 'NONE' ? 0 : Math.max(0, Number(value.value) || 0);
+          if (n === 0) cart.lines.splice(index, 1);
+          else line.qty = round2(n);
           close(true); redraw();
         } }
     ]
@@ -929,7 +987,7 @@ function paymentDialog(totals, onDone, onRestore) {
           }
 
           const payload = {
-            items: cart.lines,
+            items: JSON.parse(JSON.stringify(cart.lines)),
             customer: cart.customer,
             payments,
             bill_discount_type: cart.billDiscountType,
@@ -1042,6 +1100,7 @@ async function renderBills(mount, params, ctx) {
     const paint = (data) => {
       const bills = (data && data.bills) || [];
       const totals = (data && data.totals) || {};
+      const givenBack = bills.reduce((s, b) => round2(s + (Number(b.returned_amount) || 0)), 0);
 
       appendAll(clear(statsBox), [
         el('div', { class: 'stat' }, [
@@ -1058,16 +1117,19 @@ async function renderBills(mount, params, ctx) {
           el('p', { class: 'stat__label', text: tr('Void') }),
           el('p', { class: 'stat__value',
                     text: String(bills.filter((b) => b.bill_status === 'VOID').length) })
-        ])
+        ]),
+        givenBack ? el('div', { class: 'stat' }, [
+          el('p', { class: 'stat__label', text: tr('Returned') }),
+          el('p', { class: 'stat__value', text: money(givenBack) })
+        ]) : null
       ]);
 
       clear(listBox).appendChild(table([
         { label: tr('Bill no'), get: (b) => b.invoice_no || b.bill_no || b.bill_id, class: 'is-strong' },
         { label: tr('Date'), get: (b) => fmtDateTime(b.created_at) },
-        { label: tr('Customer'), get: (b) => b.customer_name || 'Walk-in' },
+        { label: tr('Customer'), get: (b) => b.customer_name || tr('Walk-in') },
         { label: tr('Source'), get: (b) => badge(b.source || 'RETAIL', 'info') },
-        { label: tr('Status'), get: (b) => badge(b.bill_status,
-            b.bill_status === 'COMPLETED' ? 'ok' : (b.bill_status === 'VOID' ? 'err' : 'warn')) },
+        { label: tr('Status'), get: (b) => billBadge(b) },
         { label: tr('Net'), get: (b) => money(b.net_amount), align: 'right', class: 'is-strong' }
       ], bills, {
         empty: tr('No bills in this range.'),
@@ -1079,7 +1141,7 @@ async function renderBills(mount, params, ctx) {
       const held = localdb.rows('bills_today');
       paint({ bills: held, totals: held.reduce((acc, b) => {
         acc.bills = (acc.bills || 0) + 1;
-        acc.net = (acc.net || 0) + (Number(b.net_amount) || 0);
+        if (b.bill_status === 'COMPLETED') acc.net = (acc.net || 0) + (Number(b.net_amount) || 0);
         return acc;
       }, { bills: 0, net: 0 }) });
     } else if (!cached) {
@@ -1096,16 +1158,24 @@ async function renderBills(mount, params, ctx) {
   [from, to, status, source].forEach((n) => n.addEventListener('change', load));
   search.addEventListener('input', debounce(load, 300));
 
+  async function saveCsv() {
+    try {
+      const data = await api.request('export_csv',
+        { table: 'Retail_Bills', from: from.value, to: to.value });
+      if (!data.csv || !Number(data.rows)) { toastErr(tr('No data in this range.')); return; }
+      download(data.filename || 'bills.csv', data.csv, 'text/csv;charset=utf-8');
+      toastOk(tr('CSV downloaded.'));
+    } catch (err) { toastErr(err.message); }
+  }
+
   ctx.setActions([
-    can('export_csv') ? el('button', { class: 'btn btn--sm' }, [icon('download', 15), 'CSV'])
-      : null
+    can('export_csv') ? el('button', { class: 'btn btn--sm', onClick: saveCsv },
+                           [icon('download', 15), 'CSV']) : null
   ]);
-  const csvBtn = ctx && null;
-  void csvBtn;
 
   appendAll(clear(mount), [
     el('div', { class: 'card' }, [
-      el('div', { class: 'field-row' }, [
+      el('div', { class: 'field-row field-row--filters' }, [
         field(tr('From'), from), field(tr('To'), to),
         field(tr('Status'), status), field(tr('Counter'), source), field(tr('Search'), search)
       ])
@@ -1116,6 +1186,16 @@ async function renderBills(mount, params, ctx) {
   await load();
 }
 
+function billBadge(b) {
+  const back = Number(b.returned_amount) || 0;
+  if (b.bill_status === 'COMPLETED' && back > 0) {
+    return badge(back >= Number(b.net_amount) ? tr('Returned') : tr('Part returned'), 'warn');
+  }
+  const word = { COMPLETED: tr('Completed'), VOID: tr('Void'), HELD: tr('Hold') }[b.bill_status];
+  return badge(word || b.bill_status, b.bill_status === 'COMPLETED' ? 'ok'
+    : (b.bill_status === 'VOID' ? 'err' : 'warn'));
+}
+
 async function openBill(billId, onChange) {
   let data;
   try {
@@ -1124,6 +1204,7 @@ async function openBill(billId, onChange) {
 
   const bill = data.bill || data;
   const items = data.items || [];
+  const taxed = ['cgst_amount', 'sgst_amount', 'igst_amount'].some((k) => Number(bill[k]) > 0);
 
   const body = el('div', {}, [
     el('div', { class: 'row', style: 'justify-content:space-between' }, [
@@ -1131,30 +1212,27 @@ async function openBill(billId, onChange) {
         el('h3', { text: bill.invoice_no || bill.bill_no || bill.bill_id }),
         el('p', { class: 'faint', text: fmtDateTime(bill.created_at) })
       ]),
-      badge(bill.bill_status, bill.bill_status === 'COMPLETED' ? 'ok'
-        : (bill.bill_status === 'VOID' ? 'err' : 'warn'))
+      billBadge(bill)
     ]),
     el('p', { class: 'mt-3 muted',
-              text: `${bill.customer_name || 'Walk-in'}${bill.customer_mobile ? ' \u00B7 ' + prettyMobile(bill.customer_mobile) : ''}` }),
-    el('div', { class: 'mt-3' }, [table([
-      { label: tr('Item'), key: 'name' },
-      { label: tr('Qty'), get: (i) => `${fmtQty(i.qty)} ${i.unit || ''}`, align: 'right' },
-      { label: tr('Rate'), get: (i) => money(i.rate), align: 'right' },
-      { label: tr('GST'), get: (i) => `${i.gst_rate || 0}%`, align: 'right' },
-      { label: tr('Amount'), get: (i) => money(i.line_total || i.net_amount), align: 'right' }
-    ], items)]),
+              text: `${bill.customer_name || tr('Walk-in')}${bill.customer_mobile ? ' \u00B7 ' + prettyMobile(bill.customer_mobile) : ''}` }),
+    billLines(items, taxed),
     el('div', { class: 'cart__totals mt-3' }, [
-      el('div', { class: 'total-row' }, [el('span', { text: tr('Taxable') }),
-                                         el('span', { text: money(bill.taxable_amount) })]),
-      el('div', { class: 'total-row' }, [el('span', { text: tr('CGST') }),
-                                         el('span', { text: money(bill.cgst_amount) })]),
-      el('div', { class: 'total-row' }, [el('span', { text: tr('SGST') }),
-                                         el('span', { text: money(bill.sgst_amount) })]),
+      taxed ? el('div', { class: 'total-row' }, [el('span', { text: tr('Taxable') }),
+                                                 el('span', { text: money(bill.taxable_amount) })]) : null,
+      Number(bill.cgst_amount) ? el('div', { class: 'total-row' }, [
+        el('span', { text: tr('CGST') }), el('span', { text: money(bill.cgst_amount) })]) : null,
+      Number(bill.sgst_amount) ? el('div', { class: 'total-row' }, [
+        el('span', { text: tr('SGST') }), el('span', { text: money(bill.sgst_amount) })]) : null,
       Number(bill.igst_amount) ? el('div', { class: 'total-row' }, [
         el('span', { text: tr('IGST') }), el('span', { text: money(bill.igst_amount) })]) : el('span'),
       el('div', { class: 'total-row total-row--grand' }, [
         el('span', { text: tr('Net') }), el('span', { text: money(bill.net_amount) })])
-    ])
+    ]),
+    (data.returns || []).length ? el('div', { class: 'banner banner--warn mt-3' }, [
+      el('span', { class: 'banner__text', text: tr('Returned: {list}', {
+        list: data.returns.map((x) => `${x.credit_note_no} ${money(x.net_amount)}`).join(', ') }) })
+    ]) : null
   ]);
 
   /* This said Disable, which is not a thing a bill does. It is the
@@ -1162,18 +1240,24 @@ async function openBill(billId, onChange) {
   const actions = [{ label: tr('Close'), class: 'btn--ghost' }];
 
   if (data.print) {
-    /* Three papers, offered rather than assumed. A shop reprints an old
-       bill for two reasons - the customer lost the slip, or an
-       accountant wants it on a sheet - and those want different paper. */
-    actions.unshift({ label: tr('A4 sheet'), class: 'btn--ghost',
-                      onClick: (close) => { openPrint(data, { size: 'A4' }); close(null); } });
-    actions.unshift({ label: tr('80 mm'), class: 'btn--ghost',
-                      onClick: (close) => { openPrint(data, { size: '80mm' }); close(null); } });
-    actions.unshift({ label: tr('58 mm'), class: 'btn--ghost',
-                      onClick: (close) => { openPrint(data, { size: '58mm' }); close(null); } });
+    actions.unshift({ label: tr('Print'), class: 'btn--primary',
+                      onClick: () => openPrint(data, { drawer: false }) });
+    /* Other papers, offered rather than assumed. A shop reprints an old
+       bill for two reasons - the customer lost the slip, or an accountant
+       wants it on a sheet - and those want different paper. */
+    body.appendChild(el('div', { class: 'chips mt-3' },
+      [['58mm', tr('58 mm')], ['80mm', tr('80 mm')], ['A4', tr('A4 sheet')]].map(([size, label]) =>
+        el('button', { class: 'chip', type: 'button', text: label,
+                       onClick: () => openPrint(data, { size, drawer: false }) }))));
   }
 
-  if (bill.bill_status === 'COMPLETED' && can('bill_void')) {
+  if (bill.bill_status === 'COMPLETED' && can('sales_return_create')
+      && (Number(bill.returned_amount) || 0) < Number(bill.net_amount)) {
+    actions.unshift({ label: tr('Return items'), class: 'btn--ghost',
+                      onClick: (close) => { close(true); returnDialog(bill.bill_id, onChange); } });
+  }
+
+  if (bill.bill_status === 'COMPLETED' && can('bill_void') && !Number(bill.returned_amount)) {
     actions.unshift({
       label: tr('Void'), class: 'btn--danger',
       onClick: async (close) => {
@@ -1218,7 +1302,7 @@ function promptReason() {
 
 export function install() {
   registerView('RETAIL', {
-    title: 'Billing (POS)',
+    title: 'Billing',
     subtitle: 'Press F1 for shortcuts',
     guard: 'bill_create',
     flush: true,

@@ -15,21 +15,27 @@ import { menuForType } from './order-types.js';
 import * as localdb from './localdb.js';
 import * as photos from './photos.js';
 import { registerView, go } from './app.js';
-import { can, whyNot, settingBool, settingNum } from './store.js';
+import { can, whyNot, settingBool, settingNum, chargesGst } from './store.js';
 import {
   appendAll, el, clear, input, select, field, table, money, qty as fmtQty, badge,
   toastOk, toastErr, toastWarn, modal, pinBox, emptyState, spinner, registerPanel,
-  debounce, round2, humanDuration, fmtTime, normalizeMobile, prettyMobile
+  debounce, round2, humanDuration, fmtTime, normalizeMobile, prettyMobile, takeFocus
 } from './core.js';
 import { icon } from './icons.js';
 import { openPrint, printKot } from './print.js';
+import { afterSend, afterCancel } from './kotprint.js';
 import { STATION_OPTIONS } from './consts.js';
+import { stepper, itemTile, applyTillView, viewToggle, cartSheet } from './till.js';
 
 function list(data, key) {
   if (!data) return [];
   if (Array.isArray(data)) return data;
   if (Array.isArray(data[key])) return data[key];
   return [];
+}
+
+function foodWord(type) {
+  return { VEG: tr('Veg'), NONVEG: tr('Non-veg'), EGG: tr('Egg') }[type] || '';
 }
 
 /* ======================================================================
@@ -301,6 +307,7 @@ async function orderScreen(t, onClose) {
      kitchen screen. */
   let orderId = t.current_order_id || t.order_id || '';
   let openLines = [];
+  let owed = 0;
   let kots = [];
   let orderTypes = [];
   /* A table means dine-in. Anything else starts as whatever opened it. */
@@ -330,6 +337,21 @@ async function orderScreen(t, onClose) {
   const runningTotal = el('span', { class: 'ordbar__amount', text: money(0) });
   const stepRow = el('div', { class: 'ordbar__steps' });
 
+  /* What is going to the kitchen and what is already there, one after the
+     other in one list. They were two boxes each scrolling on its own, and
+     on a phone neither was tall enough to show the plus and minus. */
+  const cartNode = el('aside', { class: 'cart' }, [
+    el('div', { class: 'cart__scroll' }, [
+      el('h3', { class: 'cart__part', text: tr('New KOT') }),
+      draftBox,
+      el('h3', { class: 'cart__part', text: t.table_id ? tr('Running on this table')
+                                                       : tr('Running on this order') }),
+      runningBox
+    ]),
+    totalsBox,
+    actionsBox
+  ]);
+
   const panel = el('div', { class: 'order-screen' }, [
     el('header', { class: 'ordbar' }, [
       el('button', {
@@ -350,7 +372,9 @@ async function orderScreen(t, onClose) {
     el('div', { class: 'pos pos--order' }, [
       el('div', { class: 'pos__left' }, [
         typeRow,
-        el('div', { class: 'pos__search' }, [search]),
+        el('div', { class: 'pos__search' }, [
+          el('div', { class: 'pos__search-row' }, [search, viewToggle(grid, () => drawMenu())])
+        ]),
         /* Categories run down the side rather than across the top. On a
            menu of any real size a single row of chips either wraps into
            three lines or hides most of the menu behind a scroll nobody
@@ -359,23 +383,10 @@ async function orderScreen(t, onClose) {
            till learnable by muscle memory. */
         el('div', { class: 'pos__board' }, [catsRow, grid])
       ]),
-      el('aside', { class: 'cart' }, [
-        el('div', { class: 'cart__head' }, [
-          el('strong', { text: tr('New KOT') }),
-          el('div', { class: 'spacer' }),
-          el('span', { class: 'faint', id: 'kot-count' })
-        ]),
-        draftBox,
-        el('div', { class: 'cart__head', style: 'border-top:1px solid var(--border)' }, [
-          el('strong', { text: t.table_id ? tr('Running on this table')
-                                            : tr('Running on this order') })
-        ]),
-        runningBox,
-        totalsBox,
-        actionsBox
-      ])
+      cartNode
     ])
   ]);
+  const sheet = cartSheet(cartNode, { title: () => t.table_name });
 
   let unregister = () => {};
   function closePanel() {
@@ -520,12 +531,8 @@ async function orderScreen(t, onClose) {
 
   function drawTypes() {
     clear(typeRow);
-    if (t.table_id) {
-      typeRow.appendChild(el('span', { class: 'chip is-on is-locked',
-                                       text: tr('Dine-in') }));
-      typeRow.appendChild(el('span', { class: 'faint ml-2', text: t.table_name }));
-      return;
-    }
+    /* A table is dine-in, and the bar across the top already says so. */
+    if (t.table_id) return;
     const usable = orderTypes.filter((x) => x.makes_kot);
     if (usable.length < 2) return;
     for (const type of usable) {
@@ -536,8 +543,8 @@ async function orderScreen(t, onClose) {
           if (type.key === orderType) return;
           orderType = type.key;
           drawTypes();
-          drawTotals();
           applyType();
+          drawRunning(openLines.length ? localPreview(openLines) : null);
         }
       }));
     }
@@ -548,7 +555,7 @@ async function orderScreen(t, onClose) {
     if (def && (def.needs_address || def.needs_customer)) {
       const done = def.needs_address ? !!delivery.address : !!(delivery.name || delivery.mobile);
       typeRow.appendChild(el('button', {
-        class: `btn btn--sm ${done ? '' : 'btn--primary'}`,
+        class: `chip ${done ? '' : 'chip--need'}`, type: 'button',
         text: done
           ? (delivery.name || tr('Change details'))
           : (def.needs_address ? tr('Add address') : tr('Add customer')),
@@ -629,29 +636,42 @@ async function orderScreen(t, onClose) {
           || String(m.code || '').toLowerCase() === term;
     });
 
+    const at = grid.scrollTop;
     clear(grid);
+    applyTillView(grid);
     if (!visible.length) {
       grid.appendChild(emptyMenuState(term));
       return;
     }
-    for (const m of visible.slice(0, 300)) {
+    const shown = visible.slice(0, 300);
+    const pics = shown.map((m) => photos.photoFor(m.product_id));
+    const withPics = pics.some(Boolean);
+    shown.forEach((m, i) => {
       const soldOut = m.is_sold_out === true || m.is_sold_out === 'true';
-      grid.appendChild(el('button', {
-        class: `prod${soldOut ? ' is-out' : ''}`,
-        onClick: () => { if (soldOut) { toastWarn(tr('{name} is sold out.', { name: m.name })); return; }
-                         addDraft(m); }
-      }, [
-        photos.photoFor(m.product_id)
-          ? el('img', { class: 'prod__shot', src: photos.photoFor(m.product_id),
-                        alt: '', loading: 'lazy' })
-          : null,
-        el('div', { class: 'prod__name', text: m.name }),
-        el('div', { class: 'prod__meta',
-                    text: [m.food_type, m.station].filter(Boolean).join(' \u00B7 ') }),
-        el('div', { class: 'prod__price', text: money(m.price) }),
-        soldOut ? el('div', { class: 'prod__stock', text: tr('Sold out') }) : null
-      ]));
-    }
+      const add = () => {
+        if (soldOut) { toastWarn(tr('{name} is sold out.', { name: m.name })); return; }
+        addDraft(m);
+      };
+      grid.appendChild(itemTile({
+        name: m.name, price: m.price, photo: pics[i], withPics, out: soldOut,
+        note: soldOut ? tr('Sold out') : '',
+        /* A product from the shop shelf is marked VEG only because nobody
+           was asked, and detergent has no business saying so. */
+        meta: m.product_id && String(m.food_type || 'VEG') === 'VEG' ? '' : foodWord(m.food_type),
+        qty: round2(draft.reduce((n, d) => n + (d.item_id === m.item_id ? d.qty : 0), 0)),
+        onAdd: add,
+        onLess: () => {
+          for (let k = draft.length - 1; k >= 0; k -= 1) {
+            if (draft[k].item_id !== m.item_id) continue;
+            draft[k].qty = round2(draft[k].qty - 1);
+            if (draft[k].qty <= 0) draft.splice(k, 1);
+            break;
+          }
+          drawDraft();
+        }
+      }));
+    });
+    grid.scrollTop = at;
   }
 
   /**
@@ -737,40 +757,29 @@ async function orderScreen(t, onClose) {
   function drawDraft() {
     clear(draftBox);
     if (!draft.length) {
-      draftBox.appendChild(emptyState(tr('New items will show up here.'),
-                                      tr('Tap from the menu, then send the KOT.')));
+      draftBox.appendChild(el('p', { class: 'cart__none',
+        text: tr('Tap items from the menu, then send the KOT.') }));
     }
     draft.forEach((line, index) => {
       draftBox.appendChild(el('div', { class: 'line' }, [
         el('div', { class: 'line__name',
                     text: line.name + (line.variant ? ` (${line.variant})` : '') }),
         el('div', { class: 'line__amt', text: money(round2(line.qty * line.price)) }),
-        el('div', { class: 'line__meta' }, [
-          el('span', { class: 'qty-ctl' }, [
-            el('button', { type: 'button', text: '\u2212', onClick: () => {
-              line.qty = round2(line.qty - 1);
-              if (line.qty <= 0) draft.splice(index, 1);
-              drawDraft();
-            } }),
-            el('input', { value: String(line.qty), onChange: (ev) => {
-              const v = Number(ev.target.value);
-              if (!Number.isFinite(v) || v <= 0) draft.splice(index, 1);
-              else line.qty = round2(v);
-              drawDraft();
-            } }),
-            el('button', { type: 'button', text: '+', onClick: () => {
-              line.qty = round2(line.qty + 1); drawDraft();
-            } })
-          ]),
-          el('button', { class: 'btn btn--quiet btn--sm',
-                         text: line.notes ? tr('Note') + ' \u2713' : tr('Note'),
-                         onClick: () => noteDialog(line, drawDraft) }),
-          el('button', { class: 'btn btn--quiet btn--sm', text: tr('Remove'),
-                         onClick: () => { draft.splice(index, 1); drawDraft(); } })
+        el('button', { class: 'line__edit', type: 'button',
+                       onClick: () => noteDialog(line, drawDraft) }, [
+          line.notes ? el('span', { class: 'kot-line__note', text: line.notes }) : null,
+          el('span', { class: 'line__editword' }, [icon('edit', 13),
+            line.notes ? tr('Edit') : tr('Note for the kitchen')])
         ]),
-        line.notes ? el('div', { class: 'line__meta kot-line__note', text: line.notes }) : null
+        stepper({ qty: line.qty, name: line.name, onChange: (n) => {
+          if (n <= 0) draft.splice(index, 1);
+          else line.qty = n;
+          drawDraft();
+        } })
       ]));
     });
+    /* The tiles carry how many of each are on the ticket. */
+    if (allItems.length) drawMenu();
     /* Adding the first item is what moves you from "pick items" to "send
        to the kitchen", so the steps have to follow the draft too. */
     drawSteps();
@@ -789,8 +798,7 @@ async function orderScreen(t, onClose) {
   function drawRunning(preview) {
     clear(runningBox);
     if (!openLines.length) {
-      runningBox.appendChild(el('p', { class: 'faint', style: 'padding:12px 16px',
-                                       text: tr('No KOT sent yet.') }));
+      runningBox.appendChild(el('p', { class: 'cart__none', text: tr('No KOT sent yet.') }));
     }
     for (const line of openLines) {
       /* A part-cancelled line still shows what is actually left to pay for. */
@@ -813,18 +821,19 @@ async function orderScreen(t, onClose) {
         el('span', { text: label }), el('span', { text: value })
       ]);
       appendAll(totalsBox, [
-        row(tr('Taxable'), money(preview.taxable_amount)),
-        row(tr('GST'), money(round2((Number(preview.cgst_amount) || 0)
-                               + (Number(preview.sgst_amount) || 0)
-                               + (Number(preview.igst_amount) || 0)))),
+        row(tr('Items'), money(preview.taxable_amount)),
+        gstOf(preview) ? row(tr('GST'), money(gstOf(preview))) : null,
         Number(preview.service_charge_amount)
-          ? row(tr('Service charge'), money(preview.service_charge_amount)) : el('span'),
+          ? row(tr('Service charge'), money(preview.service_charge_amount)) : null,
+        Number(preview.packaging_charge)
+          ? row(tr('Packing and delivery'), money(preview.packaging_charge)) : null,
         row(tr('Total'), money(preview.net_amount), 'total-row--grand')
       ]);
     }
     /* The bar across the top carries the same number, so it is visible
        whichever half of the screen someone is looking at. */
-    runningTotal.textContent = money(preview ? preview.net_amount : 0);
+    owed = preview ? Number(preview.net_amount) || 0 : 0;
+    runningTotal.textContent = money(owed);
     const sub = panel.querySelector('#ord-sub');
     if (sub) {
       const bits = [];
@@ -837,11 +846,39 @@ async function orderScreen(t, onClose) {
     drawActions();
   }
 
+  const localPreview = (lines) => localPreviewFor(lines, { orderType });
+
   function drawActions() {
     clear(actionsBox);
     const hasDraft = draft.length > 0;
     const hasOrder = openLines.length > 0;
     const canSettle = hasOrder && can('dining_settle');
+    const settle = async (ev) => {
+      /* The bill is assembled from the lines the server holds, so a
+         ticket still in the air has to land first. It almost always
+         already has. */
+      const btn = ev && ev.currentTarget;
+      if (openLines.some((line) => line.pending)) {
+        if (btn) { btn.disabled = true; btn.textContent = tr('Finishing the KOT\u2026'); }
+        await kotInFlight;
+        if (btn) { btn.disabled = false; btn.textContent = tr('Settle / Bill'); }
+        if (openLines.some((line) => line.status === 'QUEUED')) {
+          toastErr(tr('This KOT has not reached the server yet. '
+                    + 'Settle it once you are back online.'));
+          return;
+        }
+      }
+      settleDialog(orderId, Object.assign({}, t, { order_type: orderType }), openLines,
+                   () => { dialog.close(true); }, delivery);
+    };
+    sheet.update({
+      count: draft.length || openLines.length,
+      total: hasDraft
+        ? round2(draft.reduce((sum, d) => sum + d.qty * d.price, 0)) : owed,
+      next: hasDraft
+        ? { label: tr('Send KOT'), disabled: !can('kot_create'), onClick: sendKot }
+        : { label: tr('Settle / Bill'), disabled: !canSettle, onClick: settle }
+    });
 
     appendAll(actionsBox, [
       el('button', {
@@ -853,27 +890,7 @@ async function orderScreen(t, onClose) {
         el('button', { class: 'btn', text: tr('KOT list'), disabled: !kots.length,
                        onClick: () => kotListDialog(kots, loadOrder) }),
         el('button', { class: 'btn btn--primary', text: tr('Settle / Bill'),
-                       disabled: !canSettle,
-                       onClick: async (ev) => {
-                         /* The bill is assembled from the lines the server
-                            holds, so a ticket still in the air has to land
-                            first. It almost always already has. */
-                         const btn = ev.currentTarget;
-                         if (openLines.some((line) => line.pending)) {
-                           btn.disabled = true;
-                           btn.textContent = tr('Finishing the KOT\u2026');
-                           await kotInFlight;
-                           btn.disabled = false;
-                           btn.textContent = tr('Settle / Bill');
-                           if (openLines.some((line) => line.status === 'QUEUED')) {
-                             toastErr(tr('This KOT has not reached the server yet. '
-                                       + 'Settle it once you are back online.'));
-                             return;
-                           }
-                         }
-                         settleDialog(orderId, t, openLines,
-                                      () => { dialog.close(true); }, delivery);
-                       } })
+                       disabled: !canSettle, onClick: settle })
       ]),
 
       /* A greyed-out button with no reason next to it is the most common
@@ -947,18 +964,17 @@ async function orderScreen(t, onClose) {
     draft.length = 0;
     drawDraft();
     drawRunning(localPreview(openLines));
+    sheet.toggle(false);
 
     const settled = api.request('kot_create', payload).then((result) => {
       orderId = result.order_id || (result.kot && result.kot.order_id) || orderId;
       const sent = (result.kots && result.kots[0]) || result.kot || {};
       toastOk(sent.order_token
         ? tr('KOT sent. Token {token}.', { token: sent.order_token })
-        : tr('KOT {no} sent.', { no: sent.kot_no || '' }));
+        : tr('{no} sent to the kitchen.', { no: sent.kot_no || 'KOT' }));
       /* Printing waits for the real ticket, because the kitchen slip
          carries the KOT number and the server is the one that issues it. */
-      if (settingBool('dining.auto_print_kot', false)) {
-        for (const k of (result.kots || (result.kot ? [result.kot] : []))) printKot(k);
-      }
+      afterSend(result.kots || (result.kot ? [result.kot] : [])).catch(() => {});
       if (result.open_lines) {
         openLines = result.open_lines;
         kots = result.all_kots || kots;
@@ -988,13 +1004,13 @@ async function orderScreen(t, onClose) {
     kotInFlight = kotInFlight.then(() => settled).catch(() => {});
   }
 
-  search.addEventListener('input', debounce(drawMenu, 180));
+  search.addEventListener('input', debounce(() => { drawMenu(); grid.scrollTop = 0; }, 180));
 
   loadTypes();
   loadMenu();
   await loadOrder();
   drawDraft();
-  search.focus();
+  takeFocus(search);
 }
 
 function parseJson(raw, fallback) {
@@ -1041,7 +1057,7 @@ function noteDialog(line, redraw) {
 function kotListDialog(kots, onChange) {
   const body = el('div', { class: 'stack' }, kots.map((k) => el('div', { class: 'card' }, [
     el('div', { class: 'row', style: 'justify-content:space-between' }, [
-      el('strong', { text: `KOT ${k.kot_no || ''}` }),
+      el('strong', { text: k.kot_no || tr('KOT') }),
       badge(k.status, k.status === 'READY' ? 'ok' : (k.status === 'CANCELLED' ? 'err' : 'warn'))
     ]),
     el('p', { class: 'faint', text: `${k.station || ''} \u00B7 ${fmtTime(k.placed_at || k.created_at)}` }),
@@ -1049,18 +1065,21 @@ function kotListDialog(kots, onChange) {
       el('div', { class: 'kot-line' }, [
         el('span', { class: 'kot-line__qty', text: fmtQty(i.qty) }),
         el('span', { text: i.name }),
-        i.notes ? el('span', { class: 'kot-line__note', text: i.notes }) : null
+        (i.note || i.notes) ? el('span', { class: 'kot-line__note', text: i.note || i.notes }) : null
       ]))),
     el('div', { class: 'btn-row mt-3' }, [
-      el('button', { class: 'btn btn--sm', text: tr('Print'), onClick: () => printKot(k) }),
+      el('button', { class: 'btn btn--sm',
+                     onClick: () => printKot(k, { cancelled: k.status === 'CANCELLED' }) },
+         [icon('print', 14), tr('Print KOT')]),
       can('kot_cancel') && k.status !== 'CANCELLED' ? el('button', {
         class: 'btn btn--sm btn--danger', text: tr('Cancel KOT'),
         onClick: async () => {
           const pin = await pinBox(tr('Manager PIN to cancel this KOT'));
           if (!pin) return;
           try {
-            await api.request('kot_cancel', { kot_id: k.kot_id, manager_pin: pin,
-                                              reason: tr('Cancelled from the floor') });
+            const done = await api.request('kot_cancel', {
+              kot_id: k.kot_id, manager_pin: pin, reason: tr('Cancelled from the floor') });
+            afterCancel(done && done.kot).catch(() => {});
             toastOk(tr('KOT cancelled.'));
             dialog.close(true); onChange();
           } catch (err) { toastErr(err.message); }
@@ -1086,8 +1105,29 @@ function kotListDialog(kots, onChange) {
  * change the packaging, the tip and the service charge before taking the
  * money, and the figure in the Cash box has to follow what they changed.
  */
+function gstOf(preview) {
+  return round2((Number(preview.cgst_amount) || 0) + (Number(preview.sgst_amount) || 0)
+              + (Number(preview.igst_amount) || 0));
+}
+
+/* What each way of ordering adds, as the server has it: a table pays the
+   service charge and never the packing, a parcel the other way round, and
+   a delivery pays for the trip as well. */
+function chargesFor(orderType) {
+  const type = orderType || 'DINE_IN';
+  const packs = type === 'TAKEAWAY' || type === 'DELIVERY';
+  return {
+    service: type === 'DINE_IN' && settingBool('dining.service_charge_enabled', false)
+      ? settingNum('dining.service_charge_pct', 0) : 0,
+    packaging: packs ? settingNum('dining.packaging_charge', 0) : 0,
+    delivery: type === 'DELIVERY' ? settingNum('dining.delivery_charge', 0) : 0
+  };
+}
+
 function localPreviewFor(lines, over) {
   const o = over || {};
+  const usual = chargesFor(o.orderType);
+  const gst = chargesGst();
   let taxable = 0, cgst = 0, sgst = 0;
   for (const L of lines) {
     const addonUnit = (L.addons || [])
@@ -1096,18 +1136,16 @@ function localPreviewFor(lines, over) {
     const qtyLeft = L.remaining_qty === undefined ? Number(L.qty) || 0
                                                   : Number(L.remaining_qty) || 0;
     const net = round2(qtyLeft * rate);
-    const tax = round2(net * (Number(L.gst_rate) || 0) / 100);
+    const tax = gst ? round2(net * (Number(L.gst_rate) || 0) / 100) : 0;
     const half = round2(tax / 2);
     taxable = round2(taxable + net);
     cgst = round2(cgst + half);
     sgst = round2(sgst + round2(tax - half));
   }
-  const pct = o.servicePct !== undefined ? Number(o.servicePct) || 0
-    : (settingBool('dining.service_charge_enabled', false)
-        ? settingNum('dining.service_charge_pct', 0) : 0);
+  const pct = o.servicePct !== undefined ? Number(o.servicePct) || 0 : usual.service;
   const service = pct > 0 ? round2(taxable * pct / 100) : 0;
-  const packaging = round2(o.packaging !== undefined ? Number(o.packaging) || 0
-                                                     : settingNum('dining.packaging_charge', 0));
+  const packaging = round2((o.packaging !== undefined ? Number(o.packaging) || 0
+                                                      : usual.packaging) + usual.delivery);
   const tip = round2(Number(o.tip) || 0);
   const before = round2(taxable + cgst + sgst + service + packaging + tip);
   const net = settingBool('tax.round_off', true) ? Math.round(before) : before;
@@ -1118,7 +1156,6 @@ function localPreviewFor(lines, over) {
   };
 }
 
-const localPreview = (lines) => localPreviewFor(lines);
 
 function settleDialog(orderId, t, openLines, onDone, known) {
   /* Set once the dialog has been taken off screen, so a refusal arriving
@@ -1131,39 +1168,54 @@ function settleDialog(orderId, t, openLines, onDone, known) {
     { value: 'EQUAL', label: tr('Split equally') }
   ]);
   const equalParts = input({ type: 'number', min: '2', class: 'input input--num', value: '2' });
-  const scEnabled = el('input', { type: 'checkbox' });
-  scEnabled.checked = settingBool('dining.service_charge_enabled', false);
+  const kind = t.order_type || 'DINE_IN';
+  const usual = chargesFor(kind);
+  const packs = kind === 'TAKEAWAY' || kind === 'DELIVERY';
   const scPct = input({ type: 'number', step: '0.01', class: 'input input--num',
-                        value: String(settingNum('dining.service_charge_pct', 0)) });
+                        inputmode: 'decimal', value: String(usual.service || '') });
   const packaging = input({ type: 'number', step: '0.01', class: 'input input--num',
-                            value: String(settingNum('dining.packaging_charge', 0)) });
-  const tip = input({ type: 'number', step: '0.01', class: 'input input--num', value: '' });
-  const cash = input({ type: 'number', step: '0.01', class: 'input input--num' });
+                            inputmode: 'decimal', value: String(usual.packaging || '') });
+  const tip = input({ type: 'number', step: '0.01', class: 'input input--num',
+                      inputmode: 'decimal', value: '' });
+  const moneyBox = () => input({ type: 'number', step: '0.01', inputmode: 'decimal',
+                                 class: 'input input--num' });
+  const cash = moneyBox();
+  const upi = moneyBox();
+  const card = moneyBox();
+  const val = (node) => Number(node.value) || 0;
 
-  /* What the table owes, worked out the same way the running total is, so
-     Cash opens on the right figure. It was blank, which meant every
-     dine-in settle began with a cashier reading the total off the screen
-     and typing it back in - and getting "payment is short" if they
-     mistyped. Most tables pay the whole bill in cash; the ones that do
-     not just overwrite it. */
+  /* What the table owes, worked out the same way the running total is and
+     the same way the server will. */
   function dueNow() {
-    const preview = localPreviewFor(openLines, {
-      packaging: Number(packaging.value) || 0,
-      tip: Number(tip.value) || 0,
-      servicePct: scEnabled.checked ? (Number(scPct.value) || 0) : 0
-    });
-    return preview.net_amount;
+    return localPreviewFor(pickedLines(), {
+      orderType: kind, packaging: val(packaging), tip: val(tip), servicePct: val(scPct)
+    }).net_amount;
   }
 
-  function prefillCash() {
-    /* Only while nobody has touched it: a cashier splitting a bill has
-       already typed a part payment and must not have it overwritten. */
-    if (cash.dataset.touched === '1') return;
-    cash.value = String(dueNow());
+  /* One tap for the usual table: the whole of it, one way. The boxes are
+     there for the table that splits. */
+  let pays = 'CASH';
+  const amount = el('p', { class: 'pay__amount' });
+  const modes = el('div', { class: 'pay__modes' });
+  function drawPay() {
+    const due = dueNow();
+    amount.textContent = money(due);
+    if (pays !== 'SPLIT') {
+      cash.value = pays === 'CASH' ? String(due) : '';
+      upi.value = pays === 'UPI' ? String(due) : '';
+      card.value = pays === 'CARD' ? String(due) : '';
+    }
+    clear(modes);
+    for (const [key, label] of [['CASH', tr('Cash')], ['UPI', tr('UPI')], ['CARD', tr('Card')]]) {
+      modes.appendChild(el('button', {
+        class: `pay__mode${pays === key ? ' is-on' : ''}`, type: 'button', text: label,
+        onClick: () => { pays = key; drawPay(); }
+      }));
+    }
   }
-  cash.addEventListener('input', () => { cash.dataset.touched = '1'; });
-  const upi = input({ type: 'number', step: '0.01', class: 'input input--num' });
-  const card = input({ type: 'number', step: '0.01', class: 'input input--num' });
+  for (const node of [cash, upi, card]) {
+    node.addEventListener('input', () => { pays = 'SPLIT'; drawPay(); });
+  }
   /* Whoever was named when the order was taken. These boxes started empty
      every time, so a takeaway that already knew the customer asked the
      cashier to type the same name again - and a bill went out with nobody
@@ -1198,73 +1250,106 @@ function settleDialog(orderId, t, openLines, onDone, known) {
     field(tr('How many splits'), equalParts, { hint: tr('Splits the bill into equal parts') })
   ]);
 
+  /* The lines this bill is for: all of them, or the ones picked out when
+     one person is paying for their own. */
+  function pickedLines() {
+    if (mode.value === 'EQUAL') {
+      const parts = Math.max(1, Math.round(Number(equalParts.value) || 1));
+      return openLines.map((line) => {
+        const left = line.remaining_qty === undefined ? Number(line.qty) || 0
+                                                      : Number(line.remaining_qty) || 0;
+        const share = round2(left / parts);
+        return Object.assign({}, line, { qty: share, remaining_qty: share });
+      });
+    }
+    if (mode.value !== 'ITEMS') return openLines;
+    const out = [];
+    for (const [line, node] of picks.entries()) {
+      const q = Number(node.value) || 0;
+      if (q > 0) out.push(Object.assign({}, line, { qty: q, remaining_qty: q }));
+    }
+    return out;
+  }
+
   mode.addEventListener('change', () => {
     itemsWrap.style.display = mode.value === 'ITEMS' ? 'block' : 'none';
     equalWrap.style.display = mode.value === 'EQUAL' ? 'block' : 'none';
+    drawPay();
   });
 
-  /* Anything that moves the amount due moves what is in the Cash box. */
-  for (const node of [packaging, tip, scPct]) {
-    node.addEventListener('input', prefillCash);
+  /* Anything that moves the amount due moves what is being asked for. */
+  for (const node of [packaging, tip, scPct, equalParts].concat(Array.from(picks.values()))) {
+    node.addEventListener('input', drawPay);
   }
-  scEnabled.addEventListener('change', prefillCash);
-  prefillCash();
 
-  const body = el('div', {}, [
-    error,
-    field(tr('How to settle'), mode),
-    itemsWrap, equalWrap,
-    el('div', { class: 'field-row mt-3' }, [
-      field(tr('Packaging'), packaging), field(tr('Tip'), tip)
-    ]),
-    el('label', { class: 'check' }, [
-      scEnabled, el('span', { text: tr('Apply service charge') })
-    ]),
-    field(tr('Service charge %'), scPct),
-    el('div', { class: 'field-row mt-3' }, [
-      field(tr('Customer name'), custName), field(tr('Mobile'), custMobile)
-    ]),
-    el('p', { class: 'field__label mt-3', text: tr('Payment') }),
-    el('div', { class: 'field-row' }, [
+  const more = el('div', { class: 'pay__more', hidden: 'hidden' }, [
+    el('div', { class: 'field-row field-row--3' }, [
       field(tr('Cash'), cash), field(tr('UPI'), upi), field(tr('Card'), card)
     ]),
+    field(tr('How to settle'), mode),
+    itemsWrap, equalWrap,
+    el('div', { class: 'field-row field-row--2' }, [
+      packs ? field(tr('Packaging'), packaging) : field(tr('Service charge %'), scPct),
+      field(tr('Tip'), tip)
+    ])
+  ]);
+  const moreToggle = el('button', {
+    class: 'pay__split', type: 'button', text: tr('Split, tip and charges'),
+    onClick: () => {
+      more.hidden = !more.hidden;
+      moreToggle.textContent = more.hidden ? tr('Split, tip and charges') : tr('Hide these');
+    }
+  });
+
+  const body = el('div', { class: 'pay' }, [
+    el('div', { class: 'pay__head' }, [
+      el('p', { class: 'pay__label', text: tr('To collect') }), amount
+    ]),
+    error,
+    modes,
     /* Show the customer a code for exactly what is left to pay, so they
        cannot scan the wrong figure. Confirming it fills the UPI box. */
     qrButton({
       amountFn: () => {
-        const paid = (Number(cash.value) || 0) + (Number(upi.value) || 0)
-                   + (Number(card.value) || 0);
-        const left = Math.round((dueNow() - paid) * 100) / 100;
+        const left = round2(dueNow() - val(cash) - val(upi) - val(card));
         return left > 0 ? left : dueNow();
       },
       noteFn: () => t.table_name || '',
-      onPaid: (amount) => {
-        upi.value = (Number(upi.value) || 0) + amount;
-        if (Number(cash.value) >= amount) {
-          cash.value = Math.round((Number(cash.value) - amount) * 100) / 100 || '';
-        }
+      onPaid: (paid) => {
+        if (paid >= dueNow()) { pays = 'UPI'; drawPay(); return; }
+        pays = 'SPLIT';
+        upi.value = String(round2(val(upi) + paid));
+        cash.value = String(Math.max(0, round2(dueNow() - val(upi) - val(card))));
+        drawPay();
       }
-    })
+    }),
+    el('div', { class: 'field-row field-row--2 mt-3' }, [
+      field(tr('Customer name'), custName), field(tr('Mobile'), custMobile)
+    ]),
+    moreToggle,
+    more
   ]);
+  drawPay();
 
   modal({
-    title: `Settle \u00B7 ${t.table_name}`, body, width: '640px',
+    title: tr('Settle \u00B7 {name}', { name: t.table_name }), body, width: '560px',
     actions: [
       { label: tr('Cancel'), class: 'btn--ghost' },
       { label: tr('Create bill'), class: 'btn--primary', onClick: async (close) => {
           const payload = {
             order_id: orderId,
             table_id: (t && t.table_id) || '',
-            service_charge_enabled: scEnabled.checked,
-            service_charge_pct: Number(scPct.value) || 0,
-            packaging_charge: Number(packaging.value) || 0,
-            tip_amount: Number(tip.value) || 0,
-            payments: {
-              cash: Number(cash.value) || 0,
-              upi: Number(upi.value) || 0,
-              card: Number(card.value) || 0
-            }
+            service_charge_enabled: val(scPct) > 0,
+            service_charge_pct: val(scPct),
+            packaging_charge: val(packaging),
+            tip_amount: val(tip),
+            payments: { cash: val(cash), upi: val(upi), card: val(card) }
           };
+          const short = round2(dueNow() - val(cash) - val(upi) - val(card));
+          if (short > 0.01) {
+            showErr(error, tr('{amount} is still to be paid.', { amount: money(short) }));
+            return;
+          }
 
           const mob = custMobile.value.trim() ? normalizeMobile(custMobile.value) : '';
           if (custName.value.trim() || mob) {
@@ -1275,14 +1360,14 @@ function settleDialog(orderId, t, openLines, onDone, known) {
             const items = [];
             for (const [line, node] of picks.entries()) {
               const q = Number(node.value) || 0;
-              if (q > 0) items.push({ line_id: line.line_id, item_id: line.item_id, qty: q });
+              if (q > 0) items.push({ key: line.key, qty: q });
             }
             if (!items.length) { showErr(error, tr('Choose at least one item.')); return; }
             payload.items = items;
           } else if (mode.value === 'EQUAL') {
             const parts = Number(equalParts.value) || 0;
             if (parts < 2) { showErr(error, tr('At least 2 parts are needed.')); return; }
-            payload.equal_split = parts;
+            payload.equal_split = { parts, paying_parts: 1 };
           }
 
           try {
@@ -1299,7 +1384,7 @@ function settleDialog(orderId, t, openLines, onDone, known) {
             onDone();
             const result = await pending;
             toastOk(tr('Bill created: {no}', { no: (result.bill && result.bill.invoice_no) || '' }));
-            openPrint(result);
+            if (settingBool('pos.auto_print', true)) openPrint(result);
             onDone();
             return;
           } catch (err) {
@@ -1471,7 +1556,7 @@ function ticketCard(k, onChange) {
           el('span', { class: 'kot-line__qty', text: fmtQty(i.qty) }),
           el('span', { text: i.name + (i.variant ? ` (${i.variant})` : '') })
         ]),
-        i.notes ? el('div', { class: 'kot-line__note', text: `** ${i.notes}` }) : null
+        (i.note || i.notes) ? el('div', { class: 'kot-line__note', text: `** ${i.note || i.notes}` }) : null
       ]))),
     el('div', { class: 'kot-card__foot' }, [
       next && can('kot_set_status') ? el('button', {

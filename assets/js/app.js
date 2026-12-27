@@ -13,13 +13,14 @@ import {
   setAccess, setFlag, can, whyNot, hasModule, prefs, setPref, subscribe
 } from './store.js';
 import {
-  $, el, clear, toast, toastErr, spinner, emptyState, modal, confirmBox, todayStr,
+  $, el, clear, ls, toast, toastErr, spinner, emptyState, modal, confirmBox, todayStr,
   closeAllModals
 } from './core.js';
 import { icon } from './icons.js';
 import * as localdb from './localdb.js';
 import * as photos from './photos.js';
 import * as joinwatch from './joinwatch.js';
+import * as kotprint from './kotprint.js';
 import { configureSync, syncNow, startAutoSync, syncState, refresh as syncRefresh } from './sync.js';
 import { renderLogin, initAuth, logout, forceChangePassword } from './auth.js';
 import { renderStaffPicker, pinUsedHere } from './device.js';
@@ -38,7 +39,7 @@ export function registerView(key, def) {
 
 const NAV_ORDER = [
   'DASHBOARD', 'RETAIL', 'DINING', 'KDS', 'DELIVERIES', 'PARKING', 'BUS',
-  'PRODUCTS', 'CUSTOMERS', 'BILLS', 'SHIFT',
+  'PRODUCTS', 'CUSTOMERS', 'BILLS', 'RETURNS', 'SHIFT',
   'REPORTS', 'WHATSAPP', 'STAFF', 'SETTINGS', 'ADMIN'
 ];
 
@@ -85,7 +86,7 @@ function buildShell() {
 
   const nav = el('aside', { class: 'nav' }, [
     el('div', { class: 'nav__brand' }, [
-      el('div', { class: 'nav__logo', text: 'B3' }),
+      el('div', { class: 'nav__logo', text: 'TX' }),
       el('div', { class: 'nav__biz' }, [bizName, bizSub])
     ]),
     navList,
@@ -293,6 +294,7 @@ function navDefs() {
   add('PRODUCTS', tr('Products & Stock'), 'box', can('products_list'), tr('Records'));
   add('CUSTOMERS', tr('Customers & Credit'), 'people', can('customers_list'), tr('Records'));
   add('BILLS', tr('Bills'), 'receipt', can('bills_list'), tr('Records'));
+  add('RETURNS', tr('Returns'), 'back', can('sales_returns_list'), tr('Records'));
   add('REPORTS', tr('Reports'), 'chart', can('dashboard_summary'), tr('Records'));
 
   add('SETTINGS', tr('Settings'), 'gear', can('settings_get'), '');
@@ -678,7 +680,7 @@ function showAuth() {
      thing this whole arrangement exists to avoid. */
   if (want === 'staff') {
     renderStaffPicker(root(), {
-      onSignedIn: () => startFresh(),
+      onSignedIn: (data) => enter(data),
       /* Switching to the email form by hand means this is no longer the
          staff screen, or asking for it again would be ignored. */
       onUseEmail: () => { authScreen = 'login'; renderLogin(root()); }
@@ -696,6 +698,44 @@ function showAuth() {
  * Settings, usually - instead of the floor plan. Their role says where
  * they work; the previous shift's hash does not.
  */
+/**
+ * The way in, whichever door was used.
+ *
+ * A password sign-in loaded the shop's settings, filled the device's copy
+ * of the shop and started the background refresh; a PIN sign-in only drew
+ * the screen. So a waiter worked in an app that had never been told the
+ * shop's settings - which printer width, what the order types are,
+ * whether KOTs print - and never caught up with a price changed that
+ * morning.
+ */
+async function enter(data) {
+  if (data && data.access) setAccess(data.access);
+  await sameShopOnly();
+  await loadSettings();
+  await startFresh();
+  warmCache();
+}
+
+/**
+ * What this device holds belongs to one shop.
+ *
+ * Sign in to a second shop on the same phone and the first one's
+ * products and customers were still what the screens read, until the
+ * background refresh happened to replace them - and with no signal it
+ * never did.
+ */
+const LOCAL_FOR = 'bo360.local_for';
+async function sameShopOnly() {
+  const now = (store.tenant && store.tenant.tenant_id) || '';
+  const before = ls.get(LOCAL_FOR, '');
+  if (now && before && before !== now) {
+    await Promise.all([
+      localdb.clearAll(), api.cache.clearAll(), photos.clearLocal()
+    ].map((p) => p.catch(() => {})));
+  }
+  if (now && before !== now) ls.set(LOCAL_FOR, now);
+}
+
 function startFresh() {
   if (location.hash && location.hash !== '#/') {
     /* Replace rather than push, so Back does not go to the last person's
@@ -757,13 +797,14 @@ async function refreshSession() {
  * database instead: every screen reads from it, so every screen opens at
  * once, and the shop keeps working when the network does not.
  */
+let watchingWrites = false;
 async function warmCache() {
   configureSync({ apiModule: api, can });
 
   /* A write changes what the server holds; the screens read what this
      device holds. Without this the two only met again on a page reload,
      so a saved product simply did not appear and the save looked slow. */
-  onApi('wrote', (ev) => {
+  if (!watchingWrites) onApi('wrote', (ev) => {
     const names = localdb.WRITE_TOUCHES[ev && ev.action];
     if (!names) return;
     for (const name of names) {
@@ -773,6 +814,7 @@ async function warmCache() {
       syncRefresh(name).catch(() => {});
     }
   });
+  watchingWrites = true;
   await localdb.hydrate();
   /* The pictures this device already holds, so a catalogue opens with
      them in place rather than filling in afterwards. */
@@ -796,6 +838,7 @@ async function warmCache() {
   /* A manager who is signed in is the one who approves a new phone, so
      the watch starts with the rest of the shop's data. */
   joinwatch.start();
+  kotprint.start();
 }
 
 /** Hovering a nav item quietly fetches that screen's data. */
@@ -847,13 +890,7 @@ async function loadSettings() {
 async function boot() {
   applyTheme();
 
-  initAuth(async (data) => {
-    if (data && data.access) setAccess(data.access);
-    await loadSettings();
-    location.hash = '';
-    await showApp();
-    warmCache();
-  });
+  initAuth((data) => enter(data));
 
   /* API events */
   onApi('busy', (isBusy) => {
@@ -877,7 +914,8 @@ async function boot() {
   });
 
   onApi('auth:expired', () => {
-    toastErr(tr('Your session has expired. Please sign in again.'));
+    if (!isLoggedIn()) return;
+    toastErr(tr('Please sign in again.'));
     clearSession();   /* subscribe() handler login screen dikha dega */
   });
 
@@ -904,7 +942,7 @@ async function boot() {
   /* Session kahin se bhi khatam ho (button, expiry, dusra tab) - ek hi jagah
      se login screen par wapas aate hain. */
   subscribe((_, reason) => {
-    if (reason === 'logout') { joinwatch.stop(); showAuth(); return; }
+    if (reason === 'logout') { joinwatch.stop(); kotprint.stop(); showAuth(); return; }
     if (reason === 'access' || reason === 'session') renderNav();
   });
 
@@ -915,17 +953,27 @@ async function boot() {
   clear(root()).appendChild(spinner(tr('Loading your business...')));
   try {
     const data = await refreshSession();
+    await sameShopOnly();
     await loadSettings();
     if (data.must_reset) await forceChangePassword();
     await showApp();
     api.flushQueue();
     warmCache();
   } catch (err) {
-    clearSession();
-    showAuth();
-    if (err && err.code !== 'UNAUTHORIZED') {
-      toastErr(err.message || tr('Could not connect to the server.'));
+    if (err && err.code === 'UNAUTHORIZED') {
+      if (isLoggedIn()) clearSession();
+      showAuth();
+      return;
     }
+    /* No signal, or the server slow to answer, is not a reason to sign
+       anybody out - and that is what this did: open the app in a shop
+       with a weak connection and it threw the session away and asked for
+       the password again. Everything needed to carry on is already on the
+       phone; the server is asked again as soon as it can be reached. */
+    toastErr((err && err.message) || tr('Could not connect to the server.'));
+    await loadSettings().catch(() => {});
+    await showApp();
+    warmCache();
   }
 }
 

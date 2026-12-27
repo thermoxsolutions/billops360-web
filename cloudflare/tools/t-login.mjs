@@ -35,6 +35,13 @@ function makeWorld() {
   const directory = {
     async find(kind, key) { return lookup[kind + ':' + String(key).toLowerCase()] || null; },
     async put(kind, key, id) { lookup[kind + ':' + String(key).toLowerCase()] = id; return true; },
+    /* As the Directory does it: an id somebody holds is never taken. */
+    async claimShop(shopId, id) {
+      const key = 'shop:' + String(shopId).toLowerCase();
+      if (lookup[key] && lookup[key] !== id) return lookup[key];
+      lookup[key] = id;
+      return id;
+    },
     async tenants() { return ['__admin__', 'TNT-9F2A1B0C4D5E', 'TNT-0000DEADBEEF']; }
   };
   const env = {

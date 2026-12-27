@@ -73,6 +73,11 @@ function itemsOfBills_(ctx, ids) {
  *  1. SALES
  * ======================================================================= */
 
+function dayRow_(d) {
+  return { date: d, bills: 0, gross: 0, discount: 0, taxable: 0, tax: 0, returns: 0,
+           net: 0, cash: 0, upi: 0, card: 0, credit: 0 };
+}
+
 /** Day by day, with bills, discount, tax and average ticket. */
 function api_reportSalesByDay_(payload, ctx) {
   var range = resolveRange_(payload, ctx);
@@ -83,8 +88,7 @@ function api_reportSalesByDay_(payload, ctx) {
     var b = got.bills[i];
     var d = str_(b.bill_date);
     if (!byDay[d]) {
-      byDay[d] = { date: d, bills: 0, gross: 0, discount: 0, taxable: 0,
-                   tax: 0, net: 0, cash: 0, upi: 0, card: 0, credit: 0 };
+      byDay[d] = dayRow_(d);
     }
     var r = byDay[d];
     r.bills++;
@@ -100,8 +104,27 @@ function api_reportSalesByDay_(payload, ctx) {
     r.credit = round2_(r.credit + num_(b.paid_credit));
   }
 
+  /* What came back, off the day it came back on. */
+  var wantSource = str_(payload.source).toUpperCase();
+  var back = returnsIn_(ctx, range.from, range.to);
+  for (var rb = 0; rb < back.length; rb++) {
+    if (wantSource && (str_(back[rb].source) || 'RETAIL') !== wantSource) continue;
+    var rd = str_(back[rb].return_date);
+    if (!byDay[rd]) byDay[rd] = dayRow_(rd);
+    var one = sumReturns_([back[rb]]);
+    var day = byDay[rd];
+    day.returns = round2_(day.returns + one.net);
+    day.taxable = round2_(day.taxable - one.taxable);
+    day.tax = round2_(day.tax - one.cgst - one.sgst - one.igst);
+    day.net = round2_(day.net - one.net);
+    day.cash = round2_(day.cash - one.cash);
+    day.upi = round2_(day.upi - one.upi);
+    day.card = round2_(day.card - one.card);
+    day.credit = round2_(day.credit - one.credit);
+  }
+
   var rows = [];
-  var totals = { bills: 0, gross: 0, discount: 0, taxable: 0, tax: 0, net: 0,
+  var totals = { bills: 0, gross: 0, discount: 0, taxable: 0, tax: 0, returns: 0, net: 0,
                  cash: 0, upi: 0, card: 0, credit: 0 };
   var keys = Object.keys(byDay).sort();
   for (var k = 0; k < keys.length; k++) {
@@ -116,6 +139,7 @@ function api_reportSalesByDay_(payload, ctx) {
     col_('date', 'Date', 'date'), col_('bills', 'Bills', 'int'),
     col_('gross', 'Gross', 'money'), col_('discount', 'Discount', 'money'),
     col_('taxable', 'Taxable', 'money'), col_('tax', 'Tax', 'money'),
+    col_('returns', 'Returns', 'money'),
     col_('net', 'Net', 'money'), col_('average', 'Avg bill', 'money'),
     col_('cash', 'Cash', 'money'), col_('upi', 'UPI', 'money'),
     col_('card', 'Card', 'money'), col_('credit', 'Credit', 'money')
@@ -872,9 +896,19 @@ function api_reportDaybook_(payload, ctx) {
     totals.upi = round2_(totals.upi + num_(b.paid_upi));
     totals.card = round2_(totals.card + num_(b.paid_card));
     totals.credit = round2_(totals.credit + num_(b.paid_credit));
-    if (num_(b.change_returned) > 0) {
-      totals.cash_out = round2_(totals.cash_out + num_(b.change_returned));
-    }
+    /* The change is not taken off here. What is kept as the bill's cash
+       is what stayed in the drawer after the change went back, so taking
+       it off again made the book short on every bill paid with a note. */
+  }
+
+  var back = returnsIn_(ctx, range.from, range.to);
+  for (var rb = 0; rb < back.length; rb++) {
+    if (str_(back[rb].refund_mode) !== 'CASH') continue;
+    var out = num_(back[rb].net_amount);
+    rows.push({ at: str_(back[rb].return_date) + ' ' + str_(back[rb].created_at).substring(11, 16),
+                kind: 'Refund (cash)', ref: str_(back[rb].credit_note_no),
+                detail: str_(back[rb].invoice_no), cash_in: 0, cash_out: out });
+    totals.cash_out = round2_(totals.cash_out + out);
   }
 
   for (var s = 0; s < shift.length; s++) {
@@ -882,7 +916,7 @@ function api_reportDaybook_(payload, ctx) {
     var d = str_(e.shift_date);
     if (d < range.from || d > range.to) continue;
     var type = str_(e.entry_type);
-    if (type !== 'EXPENSE' && type !== 'CASH_IN' && type !== 'CASH_OUT') continue;
+    if (type !== 'EXPENSE' && type !== 'PAYOUT' && type !== 'CASH_IN' && type !== 'CASH_OUT') continue;
     var amt = num_(e.expense_amount);
     var isIn = type === 'CASH_IN';
     rows.push({ at: d + ' ' + str_(e.opened_at).substring(11, 16),
@@ -929,6 +963,24 @@ function api_reportProfitLoss_(payload, ctx) {
     cogs = round2_(cogs + num_(items[j].qty) * unit);
   }
 
+  /* Goods that came back: the sale is undone, and the cost with it when
+     they went back on the shelf. Thrown away, the cost stays spent. */
+  var back = returnsIn_(ctx, range.from, range.to);
+  var returned = 0;
+  for (var rb = 0; rb < back.length; rb++) {
+    returned = round2_(returned + num_(back[rb].taxable_amount));
+    taxCollected = round2_(taxCollected - num_(back[rb].cgst_amount) -
+      num_(back[rb].sgst_amount) - num_(back[rb].igst_amount));
+    if (!bool_(back[rb].restock)) continue;
+    var backLines = jsonParse_(back[rb].items_json, []) || [];
+    for (var bl = 0; bl < backLines.length; bl++) {
+      var uc = cost[str_(backLines[bl].product_id)];
+      if (uc > 0) cogs = round2_(cogs - num_(backLines[bl].qty) * uc);
+    }
+  }
+  var soldFor = sales;
+  sales = round2_(sales - returned);
+
   var expenses = 0;
   var shift = ctx.repo.readAll(TT.SHIFT);
   var expenseRows = {};
@@ -944,7 +996,8 @@ function api_reportProfitLoss_(payload, ctx) {
   var grossProfit = round2_(sales - cogs);
   var netProfit = round2_(grossProfit - expenses);
   var rows = [
-    { line: 'Sales (excluding tax)', amount: sales },
+    { line: 'Sales (excluding tax)', amount: soldFor },
+    { line: 'Returns', amount: -returned },
     { line: 'Cost of goods sold', amount: -cogs },
     { line: 'Gross profit', amount: grossProfit },
     { line: 'Expenses', amount: -expenses },
