@@ -25,7 +25,7 @@ def button(text, href, cls='btn-primary', new=False, gap=' mb-2'):
 # These gaps are the ones the owner set in the Odoo editor on 27 Dec. Keep them.
 GAPS = {'hero': 'pt24 pb16', 'doors': 'pt16 pb24', 'printers': 'pt16 pb8', 'around': 'pt0 pb24', 'demo': 'pt16 pb24',
         'embed': 'pt0 pb24', 'jobs': 'pt0 pb32', 'does': 'pt16 pb8', 'tabs': 'pt0 pb24', 'plans': 'pt32 pb16',
-        'spares': 'pt16 pb8', 'parts': 'pt0 pb32', 'latest': 'pt32 pb24', 'photos': 'pt32 pb32', 'why': 'pt64 pb64',
+        'spares': 'pt16 pb8', 'parts': 'pt0 pb32', 'latest': 'pt32 pb24', 'photos': 'pt32 pb32', 'why': 'pt40 pb40',
         'brands': 'pt16 pb16', 'faq': 'pt16 pb16', 'bye': 'pt24 pb16', 'map': 'pt56 pb24'}
 
 RULE = '<div class="s_hr pt32 pb24" data-snippet="s_hr" data-name="Separator"><hr class="w-100 mx-auto"/></div>'
@@ -118,10 +118,10 @@ def goods(image, name, note, price, href, label='Buy now'):
     return f'''      <div data-name="Card" class="col-6 col-md-4 col-lg-3">
         <div class="s_card card h-100 o_cc o_cc1 my-0" data-vxml="001" data-snippet="s_card" data-name="Card" {BOX}>
           <div class="card-body d-flex flex-column p-2 p-lg-3" style="text-align:center">
-            <a href="{href}"><img src="/web/image/product.template/{image}/image_512" class="img img-fluid mx-auto d-block p-2" style="height:150px;object-fit:contain" alt="{name}" loading="lazy"/></a>
+            <a href="{href}"><img src="/web/image/product.template/{image}/image_512" class="img img-fluid mx-auto d-block p-1 p-lg-2" style="width:100%;aspect-ratio:4/3;object-fit:contain" alt="{name}" loading="lazy"/></a>
             <p class="mb-1 mt-2 flex-grow-1"><a href="{href}" class="text-reset text-decoration-none"><strong>{name}</strong></a>{'<br/><small>' + note + '</small>' if note else ''}</p>
             <p class="h5-fs mb-2 text-o-color-1"><strong>{price}</strong></p>
-            <p class="mb-0">{button(label, href, 'btn-outline-primary btn-sm w-100', gap='')}</p>
+            <p class="mb-0">{button(label, href, 'btn-outline-primary btn-sm py-2 w-100', gap='')}</p>
           </div>
         </div>
       </div>'''
