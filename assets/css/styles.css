@@ -3527,3 +3527,11 @@ body::before {
   .props__row { grid-template-columns: minmax(0, 1fr) auto 38px; gap: 4px var(--sp-3); }
   .props__track { grid-row: 2; grid-column: 1 / -1; height: 6px; }
 }
+
+/* People who tried the demo, in the super admin's console. */
+.leads { display: grid; gap: var(--sp-3); }
+.lead p { margin: 2px 0 0; }
+.lead__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--sp-3); }
+.lead__no { font-size: 1.3rem; font-variant-numeric: tabular-nums; margin-right: auto; }
+.lead__act { display: grid; grid-template-columns: auto auto minmax(150px, 190px) minmax(0, 1fr); gap: var(--sp-2); margin-top: var(--sp-3); }
+@media (max-width: 720px) { .lead__act { grid-template-columns: 1fr 1fr; } }

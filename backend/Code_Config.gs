@@ -76,6 +76,13 @@ var APP = {
   },
   RATE_LIMIT_WINDOW_SEC: 60,
   RATE_LIMIT_MAX_CALLS: 120,
+  /* The demo on the website takes a mobile number from anybody at all. A
+     whole town can share one address on mobile data, so the hourly limit
+     is not tight; the daily ones keep a prankster from filling the list
+     or using up the mail that sign-up codes go out on. */
+  LEADS_PER_CALLER_HOUR: 25,
+  LEADS_PER_DAY: 400,
+  LEAD_MAILS_PER_DAY: 40,
 
   CACHE_TTL: {
     SESSION: 1500,               // 25 min, always re-validated against expiry
@@ -191,7 +198,8 @@ var MT = {
   AUDIT: 'Master_Audit_Logs',
   TICKETS: 'Support_Tickets',
   MODULES: 'Module_Catalog',
-  ORDERS: 'Module_Orders'
+  ORDERS: 'Module_Orders',
+  LEADS: 'Demo_Leads'
 };
 
 var TT = {
@@ -283,6 +291,12 @@ MASTER_SCHEMA[MT.TICKETS] = [
   'ticket_id', 'tenant_id', 'business_name', 'raised_by_user_id', 'raised_by_email',
   'category', 'priority', 'subject', 'message', 'status', 'admin_reply',
   'replied_by', 'replied_at', 'created_at', 'updated_at'
+];
+/* People who printed a bill in the demo on the website. They belong to no shop, so
+   only the admin object ever has rows here. */
+MASTER_SCHEMA[MT.LEADS] = [
+  'lead_id', 'mobile', 'status', 'visits', 'looked_at', 'screens', 'bills_made',
+  'asked', 'bill_text', 'wa_status', 'wa_at', 'note', 'first_at', 'last_at', 'emailed_at', 'updated_at', 'updated_by'
 ];
 
 var TENANT_SCHEMA = {};
@@ -1846,6 +1860,16 @@ function api_batch_(payload, ctx) {
       results.push(fail_(CODE.VALIDATION_ERROR, 'No action supplied.'));
       continue;
     }
+    /* Some actions are safe only because of what the Worker does before
+       it lets them in - checks a payment gateway's signature, or says
+       which address a visitor came from. Inside a batch they would have
+       skipped that door: anybody signed in to a shop could have told it
+       their own plan was paid for. */
+    var known = ROUTES_()[action];
+    if (known && known.solo) {
+      results.push(fail_(CODE.FORBIDDEN, 'That cannot be part of a batch.'));
+      continue;
+    }
 
     try {
       results.push(handleRequest_({
@@ -2128,6 +2152,8 @@ function ROUTES_() {
     'public_plans':           { auth: 'none', fn: api_publicPlans_ },
     'public_modules':         { auth: 'none', fn: api_publicModules_ },
     'modules_quote':          { auth: 'none', fn: api_modulesQuote_ },
+    'demo_lead':              { auth: 'none', fn: api_demoLead_, solo: true },
+    'demo_lead_sent':         { auth: 'none', fn: api_demoLeadSent_, solo: true },
     'signup_start':           { auth: 'none', fn: api_signupStart_ },
     'signup_resend_otp':      { auth: 'none', fn: api_signupResendOtp_ },
     'signup_verify_otp':      { auth: 'none', fn: api_signupVerifyOtp_ },
@@ -2181,7 +2207,7 @@ function ROUTES_() {
     /* Called by the Worker alone, after it has checked the gateway's
        signature. INTERNAL_ONLY below keeps it off the public endpoint;
        without that guard anyone could turn a plan on for nothing. */
-    'checkout_webhook':       { auth: 'none', fn: api_checkoutWebhook_ },
+    'checkout_webhook':       { auth: 'none', fn: api_checkoutWebhook_, solo: true },
     'checkout_start':         { auth: 'session', roles: OWNER_ONLY, fn: api_checkoutStart_ },
     'checkout_confirm':       { auth: 'session', roles: OWNER_ONLY, fn: api_checkoutConfirm_ },
     'token_redeem':           { auth: 'session', roles: OWNER_ONLY, fn: api_tokenRedeem_ },
@@ -2355,6 +2381,8 @@ function ROUTES_() {
     'admin_plan_save':        { auth: 'super', fn: api_adminPlanSave_ },
     'admin_tickets_list':     { auth: 'super', fn: api_adminTicketsList_ },
     'admin_ticket_reply':     { auth: 'super', fn: api_adminTicketReply_ },
+    'admin_leads_list':       { auth: 'super', fn: api_adminLeadsList_ },
+    'admin_lead_update':      { auth: 'super', fn: api_adminLeadUpdate_ },
     'admin_audit_logs':       { auth: 'super', fn: api_adminAuditLogs_ },
     'admin_support_view':     { auth: 'super', fn: api_adminSupportView_ },
     'admin_backup':           { auth: 'super', fn: api_adminBackup_ }

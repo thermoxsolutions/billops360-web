@@ -47,7 +47,17 @@
     var stage = null;
     try { stage = window.parent !== window ? window.parent.TX360Stage || null : null; } catch (err) { stage = null; }
     window.TX360Demo = {
-      paper: function (canvas) { if (stage) stage.paper(canvas); },
+      /* A customer's bill comes with what is on it, for the copy that goes
+         to WhatsApp. A kitchen slip or a parking slip is only paper. */
+      paper: function (canvas, result) {
+        if (!stage) return;
+        var b = result && result.bill;
+        stage.paper(canvas, b ? {
+          no: b.invoice_no, total: b.net_amount, mode: [['Cash', b.paid_cash], ['UPI', b.paid_upi], ['Card', b.paid_card], ['Khata', b.paid_credit]]
+            .filter(function (m) { return Number(m[1]) > 0; }).map(function (m) { return m[0]; }).join(' + '),
+          items: (result.items || []).map(function (i) { return { name: i.name, qty: i.qty, amount: i.line_total }; })
+        } : null);
+      },
       go: function (screen) { location.hash = '#/' + screen; },
       look: async function (skin, theme) {
         var store = await import('./assets/js/store.js'), app = await import('./assets/js/app.js');

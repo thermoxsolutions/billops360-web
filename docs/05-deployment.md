@@ -211,3 +211,16 @@ curl -sL -X POST "URL" -H 'Content-Type: text/plain;charset=utf-8' \
 
 `curl -L` matters: Apps Script answers with a 302 to `googleusercontent.com` before serving
 the JSON.
+
+## The demo bill, sent from your own WhatsApp
+
+When somebody prints a bill in the website demo, their number and the bill go to `SUPER_ADMIN_EMAIL` with a button that opens WhatsApp with the bill already written. To have it go out by itself, the number has to be on the WhatsApp Cloud API:
+
+1. In Meta Business Manager, add the number to WhatsApp and create a permanent token.
+2. In WhatsApp Manager, make a template named `demo_bill`, language English, with this body:
+
+   > Here is your bill {{1}} from the TX360 demo: {{2}}. Total {{3}}. Want TX360 in your shop? Reply to this message.
+
+3. Once Meta approves it, add `WHATSAPP_CLOUD_TOKEN` and `WHATSAPP_PHONE_ID` as secrets on the Worker.
+
+`WHATSAPP_DEMO_TEMPLATE` and `WHATSAPP_DEMO_LANGUAGE` change the template's name and language if they are different. Whether each message went out is shown in Super Admin, Demo leads.

@@ -791,7 +791,7 @@ let lastTold = 0;
 async function sendCanvas(makeCanvas, htmlFallback, opts = {}) {
   /* On the website the demo has a printer drawn beside it, and the bill
      comes out of that. */
-  if (window.TX360Demo) { window.TX360Demo.paper(makeCanvas()); return 'demo'; }
+  if (window.TX360Demo) { window.TX360Demo.paper(makeCanvas(), opts.bill || null); return 'demo'; }
   try {
     /* Characters first, a picture only when they will not do.
      *
@@ -885,7 +885,7 @@ export async function openPrint(result, { size, drawer, theme, auto = false } = 
     () => billCanvas(result, chosen, { scale }),
     () => printHtml(receiptHtml(result, chosen, theme)),
     { drawer: drawer === undefined ? Number(result.bill.paid_cash) > 0 : drawer,
-      printer, auto,
+      printer, auto, bill: result,
       makeText: () => billText(result, chosen, {
         cut: (printer || printerPrefs()).cut !== false,
         density: (printer || printerPrefs()).density,

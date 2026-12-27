@@ -2872,6 +2872,210 @@ function api_adminTicketReply_(payload, ctx) {
   return ok_({ ticket_id: t.ticket_id, status: status }, {}, 'Reply sent.');
 }
 
+/* =============================================================================
+ * PEOPLE WHO MADE A BILL IN THE DEMO
+ * ========================================================================== */
+
+var LEAD_STATUSES = ['NEW', 'CALLED', 'SOLD', 'NOT_INTERESTED'];
+
+/** Adds to a comma list without saying anything twice. */
+function mergeWords_(before, more, max) {
+  var out = str_(before).split(', ').filter(Boolean);
+  (Array.isArray(more) ? more : []).slice(0, 12).forEach(function (w) {
+    var word = str_(w).replace(/[^\w &-]/g, '').trim().substring(0, 40);
+    if (word && out.indexOf(word) === -1) out.push(word);
+  });
+  return out.join(', ').substring(0, max || 300);
+}
+
+/**
+ * The bill somebody made in the demo, written out for WhatsApp.
+ *
+ * It is written here and not taken from the page, because it goes out
+ * under the shop's own name to a number a stranger typed. Names keep
+ * letters, digits and plain punctuation, so nobody can slip a link into
+ * a message that ThermoX appears to be sending.
+ */
+function demoBillText_(bill) {
+  if (!bill || !Array.isArray(bill.items) || !bill.items.length) return null;
+  var plain = function (v, max) {
+    return str_(v).replace(/[^\p{L}\p{M}\p{N} &()+,'%\/-]/gu, ' ').replace(/\/{2,}/g, '/').replace(/\s+/g, ' ').trim().substring(0, max);
+  };
+  var amount = function (v) { return formatInr_(Math.max(0, Math.min(9999999, num_(v)))); };
+  var items = bill.items.slice(0, 25).map(function (i) {
+    return { name: plain(i && i.name, 40) || 'Item', qty: Math.max(0, Math.min(9999, num_(i && i.qty))), amount: amount(i && i.amount) };
+  });
+  var no = plain(bill.no, 24), mode = plain(bill.mode, 20), total = amount(bill.total);
+  return {
+    no: no, total: total,
+    line: items.map(function (i) { return i.qty + ' x ' + i.name; }).join(', ').substring(0, 300),
+    text: '*Your bill from the ' + APP.NAME + ' demo*\n' + (no ? 'Bill ' + no + '\n' : '') + '\n'
+      + items.map(function (i) { return i.qty + ' x ' + i.name + ': ' + i.amount; }).join('\n')
+      + '\n\n*Total: ' + total + '*' + (mode ? ' (' + mode + ')' : '')
+      + '\n\nYou made this bill on our website demo. Want ' + APP.NAME + ' in your shop? Reply here, or see https://www.thermoxsolutions.in/tx360\nThermoX Solutions'
+  };
+}
+
+/**
+ * ACTION demo_lead (public)
+ *
+ * Somebody printed a bill in the demo on the website and gave their
+ * number for a copy of it. One row per number: coming back, or making
+ * another bill, adds to the row they already have. The answer is the
+ * same whether the number was known or not, so nobody can use this to
+ * find out who has been here.
+ *
+ * With the WhatsApp Cloud API set up, the reply also carries what the
+ * Worker has to send. It takes that off before anything leaves.
+ */
+function api_demoLead_(payload, ctx) {
+  var mobile = normalizeMobile_(payload.mobile);
+  if (!mobile || /^\+91(\d)\1{9}$/.test(mobile)) {
+    throw appError_(CODE.VALIDATION_ERROR, 'Enter your 10 digit mobile number.');
+  }
+  var repo = Repo_Master();
+  var now = nowIso_(ctx.now);
+  var today = now.substring(0, 10);
+  var visit = payload.visit === true;
+  var rowNum = repo.findRow(MT.LEADS, 'mobile', mobile);
+
+  if (!rowNum) {
+    var callerKey = cacheKey_('lead', now.substring(0, 13), sha256b64_(str_(ctx.client) || 'anon').substring(0, 16));
+    var byCaller = num_(cacheGet_(callerKey));
+    var todays = repo.query(MT.LEADS, function (l) { return str_(l.first_at).substring(0, 10) === today; });
+    if (byCaller >= APP.LEADS_PER_CALLER_HOUR || todays.length >= APP.LEADS_PER_DAY) {
+      throw appError_(CODE.RATE_LIMITED, 'Too many requests. Please try again later.');
+    }
+    cachePut_(callerKey, byCaller + 1, 3600);
+    repo.append(MT.LEADS, {
+      lead_id: newId_('LEAD'), mobile: mobile, status: 'NEW', visits: 0, looked_at: '', screens: '',
+      bills_made: 0, asked: false, bill_text: '', wa_status: '', wa_at: '', note: '',
+      first_at: now, last_at: now, emailed_at: '', updated_at: now, updated_by: ''
+    });
+    rowNum = repo.findRow(MT.LEADS, 'mobile', mobile);
+    visit = true;
+  }
+
+  var lead = repo.getRow(MT.LEADS, rowNum);
+  var asksNow = payload.asked === true && !bool_(lead.asked);
+  var bill = demoBillText_(payload.bill);
+  var change = {
+    visits: num_(lead.visits) + (visit ? 1 : 0),
+    looked_at: mergeWords_(lead.looked_at, payload.looked_at),
+    screens: mergeWords_(lead.screens, payload.screens, 40),
+    bills_made: Math.min(999, num_(lead.bills_made) + (bill ? 1 : 0)),
+    asked: bool_(lead.asked) || payload.asked === true,
+    last_at: now
+  };
+  /* The copy that was promised is of the first bill. Later ones are
+     counted, not sent: a person playing with the demo for ten minutes
+     must not get ten messages. */
+  var firstBill = !!bill && !str_(lead.bill_text);
+  if (firstBill) change.bill_text = bill.text;
+
+  /* A mail for a new visit, but not a second one the same day, and never
+     so many that a sign-up code cannot go out. */
+  var to = str_(prop_('SUPER_ADMIN_EMAIL'));
+  var fresh = visit && str_(lead.emailed_at).substring(0, 10) !== today;
+  if (to && (fresh || asksNow || firstBill)) {
+    var sent = repo.query(MT.LEADS, function (l) { return str_(l.emailed_at).substring(0, 10) === today; }).length;
+    if (sent < APP.LEAD_MAILS_PER_DAY) {
+      try {
+        sendMail_(to, leadMailSubject_(mobile, change, bill, asksNow),
+                  leadMailHtml_(mobile, change, firstBill ? bill : null, asksNow, now));
+        change.emailed_at = now;
+      } catch (e) {
+        console.error('demo lead mail failed: ' + e.message);
+      }
+    }
+  }
+
+  var answer = { saved: true };
+  if (firstBill && prop_('WHATSAPP_CLOUD_TOKEN') && prop_('WHATSAPP_PHONE_ID')) {
+    change.wa_status = 'SENDING';
+    answer.wa_send = { lead_id: lead.lead_id, to: mobileDigits_(mobile), values: [bill.no || '-', bill.line, bill.total] };
+  }
+  repo.updateRow(MT.LEADS, rowNum, change);
+  return ok_(answer);
+}
+
+/** ACTION demo_lead_sent - the Worker saying how sending the copy went. */
+function api_demoLeadSent_(payload, ctx) {
+  var repo = Repo_Master();
+  var rowNum = repo.findRow(MT.LEADS, 'lead_id', str_(payload.lead_id));
+  if (!rowNum) return ok_({ saved: false });
+  repo.updateRow(MT.LEADS, rowNum, {
+    wa_status: payload.ok === true ? 'SENT' : ('FAILED ' + str_(payload.why)).substring(0, 200),
+    wa_at: nowIso_(ctx.now)
+  });
+  return ok_({ saved: true });
+}
+
+function leadMailSubject_(mobile, lead, bill, asksNow) {
+  var ten = mobileDigits_(mobile).slice(-10);
+  if (asksNow) return ten + ' wants ' + APP.NAME + ' for their shop';
+  if (bill) return ten + ' made a bill in the ' + APP.NAME + ' demo';
+  return ten + ' opened the ' + APP.NAME + ' demo again';
+}
+
+function leadMailHtml_(mobile, lead, bill, asksNow, now) {
+  var digits = mobileDigits_(mobile);
+  var automatic = !!(prop_('WHATSAPP_CLOUD_TOKEN') && prop_('WHATSAPP_PHONE_ID'));
+  var text = bill ? bill.text : 'Hello, this is ThermoX Solutions. You tried the ' + APP.NAME
+    + ' billing demo on our website. Can I help you with it?';
+  var safe = function (v) { return str_(v).replace(/&/g, '&amp;').replace(/</g, '&lt;'); };
+  var button = 'display:inline-block;padding:12px 20px;border-radius:6px;color:#fff;text-decoration:none;font-weight:700;margin:0 8px 8px 0';
+  var line = asksNow ? 'They pressed the WhatsApp button in the demo.'
+    : bill ? 'They made a bill in the demo on your website and gave this number for a copy of it.'
+    : 'They have opened the demo ' + lead.visits + ' times.';
+  var next = !bill ? '' : automatic ? 'The copy is being sent from your WhatsApp by itself.'
+    : 'They are waiting for the copy. Press the green button: WhatsApp opens with the bill already written, and you only press send.';
+  return '<div style="font-family:Segoe UI,Roboto,Arial,sans-serif;max-width:520px;margin:0 auto;padding:8px">'
+    + '<p style="margin:0;font-size:28px;font-weight:700;color:#111">' + digits.slice(-10) + '</p>'
+    + '<p style="margin:6px 0 0;font-size:15px;color:#374151">' + line + '</p>'
+    + (next ? '<p style="margin:6px 0 0;font-size:15px;color:#374151">' + next + '</p>' : '')
+    + '<p style="margin:18px 0 10px"><a href="https://wa.me/' + digits + '?text=' + encodeURIComponent(text) + '" style="' + button + ';background:#1fa855">'
+    + (bill && !automatic ? 'Send the bill on WhatsApp' : 'WhatsApp') + '</a>'
+    + '<a href="tel:+' + digits + '" style="' + button + ';background:#e33a07">Call</a></p>'
+    + (bill ? '<pre style="margin:0 0 14px;padding:12px 14px;border-radius:6px;background:#f3f4f6;color:#111;font:14px/1.5 Segoe UI,Roboto,Arial,sans-serif;white-space:pre-wrap">'
+      + safe(bill.text) + '</pre>' : '')
+    + (lead.looked_at ? '<p style="margin:0 0 6px;font-size:14px;color:#374151">Looked at: ' + safe(lead.looked_at) + '</p>' : '')
+    + '<p style="margin:0;font-size:13px;color:#6b7280">' + now.substring(0, 16).replace('T', ' ')
+    + '. All of them are in Super Admin, Demo leads.</p></div>';
+}
+
+function api_adminLeadsList_(payload, ctx) {
+  var status = str_(payload.status).toUpperCase();
+  var all = Repo_Master().readAll(MT.LEADS);
+  var counts = { ALL: all.length };
+  LEAD_STATUSES.forEach(function (s) { counts[s] = 0; });
+  all.forEach(function (l) { counts[str_(l.status)] = num_(counts[str_(l.status)]) + 1; });
+  var leads = all.filter(function (l) { return !status || str_(l.status) === status; });
+  leads.sort(function (a, b) { return str_(b.last_at) < str_(a.last_at) ? -1 : 1; });
+  return ok_({
+    leads: leads.slice(0, 500).map(function (l) {
+      return { lead_id: l.lead_id, mobile: l.mobile, status: l.status, visits: num_(l.visits),
+               looked_at: l.looked_at, screens: l.screens, bills_made: num_(l.bills_made),
+               asked: bool_(l.asked), bill_text: l.bill_text, wa_status: l.wa_status,
+               note: l.note, first_at: l.first_at, last_at: l.last_at };
+    }),
+    counts: counts
+  });
+}
+
+function api_adminLeadUpdate_(payload, ctx) {
+  requireFields_(payload, ['lead_id', 'status']);
+  var status = oneOf_(payload.status, LEAD_STATUSES, 'status');
+  var repo = Repo_Master();
+  var rowNum = repo.findRow(MT.LEADS, 'lead_id', str_(payload.lead_id));
+  if (!rowNum) throw appError_(CODE.VALIDATION_ERROR, 'That number is not in the list any more.');
+  repo.updateRow(MT.LEADS, rowNum, {
+    status: status, note: str_(payload.note).substring(0, 500),
+    updated_at: nowIso_(ctx.now), updated_by: str_(ctx.session.email)
+  });
+  return ok_({ lead_id: str_(payload.lead_id), status: status }, {}, 'Saved.');
+}
+
 function api_adminAuditLogs_(payload, ctx) {
   var repo = Repo_Master();
   var tenantId = str_(payload.tenant_id);

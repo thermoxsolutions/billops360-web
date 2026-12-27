@@ -225,6 +225,11 @@ console.log('\n=== work that belongs to no shop ===');
           !!where && where.tenant === ADMIN_TENANT, where);
   }
 
+  check('a number left on the demo goes to the admin object',
+        placeRequest('demo_lead', null).tenant === ADMIN_TENANT);
+  check('and never into a shop, even when the request names one',
+        placeRequest('demo_lead', 'TNT-7').tenant === ADMIN_TENANT);
+
   const signup = placeRequest('signup_start', null);
   check('a sign-up mints a shop of its own rather than being turned away',
         !!signup && signup.mint === true, signup);
@@ -257,6 +262,8 @@ console.log('\n=== work that belongs to no shop ===');
         placeRequest('checkout_webhook', null) === null);
   check('it is on the internal list for a reason',
         INTERNAL_ONLY.has('checkout_webhook'));
+  check('nor may anyone say a WhatsApp message was sent but the Worker',
+        placeRequest('demo_lead_sent', 'TNT-7') === null && placeRequest('demo_lead_sent', null) === null);
   check('an ordinary action is not caught by that guard',
         placeRequest('bills_list', 'TNT-7').tenant === 'TNT-7');
 

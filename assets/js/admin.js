@@ -57,6 +57,7 @@ async function renderAdmin(mount, params, ctx) {
 
   const TABS = [
     ['overview', 'Overview'],
+    ['leads', tr('Demo leads')],
     ['tenants', 'Businesses'],
     ['tokens', 'Tokens'],
     ['plans', tr('Plans')],
@@ -81,6 +82,7 @@ async function renderAdmin(mount, params, ctx) {
     clear(body).appendChild(spinner());
     try {
       if (tab === 'overview') await drawOverview();
+      else if (tab === 'leads') await drawLeads();
       else if (tab === 'tenants') await drawTenants();
       else if (tab === 'tokens') await drawTokens();
       else if (tab === 'plans') await drawPlans();
@@ -361,6 +363,38 @@ async function renderAdmin(mount, params, ctx) {
       { label: tr('Amount'), get: (r) => money(r.amount), align: 'right', class: 'is-strong' },
       { label: tr('Note'), get: (r) => r.notes || r.reason || '' }
     ], list(data, 'entries'), { empty: tr('No ledger entries.') }));
+  }
+
+  /* ---- People who printed a bill in the demo on the website ---- */
+  async function drawLeads() {
+    let status = 'NEW';
+    const chips = el('div', { class: 'chips mb-3' });
+    const out = el('div', { class: 'leads' });
+    const NAMES = LEAD_STATUS();
+
+    async function run() {
+      clear(out).appendChild(spinner());
+      const data = await api.request('admin_leads_list', { status });
+      const counts = data.counts || {};
+      clear(chips);
+      for (const [key, label] of NAMES.concat([['', tr('All')]])) {
+        chips.appendChild(el('button', {
+          class: `chip${status === key ? ' is-on' : ''}`, type: 'button',
+          text: `${label} (${counts[key || 'ALL'] || 0})`,
+          onClick: () => { status = key; run(); }
+        }));
+      }
+      const leads = list(data, 'leads');
+      clear(out);
+      if (!leads.length) {
+        out.appendChild(emptyState(tr('Nobody here yet'),
+          tr('When somebody prints a bill in the demo on your website, their number comes here and to your email.')));
+        return;
+      }
+      leads.forEach((lead) => out.appendChild(leadCard(lead, run)));
+    }
+    appendAll(clear(body), [chips, out]);
+    await run();
   }
 
   /* ---- Tickets ---- */
@@ -931,6 +965,57 @@ function planDialog(existing, onDone) {
         } }
     ]
   });
+}
+
+const LEAD_STATUS = () => [['NEW', tr('New')], ['CALLED', tr('Called')], ['SOLD', tr('Sold')],
+                           ['NOT_INTERESTED', tr('Not interested')]];
+
+/** One person who tried the demo: call them, send their bill, say how it went. */
+function leadCard(lead, onChange) {
+  const digits = String(lead.mobile || '').replace(/\D/g, '');
+  const ten = digits.slice(-10);
+  /* The copy they were promised, until it has gone out by itself. */
+  const owed = !!lead.bill_text && lead.wa_status !== 'SENT' && lead.wa_status !== 'SENDING';
+  const text = owed ? lead.bill_text
+    : 'Hello, this is ThermoX Solutions. You tried the TX360 billing demo on our website. Can I help you with it?';
+  const status = select(LEAD_STATUS().map(([value, label]) => ({ value, label })), { value: lead.status });
+  const note = input({ value: lead.note || '', placeholder: tr('Note'), maxlength: '500' });
+
+  async function save() {
+    try {
+      await api.request('admin_lead_update', { lead_id: lead.lead_id, status: status.value, note: note.value.trim() });
+      toastOk(tr('Saved.'));
+      if (status.value !== lead.status) onChange();
+      lead.note = note.value.trim();
+    } catch (err) { toastErr(err.message); }
+  }
+  status.addEventListener('change', save);
+  note.addEventListener('change', save);
+
+  const facts = [
+    lead.visits > 1 ? tr('Demo opened {n} times', { n: lead.visits }) : '',
+    lead.screens ? lead.screens.split(', ').map((s) => tr(s)).join(', ') : '',
+    lead.bills_made ? tr('Bills made: {n}', { n: lead.bills_made }) : ''
+  ].filter(Boolean).join(' · ');
+
+  return el('div', { class: 'card lead' }, [
+    el('div', { class: 'lead__head' }, [
+      el('b', { class: 'lead__no', text: `${ten.slice(0, 5)} ${ten.slice(5)}` }),
+      lead.asked ? badge(tr('Wants it'), 'ok') : null,
+      lead.wa_status === 'SENT' ? badge(tr('Bill sent on WhatsApp'), 'neutral') : null,
+      el('span', { class: 'faint', text: fmtDateTime(lead.last_at) })
+    ]),
+    el('p', { class: 'faint', text: facts }),
+    lead.looked_at ? el('p', { class: 'faint', text: tr('Looked at: {list}', { list: lead.looked_at }) }) : null,
+    String(lead.wa_status).indexOf('FAILED') === 0
+      ? el('p', { class: 'faint', text: tr('WhatsApp did not take the bill: {why}', { why: lead.wa_status.slice(7) }) }) : null,
+    el('div', { class: 'lead__act' }, [
+      el('a', { class: 'btn btn--primary', href: `tel:+${digits}`, text: tr('Call') }),
+      el('a', { class: 'btn', href: `https://wa.me/${digits}?text=${encodeURIComponent(text)}`,
+                target: '_blank', rel: 'noopener', text: owed ? tr('Send the bill') : 'WhatsApp' }),
+      status, note
+    ])
+  ]);
 }
 
 function ticketReplyDialog(t, onDone) {

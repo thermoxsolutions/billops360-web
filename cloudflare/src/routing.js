@@ -88,7 +88,7 @@ export function dir(env) {
 
 /** Reference data, answered by the admin object where it is seeded. */
 export const SHOPLESS = new Set(['health', 'public_plans', 'public_modules',
-                                 'modules_quote']);
+                                 'modules_quote', 'demo_lead']);
 
 /** The first step of a sign-up, which makes the shop it belongs to. */
 export const MINTS_A_SHOP = 'signup_start';
@@ -100,9 +100,10 @@ export const MINTS_A_SHOP = 'signup_start';
  * because a webhook carries none - what makes it safe is that the
  * gateway's signature is verified at the edge first and this is never
  * reachable from the public endpoint. Reachable, it would let anyone
- * activate a plan for nothing.
+ * activate a plan for nothing. demo_lead_sent is the Worker noting down
+ * whether WhatsApp took a message, and is nobody else's to say.
  */
-export const INTERNAL_ONLY = new Set(['checkout_webhook']);
+export const INTERNAL_ONLY = new Set(['checkout_webhook', 'demo_lead_sent']);
 
 /**
  * Where a request goes.
@@ -112,6 +113,10 @@ export const INTERNAL_ONLY = new Set(['checkout_webhook']);
  */
 export function placeRequest(action, tenantId) {
   if (INTERNAL_ONLY.has(action)) return null;
+  /* Somebody trying the demo is nobody's customer yet. Whatever else the
+     request carries, the number is the platform's lead and must not land
+     inside a shop. */
+  if (action === 'demo_lead') return { tenant: ADMIN_TENANT };
   if (tenantId) return { tenant: tenantId };
   if (SHOPLESS.has(action)) return { tenant: ADMIN_TENANT };
   if (action === MINTS_A_SHOP) return { mint: true };

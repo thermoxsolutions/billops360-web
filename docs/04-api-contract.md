@@ -96,6 +96,8 @@ suspended or out of credits.
 | `health` | none | no | — | — |
 | `login` | none | no | — | — |
 | `public_plans` | none | no | — | — |
+| `demo_lead` | none | no | — | — |
+| `demo_lead_sent` | none (Worker only) | no | — | — |
 | `signup_resend_otp` | none | no | — | — |
 | `signup_start` | none | no | — | — |
 | `signup_verify_otp` | none | no | — | — |
@@ -244,6 +246,8 @@ suspended or out of credits.
 | `admin_tenants_list` | super | no | — | SUPER_ADMIN |
 | `admin_ticket_reply` | super | no | — | SUPER_ADMIN |
 | `admin_tickets_list` | super | no | — | SUPER_ADMIN |
+| `admin_leads_list` | super | no | — | SUPER_ADMIN |
+| `admin_lead_update` | super | no | — | SUPER_ADMIN |
 | `admin_token_assign` | super | no | — | SUPER_ADMIN |
 | `admin_token_revoke` | super | no | — | SUPER_ADMIN |
 | `admin_tokens_generate` | super | no | — | SUPER_ADMIN |

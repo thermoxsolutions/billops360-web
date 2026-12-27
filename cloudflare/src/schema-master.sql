@@ -1,4 +1,4 @@
--- Master: 11 tables, generated from the handlers' own schema
+-- Master: 12 tables, generated from the handlers' own schema
 CREATE TABLE IF NOT EXISTS "Master_Tenants" (
   "tenant_id",
   "business_name",
@@ -241,3 +241,26 @@ CREATE UNIQUE INDEX IF NOT EXISTS "ux_Support_Tickets_ticket_id" ON "Support_Tic
 CREATE INDEX IF NOT EXISTS "ix_Support_Tickets_tenant_id" ON "Support_Tickets" ("tenant_id");
 CREATE INDEX IF NOT EXISTS "ix_Support_Tickets_status" ON "Support_Tickets" ("status");
 CREATE INDEX IF NOT EXISTS "ix_Support_Tickets_created_at" ON "Support_Tickets" ("created_at");
+
+CREATE TABLE IF NOT EXISTS "Demo_Leads" (
+  "lead_id",
+  "mobile",
+  "status",
+  "visits",
+  "looked_at",
+  "screens",
+  "bills_made",
+  "asked",
+  "bill_text",
+  "wa_status",
+  "wa_at",
+  "note",
+  "first_at",
+  "last_at",
+  "emailed_at",
+  "updated_at",
+  "updated_by"
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "ux_Demo_Leads_lead_id" ON "Demo_Leads" ("lead_id");
+CREATE INDEX IF NOT EXISTS "ix_Demo_Leads_mobile" ON "Demo_Leads" ("mobile");
+CREATE INDEX IF NOT EXISTS "ix_Demo_Leads_status" ON "Demo_Leads" ("status");

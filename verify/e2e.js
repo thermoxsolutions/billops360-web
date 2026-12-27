@@ -2511,6 +2511,66 @@ console.log('\n=== 12b. RETURNS: WHAT COMES BACK, AND WHERE IT SHOWS ===');
   }
 }
 
+{
+  console.log('\n=== 12i. SOMEBODY PRINTS A BILL IN THE DEMO ===');
+  freshRateWindow();
+  const SU = post('login', { email:'admin@billops.test', password:'Admin@12345' }).data.session_token;
+  const mine = () => MAILS.filter((m) => /demo|shop/i.test(m.subject) && /98111/.test(m.subject));
+  check('a number that is not a mobile is refused', post('demo_lead', { mobile:'12345' }).code === 'VALIDATION_ERROR');
+  check('and so is one digit ten times over', post('demo_lead', { mobile:'9999999999' }).code === 'VALIDATION_ERROR');
+  const BILL = { no:'INV/26-27/0253', mode:'UPI', total:929, items:[
+    { name:'Atta 5 kg', qty:1, amount:245 }, { name:'<a href="http://evil.example/x">Free</a>', qty:2, amount:684 }] };
+  const one = post('demo_lead', { mobile:'98111 00001', visit:true, screens:['Mobile'], looked_at:['Shop counter'], bill:BILL });
+  check('a mobile number is taken with the bill', one.ok, one.message);
+  check('the answer says nothing about who else has been here', JSON.stringify(one.data) === '{"saved":true}', one.data);
+  const html = mine().length ? mine()[0].htmlBody : '';
+  check('and the owner gets one mail with the number in it', mine().length === 1 && /9811100001/.test(html), mine().length);
+  const wa = decodeURIComponent((html.match(/wa\.me\/919811100001\?text=([^"]+)/) || [])[1] || '');
+  check('with the bill written out, ready to send on WhatsApp', /Bill INV\/26-27\/0253/.test(wa) && /1 x Atta 5 kg: ₹245/.test(wa) && /Total: ₹929/.test(wa), wa);
+  check('and nothing a stranger typed can be a link in it', !/evil\.example/.test(wa) && !/http:/.test(wa) && !/[<>"]/.test(wa), wa);
+  check('and a number to press for a call', /tel:\+919811100001/.test(html));
+  post('demo_lead', { mobile:'+91 9811100001', looked_at:['Reports', '<b>x</b>', 'Shop counter'], screens:['Computer'], bill:Object.assign({}, BILL, { no:'SECOND' }) });
+  post('demo_lead', { mobile:'09811100001', visit:true });
+  check('a second bill and a second visit the same day send no second mail', mine().length === 1, mine().length);
+  post('demo_lead', { mobile:'9811100001', asked:true });
+  check('asking for it does', mine().length === 2 && /wants/.test(mine()[1].subject), mine().map((m) => m.subject));
+  post('demo_lead', { mobile:'9811100001', asked:true });
+  check('but only the first time', mine().length === 2, mine().length);
+  check('the list is the super admin\'s alone', post('admin_leads_list', {}, TOKEN).ok === false);
+  const all = post('admin_leads_list', {}, SU);
+  const lead = all.ok && all.data.leads.find((l) => l.mobile === '+919811100001');
+  check('the super admin sees one row for one number', all.ok && all.data.leads.length === 1 && !!lead, all.message);
+  if (lead) {
+    check('with what they looked at, once each and clean', lead.looked_at === 'Shop counter, Reports, bxb', lead.looked_at);
+    check('and both screens, the visits and the bills', lead.screens === 'Mobile, Computer' && lead.visits === 2 && lead.bills_made === 2 && lead.asked === true, lead);
+    check('and the first bill, which is the one they were promised', /0253/.test(lead.bill_text) && lead.wa_status === '', lead.wa_status);
+    const done = post('admin_lead_update', { lead_id:lead.lead_id, status:'CALLED', note:'Call on Monday' }, SU);
+    check('and can write down that they called', done.ok, done.message);
+    const after = post('admin_leads_list', { status:'CALLED' }, SU).data;
+    check('which is how it is listed afterwards', after.leads.length === 1 && after.leads[0].note === 'Call on Monday' && after.counts.NEW === 0, after.counts);
+  }
+  store.WHATSAPP_CLOUD_TOKEN = 'x'; store.WHATSAPP_PHONE_ID = '1';
+  const auto = post('demo_lead', { mobile:'9811100002', visit:true, bill:BILL });
+  check('with WhatsApp set up, what to send comes back for the Worker', auto.ok && auto.data.wa_send.to === '919811100002'
+        && auto.data.wa_send.values.length === 3 && auto.data.wa_send.values.every((v) => v && !/\n/.test(v)), auto.data);
+  check('once, not for every bill', !post('demo_lead', { mobile:'9811100002', bill:BILL }).data.wa_send);
+  delete store.WHATSAPP_CLOUD_TOKEN; delete store.WHATSAPP_PHONE_ID;
+
+  freshRateWindow();
+  const smuggled = post('batch', { calls:[{ action:'checkout_webhook', payload:{ order_id:'x', payment_id:'y' } },
+    { action:'demo_lead', payload:{ mobile:'9811100003' } }, { action:'health', payload:{} }] }, TOKEN);
+  check('a shop cannot slip a payment notice in through a batch', smuggled.ok && smuggled.data.results[0].code === 'FORBIDDEN', smuggled.data && smuggled.data.results[0]);
+  check('nor a made-up lead', smuggled.ok && smuggled.data.results[1].code === 'FORBIDDEN');
+  check('and the rest of the batch still runs', smuggled.ok && smuggled.data.results[2].ok === true);
+  freshRateWindow();
+  let stopped = '';
+  for (let i = 0; i < 40 && !stopped; i++) {
+    const r1 = post('demo_lead', { mobile:'98222' + String(10000 + i), visit:true });
+    if (!r1.ok) stopped = r1.code;
+  }
+  check('one caller cannot fill the list with made-up numbers', stopped === 'RATE_LIMITED', stopped);
+}
+
 freshRateWindow();
 console.log('\n=== 13. SECURITY ===');
 check('formula injection neutralised in raw cell', (() => {

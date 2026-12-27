@@ -220,6 +220,32 @@ is persisted, so a leaked master sheet cannot be used to impersonate anybody.
 
 ---
 
+## 10. `Demo_Leads` — people who printed a bill in the demo on the website
+
+One row per mobile number. Only the admin object ever has rows here.
+
+| # | Column | Type | Notes |
+|---|---|---|---|
+| 1 | `lead_id` | TEXT | PK, `LEAD-` + 12 hex |
+| 2 | `mobile` | TEXT | `+91` and 10 digits |
+| 3 | `status` | ENUM | `NEW` \| `CALLED` \| `SOLD` \| `NOT_INTERESTED` |
+| 4 | `visits` | INT | Times the demo was opened |
+| 5 | `looked_at` | TEXT | Demo screens opened, comma separated |
+| 6 | `screens` | TEXT | `Mobile`, `Computer` or both |
+| 7 | `bills_made` | INT | Bills printed in the demo |
+| 8 | `asked` | BOOL | Pressed "Ask on WhatsApp" |
+| 9 | `bill_text` | TEXT | Their first bill, as it goes out on WhatsApp |
+| 10 | `wa_status` | TEXT | Empty, `SENDING`, `SENT` or `FAILED` and why. Only used once the WhatsApp Cloud API is set up |
+| 11 | `wa_at` | ISO | |
+| 12 | `note` | TEXT | Super Admin's own note |
+| 13 | `first_at` | ISO | |
+| 14 | `last_at` | ISO | |
+| 15 | `emailed_at` | ISO | Last mail to `SUPER_ADMIN_EMAIL` about this number |
+| 16 | `updated_at` | ISO | |
+| 17 | `updated_by` | TEXT | |
+
+---
+
 ## Script Properties (the only place secrets exist)
 
 | Key | Set by | Purpose |

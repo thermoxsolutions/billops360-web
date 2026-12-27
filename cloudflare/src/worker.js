@@ -585,6 +585,40 @@ async function razorpayOrder(env, order, tenantId) {
   }
 }
 
+/* ----------------------------------------------------------------------
+ * The copy of a demo bill, from the owner's own WhatsApp number
+ *
+ * WhatsApp lets a business write first only in words it has approved
+ * beforehand, so what goes out is a template with three blanks: the
+ * bill's number, what is on it, and the total. The rest of the wording
+ * is in the WhatsApp Manager and in docs/05-deployment.md. It is sent
+ * from here because the answer matters - a refused message has to show
+ * up in the list as refused - and a handler cannot wait for one.
+ * -------------------------------------------------------------------- */
+async function sendDemoBill(env, job) {
+  try {
+    const res = await fetch((env.WHATSAPP_ENDPOINT || 'https://graph.facebook.com/v21.0/')
+                            + env.WHATSAPP_PHONE_ID + '/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env.WHATSAPP_CLOUD_TOKEN },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp', to: job.to, type: 'template',
+        template: {
+          name: env.WHATSAPP_DEMO_TEMPLATE || 'demo_bill',
+          language: { code: env.WHATSAPP_DEMO_LANGUAGE || 'en' },
+          components: [{ type: 'body',
+                         parameters: job.values.map((v) => ({ type: 'text', text: String(v) })) }]
+        }
+      })
+    });
+    const said = await res.json().catch(() => ({}));
+    if (res.ok && said.messages && said.messages.length) return { ok: true, why: '' };
+    return { ok: false, why: (said.error && said.error.message) || ('HTTP ' + res.status) };
+  } catch (err) {
+    return { ok: false, why: (err && err.message) || 'unreachable' };
+  }
+}
+
 /** The webhook's signature, over the raw body, as lower-case hex. */
 async function hmacHex(secret, body) {
   const key = await crypto.subtle.importKey(
@@ -604,7 +638,7 @@ function sameSecret(a, b) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: JSON_HEADERS });
     }
@@ -761,6 +795,12 @@ export default {
     /* Nothing from outside may claim to be the super admin. */
     delete stripped.internal_super;
     delete stripped.internal_shop_id;
+    /* A number left on the demo comes from nobody in particular, so the
+       limit on how many may come from one place has to go by the address
+       it came from, not by anything the caller says about itself. */
+    if (action === 'demo_lead') {
+      stripped.client_id = 'ip:' + (request.headers.get('cf-connecting-ip') || 'unknown');
+    }
     /* The step that makes the shop is told which id to use. */
     if (action === 'signup_verify_otp' && tenantId && tenantId !== ADMIN_TENANT) {
       stripped.internal_shop_id = await dir(env).shopIdFor(tenantId);
@@ -818,6 +858,16 @@ export default {
     /* For the Worker alone; it never leaves the building. */
     const settledId = (envelope && envelope.settled_id) || '';
     if (envelope) delete envelope.settled_id;
+
+    /* The number is saved and the visitor has their answer; the message
+       goes out behind it, and how it went is written on the lead. */
+    if (action === 'demo_lead' && envelope && envelope.data && envelope.data.wa_send) {
+      const job = envelope.data.wa_send;
+      delete envelope.data.wa_send;
+      ctx.waitUntil(sendDemoBill(env, job).then((went) => stub.call({
+        action: 'demo_lead_sent', payload: { lead_id: job.lead_id, ok: went.ok, why: went.why }
+      })));
+    }
 
     /* A fresh session has to be findable on the next request, and a
        session that was just signed out has to stop being findable.

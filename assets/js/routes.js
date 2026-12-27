@@ -28,6 +28,12 @@ export const ROUTES = {
   "modules_quote": {
     "auth": "none"
   },
+  "demo_lead": {
+    "auth": "none"
+  },
+  "demo_lead_sent": {
+    "auth": "none"
+  },
   "signup_start": {
     "auth": "none"
   },
@@ -1431,6 +1437,12 @@ export const ROUTES = {
     "auth": "super"
   },
   "admin_ticket_reply": {
+    "auth": "super"
+  },
+  "admin_leads_list": {
+    "auth": "super"
+  },
+  "admin_lead_update": {
     "auth": "super"
   },
   "admin_audit_logs": {

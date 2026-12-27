@@ -2080,6 +2080,20 @@ export const HI = {
   'Open this address in Chrome on this phone, download the app and install it over the old one. Your account and data stay as they are.': 'इस फ़ोन के Chrome में यह पता खोलें, ऐप डाउनलोड करें और पुराने के ऊपर ही इंस्टॉल करें। आपका अकाउंट और डेटा वैसे ही रहेगा।',
   'Copy the address': 'पता कॉपी करें',
   'Copied. Now open Chrome and paste it.': 'कॉपी हो गया। अब Chrome खोलकर पेस्ट करें।',
+  'Demo leads': 'डेमो लीड',
+  'Nobody here yet': 'अभी यहां कोई नहीं है',
+  'When somebody prints a bill in the demo on your website, their number comes here and to your email.': 'जब कोई आपकी वेबसाइट के डेमो में बिल प्रिंट करेगा, उसका नंबर यहां और आपके ईमेल पर आएगा।',
+  'Called': 'कॉल किया',
+  'Sold': 'बिक गया',
+  'Not interested': 'रुचि नहीं है',
+  'Computer': 'कंप्यूटर',
+  'Demo opened {n} times': 'डेमो {n} बार खोला',
+  'Bills made: {n}': 'बिल बनाए: {n}',
+  'Looked at: {list}': 'क्या देखा: {list}',
+  'Wants it': 'लेना चाहते हैं',
+  'Bill sent on WhatsApp': 'बिल WhatsApp पर भेजा गया',
+  'WhatsApp did not take the bill: {why}': 'WhatsApp ने बिल नहीं लिया: {why}',
+  'Send the bill': 'बिल भेजें',
 };
 
 export default HI;

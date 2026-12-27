@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Try TX360: make a bill on the live demo</title>
 <meta name="description" content="A demo shop you can use right now. Tap items, take payment and watch the bill print. Restaurant tables, kitchen, parking and reports are in it too.">
 <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
@@ -45,13 +45,36 @@ a { color: inherit; }
 .say button { min-height: 38px; padding: 0 14px; border: 0; background: transparent; color: #fff; cursor: pointer; }
 .say button[aria-pressed="true"] { background: #fff; color: var(--ink); font-weight: 700; }
 
-.phone { height: min(780px, calc(100vh - 142px)); min-height: 600px; padding: 10px; border-radius: 40px; background: #000; box-shadow: 0 0 0 2px #4a4640; }
-.phone iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: 31px; background: #fff; }
+/* Mobile or computer: the same demo, the same bill, two screens. */
+.view { display: inline-flex; padding: 4px; border-radius: 8px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
+.view button { min-height: 40px; padding: 0 16px; border: 0; border-radius: 5px; background: transparent; color: #fff; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.view button[aria-pressed="true"] { background: #fff; color: var(--ink); font-weight: 700; }
+.jobs .view { margin-bottom: 14px; }
+.jobs .view button { flex: 1 1 0; padding: 0 10px; }
+.top .view { display: none; }
+
+.device { height: min(780px, calc(100vh - 142px)); min-height: 600px; padding: 10px; border-radius: 40px; background: #000; box-shadow: 0 0 0 2px #4a4640; }
+.screen { position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: 31px; background: #fff; }
+.screen iframe { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border: 0; transform-origin: 0 0; }
+.wide__tip { display: none; }
+
+/* The computer. Its screen is really 1280 across, drawn smaller. */
+.is-pc .stage { grid-template-columns: minmax(0, 1fr) 300px; max-width: 1380px; gap: 18px 28px; }
+.is-pc .jobs { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 2px; }
+.is-pc .jobs .view { flex: 0 0 auto; width: 218px; margin: 0 16px 0 0; }
+.is-pc .job { width: auto; padding: 9px 13px; border-left: 0; border-bottom: 3px solid transparent; white-space: nowrap; }
+.is-pc .job[aria-pressed="true"] { border-bottom-color: var(--red); background: transparent; }
+.is-pc .job span, .is-pc .tune { display: none; }
+.is-pc .device { height: auto; min-height: 0; padding: 12px 12px 26px; border-radius: 14px 14px 20px 20px; background: #000 linear-gradient(#2b2926, #2b2926) bottom / 100% 14px no-repeat; }
+.is-pc .screen { height: auto; aspect-ratio: 16 / 10; max-height: calc(100vh - 200px); border-radius: 4px; }
+.embed.is-pc .screen { max-height: calc(100vh - 120px); }
 
 /* The printer stands at the foot of the column and the paper comes up out
    of it, the way it does on a counter. */
 .counter { display: flex; flex-direction: column; height: min(780px, calc(100vh - 142px)); min-height: 600px; }
-.embed .phone, .embed .counter { height: min(780px, calc(100vh - 16px)); }
+.embed .device, .embed .counter { height: min(780px, calc(100vh - 16px)); }
+.embed.is-pc .device { height: auto; }
+.is-pc .counter { height: auto; min-height: 0; align-self: stretch; }
 .feed { position: relative; flex: 1 1 auto; min-height: 0; margin: 0 26px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
 .feed.is-done { overflow-y: auto; scrollbar-width: none; justify-content: flex-start; }
 .paper { flex: 0 0 auto; position: relative; background: var(--paper); color: #111; margin-top: 12px; }
@@ -68,20 +91,33 @@ a { color: inherit; }
 .is-printing .printer__led { background: #ffb020; }
 
 .ask { margin-top: 16px; }
-.ask h2 { margin: 0 0 2px; font-size: 1.12rem; font-weight: 800; line-height: 1.3; }
+.ask h2, .num h2 { margin: 0 0 2px; font-size: 1.12rem; font-weight: 800; line-height: 1.3; }
 .ask p { margin: 0 0 10px; color: var(--soft); font-size: .92rem; }
-.ask form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.ask label { font-size: .84rem; color: var(--soft); }
-.ask input { display: block; width: 100%; min-height: 46px; margin-top: 3px; padding: 0 12px; border: 0; border-radius: 6px; background: #fff; color: #111; font-size: 16px; }
-.ask .btn { grid-column: 1 / -1; background: #1fa855; }
-.ask .btn:hover { background: #178a45; }
-.ask .ask__err { grid-column: 1 / -1; margin: 0; color: #ff9d80; font-size: .9rem; }
-.ask .ask__err:empty { display: none; }
+.btn--wa { width: 100%; background: #1fa855; }
+.btn--wa:hover { background: #178a45; }
+
+/* The bill has started to come out and waits for a number. The question
+   stands above the paper, so a phone's keyboard cannot cover it. */
+.num { display: none; flex: 0 0 auto; padding: 18px; border-radius: 8px; background: #fff; color: #111; }
+.is-asking .num { display: block; }
+.is-asking .ask { display: none; }
+.num h2 { font-size: 1.24rem; }
+.num p { margin: 0 0 12px; color: #4b4742; }
+.num__box { display: flex; align-items: center; border-radius: 6px; box-shadow: inset 0 0 0 2px #1fa855; }
+.num__box span { padding: 0 2px 0 14px; font-weight: 700; }
+.num__box input { flex: 1 1 auto; min-width: 0; min-height: 52px; padding: 0 12px 0 6px; border: 0; background: transparent; color: #111; font-size: 1.2rem; font-weight: 700; letter-spacing: .04em; }
+.num__box input:focus { outline: 0; }
+.num__box:focus-within { box-shadow: inset 0 0 0 2px #1fa855, 0 0 0 3px #a9e3bf; }
+.num .btn { width: 100%; margin-top: 10px; min-height: 50px; }
+.num .num__err { margin: 8px 0 0; color: #b42318; font-size: .92rem; }
+.num .num__err:empty { display: none; }
+.num .num__why { margin: 10px 0 0; font-size: .84rem; line-height: 1.4; color: #6b665e; }
 .shut { display: none; }
 
 @media (max-width: 979px) and (min-width: 860px) {
   .stage { grid-template-columns: minmax(350px, 390px) minmax(280px, 360px); gap: 28px; }
-  .jobs { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; }
+  .jobs { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-items: center; }
+  .jobs .view { margin: 0 14px 0 0; }
   .job { width: auto; border-left: 0; border-bottom: 3px solid var(--line); padding: 8px 12px; }
   .job[aria-pressed="true"] { border-bottom-color: var(--red); }
   .job span, .tune { display: none; }
@@ -100,28 +136,50 @@ a { color: inherit; }
   .job b { font-size: .92rem; font-weight: 600; }
   .job[aria-pressed="true"] { border-bottom-color: var(--red); background: transparent; }
   .job span, .tune { display: none; }
-  .phone { flex: 1 1 auto; min-height: 0; height: auto; padding: 0; border-radius: 0; box-shadow: none; }
-  .phone iframe { border-radius: 0; }
-  .counter { position: fixed; inset: 0; z-index: 5; height: 100dvh; min-height: 0; padding: 12px 18px calc(14px + env(safe-area-inset-bottom)); background: var(--ink); transform: translateY(101%); visibility: hidden; transition: transform .28s ease, visibility 0s .28s; }
-  .counter.is-open { transform: none; visibility: visible; transition: transform .28s ease; }
-  .feed { margin: 0 34px; }
-  .printer { height: 74px; }
-  .printer__name { bottom: 12px; }
-  .printer__led { bottom: 19px; }
-  .shut { display: inline-flex; align-self: flex-end; min-height: 40px; margin-bottom: 8px; }
+  .top .top__name, .top .btn--plain { display: none; }
+  .top { justify-content: space-between; }
+  .top .view { display: inline-flex; }
+  .top .view button { min-height: 34px; padding: 0 13px; font-size: .9rem; }
+  .jobs .view { display: none; }
+  .is-pc .jobs { align-items: stretch; }
+  .device, .embed .device { flex: 1 1 auto; min-height: 0; height: auto; padding: 0; border-radius: 0; box-shadow: none; background: #000; }
+  .screen { border-radius: 0; }
+  .is-pc .device, .embed.is-pc .device { display: flex; flex-direction: column; justify-content: center; padding: 0 6px; background: var(--ink); }
+  .is-pc .screen, .embed.is-pc .screen { flex: 0 1 auto; max-height: 100%; box-shadow: 0 0 0 4px #000, 0 0 0 5px #4a4640; }
+  .is-pc .wide__tip { display: block; margin: 16px 10px 0; text-align: center; color: var(--soft); font-size: .94rem; }
+  .wide__tip .btn { min-height: 42px; margin-top: 10px; }
 }
-@media (prefers-reduced-motion: reduce) { .counter { transition: none; } }
+/* A phone held sideways: the computer screen gets all of it. */
+@media (max-width: 1023px) and (max-height: 480px) and (orientation: landscape) {
+  .is-pc .jobs, .is-pc .wide__tip { display: none; }
+  .is-pc .device, .embed.is-pc .device { padding: 0; }
+  .is-pc .screen, .embed.is-pc .screen { flex: 1 1 auto; aspect-ratio: auto; width: 100%; box-shadow: none; }
+  .is-pc .top { padding: 4px 10px; }
+}
+
+.is-sheet .counter { position: fixed; inset: 0; z-index: 5; height: 100dvh; min-height: 0; padding: 12px max(18px, calc(50vw - 190px)) calc(14px + env(safe-area-inset-bottom)); background: var(--ink); transform: translateY(101%); visibility: hidden; transition: transform .28s ease, visibility 0s .28s; }
+.is-sheet .counter.is-open { transform: none; visibility: visible; transition: transform .28s ease; }
+.is-sheet .counter { overflow-y: auto; }
+.is-sheet .feed { margin: 0 34px; min-height: 120px; }
+.is-sheet .printer { height: 74px; }
+.is-sheet .printer__name { bottom: 12px; }
+.is-sheet .printer__led { bottom: 19px; }
+.is-sheet .shut { display: inline-flex; align-self: flex-end; flex: 0 0 auto; min-height: 40px; margin-bottom: 8px; }
+.is-sheet.is-pc .stage { grid-template-columns: minmax(0, 1fr); }
+@media (prefers-reduced-motion: reduce) { .is-sheet .counter, .is-sheet .counter.is-open { transition: none; } }
 </style>
 </head>
 <body>
 <header class="top">
   <span class="top__name">TX360 demo</span>
+  <div class="view" role="group" aria-label="See it on"><button type="button" data-view="mobile" aria-pressed="true">Mobile</button><button type="button" data-view="pc" aria-pressed="false">Computer</button></div>
   <a class="btn btn--plain" href="https://www.thermoxsolutions.in/" target="_top">ThermoX</a>
   <a class="btn" href="https://www.thermoxsolutions.in/shop/category/billing-software-9" target="_top">Buy TX360</a>
 </header>
 
 <main class="stage">
   <nav class="jobs" id="jobs" aria-label="What to try">
+    <div class="view" role="group" aria-label="See it on"><button type="button" data-view="mobile" aria-pressed="true">Mobile</button><button type="button" data-view="pc" aria-pressed="false">Computer</button></div>
     <button class="job" data-go="retail" aria-pressed="true"><b>Shop counter</b><span>Tap a few items, then take payment</span></button>
     <button class="job" data-go="dining" aria-pressed="false"><b>Restaurant tables</b><span>Open a table and send the order to the kitchen</span></button>
     <button class="job" data-go="kds" aria-pressed="false"><b>Kitchen screen</b><span>What the cook sees</span></button>
@@ -136,60 +194,197 @@ a { color: inherit; }
     </div>
   </nav>
 
-  <div class="phone"><iframe id="app" title="TX360 demo shop" src="about:blank"></iframe></div>
+  <div class="device">
+    <div class="screen" id="screen"><iframe id="app" title="TX360 demo shop" src="about:blank"></iframe></div>
+    <div class="wide__tip"><span id="tip">Turn your phone sideways to see it bigger.</span><br><button class="btn btn--plain" id="bigger" type="button" hidden>See it bigger</button></div>
+  </div>
 
   <section class="counter" id="counter" aria-label="Receipt printer">
     <button class="btn btn--plain shut" id="shut" type="button">Back to the demo</button>
-    <div class="feed" id="feed"><div class="paper paper--idle"><b>Your bill prints here</b><p>Tap items on the phone and take payment.</p></div></div>
+    <form class="num" id="num" novalidate>
+      <h2>Get a copy of this bill on WhatsApp</h2>
+      <p lang="hi">बिल की कॉपी के लिए अपना मोबाइल नंबर डालें।</p>
+      <label class="num__box"><span>+91</span><input name="mobile" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="14" aria-label="Your mobile number" aria-describedby="num-err"></label>
+      <p class="num__err" id="num-err" role="alert"></p>
+      <button class="btn" type="submit">Print my bill</button>
+      <p class="num__why">ThermoX sends the copy to this number, and may message or call you about TX360.</p>
+    </form>
+    <div class="feed" id="feed"><div class="paper paper--idle"><b>Your bill prints here</b><p>Add a few items and take payment.</p></div></div>
     <div class="printer"><span class="printer__name">ThermoX</span><span class="printer__led"></span></div>
     <div class="ask">
       <h2 id="ask-title">Want this in your shop?</h2>
-      <p id="ask-text">Leave your number. We will help you choose a printer and a plan.</p>
-      <form id="form" novalidate>
-        <label>Your name<input name="name" autocomplete="name" maxlength="60"></label>
-        <label>Mobile number<input name="mobile" type="tel" inputmode="numeric" autocomplete="tel" maxlength="14"></label>
-        <p class="ask__err" id="err" role="alert"></p>
-        <button class="btn" type="submit">Ask on WhatsApp</button>
-      </form>
+      <p id="ask-text">We will help you choose a printer and a plan.</p>
+      <a class="btn btn--wa" id="wa" href="https://wa.me/917070372411" target="_blank" rel="noopener">Message us on WhatsApp</a>
     </div>
   </section>
 </main>
 
 <script>
 (function () {
-  var WHATSAPP = '917070372411';
-  var q = new URLSearchParams(location.search);
+  var WHATSAPP = '917070372411', SERVER = 'https://billops360.thermoxsolutions.workers.dev/';
+  var q = new URLSearchParams(location.search), root = document.documentElement;
   var $ = function (id) { return document.getElementById(id); };
-  if (q.has('embed')) document.documentElement.classList.add('embed');
+  var all = function (css) { return Array.prototype.slice.call(document.querySelectorAll(css)); };
+  if (q.has('embed')) root.classList.add('embed');
 
-  var app = null, made = [], tried = { 'Shop counter': true }, printing = null;
+  var app = null, printing = null, waiting = null, lastBill = '';
   var calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  /* The app inside the phone hands its receipts over to this. */
+  /* What this visitor did, for whoever calls them back. */
+  var jobs = { 'Shop counter': true }, screens = {}, news = false;
+
+  /* The number is asked for once in this browser. */
+  var KEY = 'tx360.demo.visitor', me = { mobile: '', at: 0 };
+  try { me = JSON.parse(localStorage.getItem(KEY)) || me; } catch (err) { /* a browser that keeps nothing asks again */ }
+  function remember() { try { localStorage.setItem(KEY, JSON.stringify(me)); } catch (err) { /* the same */ } }
+
+  /** Sends the number and what goes with it. Says whether it was saved. */
+  function tell(more) {
+    if (!me.mobile) return Promise.resolve(false);
+    var body = JSON.stringify({ action: 'demo_lead', payload: Object.assign(
+      { mobile: me.mobile, looked_at: Object.keys(jobs), screens: Object.keys(screens) }, more || {}) });
+    news = false;
+    var go = function (left) {
+      return fetch(SERVER, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: body, keepalive: true })
+        .then(function (r) { return r.json(); }).then(function (a) { return !!a.ok; })
+        .catch(function () {
+          return left ? new Promise(function (ok) { setTimeout(ok, 1500); }).then(function () { return go(left - 1); }) : false;
+        });
+    };
+    return go(2);
+  }
+  /* Closing the page is the last chance to say what else they looked at. */
+  window.addEventListener('pagehide', function () {
+    if (!me.mobile || !news || !navigator.sendBeacon) return;
+    navigator.sendBeacon(SERVER, JSON.stringify({ action: 'demo_lead', payload:
+      { mobile: me.mobile, looked_at: Object.keys(jobs), screens: Object.keys(screens) } }));
+  });
+
+  /* The app on the screen hands its receipts over to this. */
   window.TX360Stage = {
-    ready: function (win) { app = win; mark(); },
-    paper: function (canvas) { print(canvas.toDataURL('image/png'), canvas.width, canvas.height); }
+    ready: function (win) {
+      app = win; mark();
+      if (me.mobile && Date.now() - me.at > 6 * 3600e3) { me.at = Date.now(); remember(); tell({ visit: true }); }
+    },
+    paper: function (canvas, bill) {
+      var sheet = { src: canvas.toDataURL('image/png'), w: canvas.width, h: canvas.height, bill: bill };
+      if (bill && !me.mobile) { hold(sheet); return; }
+      if (bill) { lastBill = bill.no; tell({ bill: bill }); }
+      print(sheet);
+    }
   };
 
-  function print(src, w, h) {
-    var feed = $('feed'), counter = $('counter');
-    if (printing) printing.cancel();
+  function load(sheet) {
+    var feed = $('feed');
+    if (printing) { printing.cancel(); printing = null; }
     feed.classList.remove('is-done');
-    var img = new Image(); img.src = src; img.width = w; img.height = h; img.alt = 'The bill you just made';
+    var img = new Image(); img.src = sheet.src; img.width = sheet.w; img.height = sheet.h; img.alt = 'The bill you just made';
     var paper = document.createElement('div'); paper.className = 'paper'; paper.appendChild(img);
     feed.textContent = ''; feed.appendChild(paper);
-    counter.classList.add('is-open', 'is-printing');
-    $('ask-title').textContent = 'That is your bill. Want this in your shop?';
-    var done = function () { printing = null; feed.classList.add('is-done'); feed.scrollTop = 0; counter.classList.remove('is-printing'); };
-    var tall = paper.getBoundingClientRect().height || 400;
-    if (calm || !paper.animate) { done(); return; }
-    /* Line by line, at the pace of a thermal head. */
-    var lines = Math.max(12, Math.round(tall / 15));
-    printing = paper.animate([{ transform: 'translateY(100%)' }, { transform: 'translateY(0)' }],
-      { duration: Math.min(1900, lines * 48), easing: 'steps(' + lines + ', end)' });
-    printing.onfinish = done;
+    $('counter').classList.add('is-open');
+    return paper;
   }
-  $('shut').onclick = function () { $('counter').classList.remove('is-open'); };
+
+  /* Line by line, at the pace of a thermal head. */
+  function run(paper, from, to, then) {
+    if (calm || !paper.animate) { paper.style.transform = 'translateY(' + to + 'px)'; then(); return; }
+    var lines = Math.max(4, Math.round((from - to) / 15));
+    printing = paper.animate([{ transform: 'translateY(' + from + 'px)' }, { transform: 'translateY(' + to + 'px)' }],
+      { duration: Math.min(1900, lines * 48), easing: 'steps(' + lines + ', end)', fill: 'forwards' });
+    printing.onfinish = then;
+  }
+
+  function print(sheet, already) {
+    var counter = $('counter');
+    counter.classList.remove('is-asking');
+    counter.classList.add('is-printing');
+    waiting = null;
+    var paper = load(sheet), tall = paper.getBoundingClientRect().height || 400;
+    run(paper, tall - (already || 0), 0, function () {
+      if (printing) { printing.cancel(); printing = null; }
+      paper.style.transform = '';
+      $('feed').classList.add('is-done'); $('feed').scrollTop = 0; counter.classList.remove('is-printing');
+    });
+  }
+
+  /* The first lines come out, and the rest waits for a number. */
+  var PEEK = 118;
+  function hold(sheet) {
+    waiting = sheet;
+    $('counter').classList.add('is-asking', 'is-printing');
+    $('num-err').textContent = '';
+    var paper = load(sheet), tall = paper.getBoundingClientRect().height || 400;
+    paper.style.transform = 'translateY(' + (tall - PEEK) + 'px)';
+    run(paper, tall, tall - PEEK, function () {});
+    if (!q.has('embed') && window.matchMedia && matchMedia('(pointer: fine)').matches) $('num').elements.mobile.focus({ preventScroll: true });
+  }
+
+  $('num').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var box = this.elements.mobile, digits = box.value.replace(/\D/g, '').replace(/^(0|91)(?=\d{10}$)/, '');
+    if (!/^[6-9]\d{9}$/.test(digits) || /^(\d)\1{9}$/.test(digits)) {
+      $('num-err').textContent = 'Enter your 10 digit mobile number.'; box.focus({ preventScroll: true }); return;
+    }
+    $('num-err').textContent = ''; box.blur();
+    me = { mobile: digits, at: Date.now() }; remember();
+    var sheet = waiting, shown = digits.slice(0, 5) + ' ' + digits.slice(5);
+    $('ask-title').textContent = 'Your copy goes to ' + shown + ' on WhatsApp';
+    $('ask-text').textContent = 'Want TX360 in your shop? Message us.';
+    if (sheet) {
+      lastBill = sheet.bill.no;
+      tell({ visit: true, bill: sheet.bill }).then(function (saved) {
+        if (saved) return;
+        /* Nothing was promised that will not happen. */
+        me = { mobile: '', at: 0 }; remember();
+        $('ask-title').textContent = 'We could not save your number';
+        $('ask-text').textContent = 'Message us and we will send your copy.';
+      });
+      print(sheet, PEEK);
+    }
+  });
+
+  $('wa').addEventListener('click', function () {
+    this.href = 'https://wa.me/' + WHATSAPP + '?text=' + encodeURIComponent('Hello ThermoX, I tried the TX360 demo and want it for my shop.'
+      + (lastBill ? '\nI made bill ' + lastBill + '.' : '') + '\nI looked at: ' + Object.keys(jobs).join(', '));
+    tell({ asked: true });
+  });
+
+  $('shut').onclick = function () {
+    $('counter').classList.remove('is-open', 'is-asking', 'is-printing');
+    if (!waiting) return;
+    waiting = null;
+    $('feed').innerHTML = '<div class="paper paper--idle"><b>Your bill prints here</b><p>Add a few items and take payment.</p></div>';
+  };
+
+  /* ---- mobile or computer ---- */
+  var PC = 1280;
+  function fit() {
+    var pc = root.classList.contains('is-pc'), frame = $('app').style, box = $('screen');
+    /* No room beside it for the printer: it comes up over the screen. */
+    root.classList.toggle('is-sheet', innerWidth < 860 || (pc && innerWidth < 1180));
+    if (!pc) { frame.width = frame.height = frame.transform = ''; return; }
+    var k = box.clientWidth / PC;
+    frame.width = PC + 'px'; frame.height = Math.ceil(box.clientHeight / k) + 'px'; frame.transform = 'scale(' + k + ')';
+  }
+  function view(which) {
+    root.classList.toggle('is-pc', which === 'pc');
+    all('[data-view]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.view === which); });
+    screens[which === 'pc' ? 'Computer' : 'Mobile'] = true; news = true;
+    fit();
+  }
+  all('[data-view]').forEach(function (b) { b.onclick = function () { view(b.dataset.view); }; });
+  window.addEventListener('resize', fit);
+  if (window.ResizeObserver) new ResizeObserver(fit).observe($('screen'));
+  view(q.get('view') === 'computer' ? 'pc' : 'mobile');
+
+  /* Android can turn itself: full screen first, then sideways. */
+  if (root.requestFullscreen && screen.orientation && screen.orientation.lock && matchMedia('(pointer: coarse)').matches) {
+    $('bigger').hidden = false; $('tip').textContent = 'This is how it looks on a computer.';
+    $('bigger').onclick = function () {
+      root.requestFullscreen().then(function () { return screen.orientation.lock('landscape'); })
+        .catch(function () { $('tip').textContent = 'Turn your phone sideways to see it bigger.'; $('bigger').hidden = true; });
+    };
+  }
 
   function mark() {
     if (!app) return;
@@ -198,7 +393,7 @@ a { color: inherit; }
       Array.prototype.forEach.call(document.querySelectorAll('.job'), function (b) {
         var on = b.dataset.go === here;
         b.setAttribute('aria-pressed', on);
-        if (on) tried[b.querySelector('b').textContent] = true;
+        if (on && !jobs[b.querySelector('b').textContent]) { jobs[b.querySelector('b').textContent] = true; news = true; }
       });
     };
     app.addEventListener('hashchange', show); show();
@@ -224,17 +419,6 @@ a { color: inherit; }
     var b = ev.target.closest('button'); if (!b || !app) return;
     Array.prototype.forEach.call($('say').children, function (x) { x.setAttribute('aria-pressed', x === b); });
     app.TX360Demo.lang(b.dataset.lang);
-  });
-
-  $('form').addEventListener('submit', function (ev) {
-    ev.preventDefault();
-    var name = this.elements.name.value.trim();
-    var digits = this.elements.mobile.value.replace(/\D/g, '').replace(/^(0|91)(?=\d{10}$)/, '');
-    if (!/^[6-9]\d{9}$/.test(digits)) { $('err').textContent = 'Enter your 10 digit mobile number.'; this.elements.mobile.focus(); return; }
-    $('err').textContent = '';
-    var text = 'Hello ThermoX, I tried the TX360 demo and want it for my shop.\n'
-      + (name ? 'Name: ' + name + '\n' : '') + 'Mobile: ' + digits + '\nI looked at: ' + Object.keys(tried).join(', ');
-    window.open('https://wa.me/' + WHATSAPP + '?text=' + encodeURIComponent(text), '_blank', 'noopener');
   });
 
   $('app').src = '../demo-app.html';

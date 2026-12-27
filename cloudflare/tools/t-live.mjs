@@ -36,10 +36,23 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* ---- the post office ---- */
 const mails = [];
+/* The same server stands in for WhatsApp: a message to one number is
+   taken, to any other it is refused the way Meta refuses. */
+const wrote = [];
 const post = http.createServer((req, res) => {
   let s = '';
   req.on('data', (d) => { s += d; });
-  req.on('end', () => { try { mails.push(JSON.parse(s)); } catch (e) { /* not mail */ } res.end('{}'); });
+  req.on('end', () => {
+    if (req.url.indexOf('/wa/') === 0) {
+      const m = JSON.parse(s);
+      wrote.push(Object.assign({ url: req.url, auth: req.headers.authorization }, m));
+      const good = m.to === '919811100001';
+      res.statusCode = good ? 200 : 400;
+      res.end(JSON.stringify(good ? { messages: [{ id: 'wamid.1' }] } : { error: { message: 'Not on WhatsApp' } }));
+      return;
+    }
+    try { mails.push(JSON.parse(s)); } catch (e) { /* not mail */ } res.end('{}');
+  });
 }).listen(MAIL_PORT, '127.0.0.1');
 
 /* ---- the Worker ---- */
@@ -47,7 +60,9 @@ let child = null;
 async function up() {
   const vars = { MAIL_KEY: 'x', MAIL_FROM: 'live@test.in',
                  MAIL_ENDPOINT: `http://127.0.0.1:${MAIL_PORT}/`,
-                 SUPER_ADMIN_EMAIL: ROOT_EMAIL, SUPER_ADMIN_PASS: ROOT_PASS };
+                 SUPER_ADMIN_EMAIL: ROOT_EMAIL, SUPER_ADMIN_PASS: ROOT_PASS,
+                 WHATSAPP_CLOUD_TOKEN: 'wa-token', WHATSAPP_PHONE_ID: '555',
+                 WHATSAPP_ENDPOINT: `http://127.0.0.1:${MAIL_PORT}/wa/` };
   const args = ['dev', path.join('tools', 'live-entry.js'), '--local', '--port', String(PORT),
                 '--ip', '127.0.0.1', '--persist-to', STATE];
   for (const k of Object.keys(vars)) args.push('--var', `${k}:${vars[k]}`);
@@ -109,6 +124,43 @@ async function open(name, n) {
 
 try {
   await up();
+
+  console.log('\n=== somebody prints a bill in the demo ===');
+  {
+    const bill = { no: 'INV/1', mode: 'CASH', total: 245, items: [{ name: 'Atta 5 kg', qty: 1, amount: 245 }] };
+    /* The way the page sends it when it is being closed: plain text, no
+       reply waited for. */
+    const leave = async (mobile) => {
+      const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain' },
+        body: JSON.stringify({ action: 'demo_lead', payload: { mobile, visit: true, screens: ['Computer'], bill } }) });
+      return { r, said: await r.json() };
+    };
+    const { r, said } = await leave('9811100001');
+    check('their number is taken with nobody signed in', said.ok === true, said);
+    check('and any website may send it', r.headers.get('access-control-allow-origin') === '*');
+    check('what is to be sent stays inside', JSON.stringify(said).indexOf('wa_send') === -1, said);
+    let mail = null;
+    for (let i = 0; i < 40 && !(mail && wrote.length); i++) { await wait(150); mail = mails.find((m) => /9811100001/.test(m.subject)); }
+    check('the owner is told by mail', !!mail && mail.to[0] === ROOT_EMAIL, mail && mail.to);
+    const sent = wrote[0] || {};
+    check('the copy goes out from the owner\'s WhatsApp number', sent.url === '/wa/555/messages' && sent.auth === 'Bearer wa-token'
+          && sent.to === '919811100001' && sent.template && sent.template.name === 'demo_bill', sent);
+    await leave('9811100002');
+    const root = await call('login', { email: ROOT_EMAIL, password: ROOT_PASS });
+    let seen = null;
+    for (let i = 0; i < 30; i++) {
+      await wait(200);
+      seen = await call('admin_leads_list', {}, root.data.session_token);
+      if (seen.ok && seen.data.leads.length === 2 && seen.data.leads.every((l) => l.wa_status !== 'SENDING')) break;
+    }
+    const by = (m) => (seen.data.leads.find((l) => l.mobile === '+91' + m) || {});
+    check('it is in the console, marked sent', by('9811100001').wa_status === 'SENT', by('9811100001'));
+    check('and one WhatsApp would not take says why', by('9811100002').wa_status === 'FAILED Not on WhatsApp', by('9811100002').wa_status);
+    const saved = await call('admin_lead_update', { lead_id: by('9811100001').lead_id, status: 'SOLD', note: '' }, root.data.session_token);
+    check('where it can be marked sold', saved.ok, saved);
+    check('nobody else can read the list', (await call('admin_leads_list', {})).ok === false);
+    check('or say a message was sent', (await call('demo_lead_sent', { lead_id: by('9811100002').lead_id, ok: true })).ok === false);
+  }
 
   console.log('\n=== two shops, two ids ===');
   const a = await open('Alpha', '31');
