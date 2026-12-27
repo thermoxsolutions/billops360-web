@@ -25,18 +25,19 @@ def button(text, href, cls='btn-primary', new=False):
 # share a background the second starts at 0, so the space is never doubled.
 GAP, HEAD, BODY = 'pt64 pb64', 'pt64 pb24', 'pt0 pb64'
 
+RULE = '<div class="s_hr pt32 pb24" data-snippet="s_hr" data-name="Separator"><hr class="w-100 mx-auto"/></div>'
 NAME = 'Thermo<font style="color: rgb(255, 0, 0);">X</font> Solutions'
 
 hero = lambda title, lead, small, buttons: section('s_text_image', 'Text - Image', GAP + ' o_cc o_cc1', f'''  <div class="container">
     <div class="row align-items-center">
-      <div class="col-lg-6 pt16 pb16 o_colored_level">
+      <div class="col-lg-7 pt16 pb16 o_colored_level">
         <p class="h4-fs"><strong>{NAME}</strong></p>
         <h1><span class="display-4-fs"><strong>{title}</strong></span></h1>
         <p class="lead">{lead}</p>
         <p>{buttons}</p>
         <p>{small}</p>
       </div>
-      <div class="col-lg-6 pt16 pb16 o_colored_level">
+      <div class="col-lg-5 pt16 pb16 o_colored_level">
         <img src="{{{{img:hero.webp}}}}" class="img img-fluid mx-auto d-block" alt="3 inch thermal printer with a printed bill, beside TX360 on a phone" loading="eager"/>
       </div>
     </div>
@@ -108,14 +109,15 @@ def goods(image, name, note, price, href, cols='col-6 col-lg-3', high=190):
 
 around = section('s_three_columns', 'Columns', BODY + ' o_cc o_cc1', f'''  <div class="container">
     <div class="row">
-{goods(3, 'Barcode scanners', 'Read codes on packets and on phone screens', 'from ₹2,000', '/shop/category/scanner-3')}
+{goods(3, 'Barcode scanners', 'Barcodes and QR codes', 'from ₹2,000', '/shop/category/scanner-3')}
 {goods(6, 'Cash drawers', 'Steel, with a lock and a coin tray', 'from ₹3,500', '/shop/category/cash-drawer-2')}
-{goods(4, 'Barcode label printer', '2 inch stickers for your own price labels', '₹8,500', '/shop/barcode-label-printer-gs2208d-4')}
+{goods(4, 'Barcode label printer', '2 inch price stickers', '₹8,500', '/shop/barcode-label-printer-gs2208d-4')}
 {goods(35, 'Paper rolls', '2 inch and 3 inch', 'from ₹599', '/shop?search=paper%20roll')}
     </div>
-    <div class="row align-items-center border-top mt-4">
-      <div class="col-lg-8 pt24 pb0 o_colored_level"><p class="mb-0"><strong>Want a billing machine that works on its own?</strong><br/>We supply WeP billing machines too. They store your items, print GST bills and give a report at the end of the day.</p></div>
-      <div class="col-lg-4 pt24 pb0 text-lg-end o_colored_level"><p class="mb-0">{button('Ask for today’s price', wa('Hello ThermoX, please send me the models and prices of WeP billing machines.'), 'btn-outline-primary', True)}</p></div>
+    {RULE}
+    <div class="row align-items-center">
+      <div class="col-lg-8 o_colored_level"><p class="mb-0"><strong>Want a billing machine that works on its own?</strong><br/>We supply WeP billing machines too. They store your items, print GST bills and give a report at the end of the day.</p></div>
+      <div class="col-lg-4 pt16 pb0 text-lg-end o_colored_level"><p class="mb-0">{button('Ask for today’s price', wa('Hello ThermoX, please send me the models and prices of WeP billing machines.'), 'btn-outline-primary', True)}</p></div>
     </div>
   </div>''', ' data-vxml="001" data-vcss="001"')
 
@@ -123,7 +125,7 @@ JOBS = [('fa-shopping-basket', 'Retail and kirana', 'Barcode billing, stock and 
         ('fa-cutlery', 'Dine-in', 'Tables, KOT to the kitchen, split bills'),
         ('fa-shopping-bag', 'Takeaway', 'Token numbers for counter orders'),
         ('fa-motorcycle', 'Home delivery', 'Address, rider and delivery charge'),
-        ('fa-pencil-square-o', 'Order taking', 'Waiters take orders on their own phones'),
+        ('fa-pencil-square-o', 'Order taking', 'Waiters order on their own phones'),
         ('fa-bus', 'Bus ticketing', 'Seats, routes and printed tickets'),
         ('fa-car', 'Parking', 'Entry slip, hourly charge, exit gate'),
         ('fa-whatsapp', 'Bills on WhatsApp', 'Send the bill straight to the customer')]
@@ -153,9 +155,9 @@ def tabs():
         on = i == 1
         nav += f'''<li class="nav-item" role="presentation"><a class="nav-link{' active' if on else ''}" id="nav_tabs_link_36{i}" data-bs-toggle="tab" href="#nav_tabs_content_36{i}" role="tab" aria-controls="nav_tabs_content_36{i}" aria-selected="{'true' if on else 'false'}">{name}</a></li>'''
         panes += f'''<div class="tab-pane fade{' show active' if on else ''}" id="nav_tabs_content_36{i}" role="tabpanel" aria-labelledby="nav_tabs_link_36{i}"><div class="oe_structure oe_empty">
-          <section class="s_text_image pt16 pb16 o_colored_level" data-snippet="s_image_text" data-name="Image - Text"><div class="container"><div class="row align-items-center">
-            <div class="col-lg-7 pt16 pb16 o_colored_level"><img src="{{{{img:{img}}}}}" class="img img-fluid mx-auto d-block" alt="{alt}" loading="lazy"/></div>
-            <div class="col-lg-5 pt16 pb16 o_colored_level"><h3><strong>{head}</strong></h3><ul>{''.join(f'<li><p>{p}</p></li>' for p in points)}</ul></div>
+          <section class="s_text_image pt32 pb0 o_colored_level" data-snippet="s_image_text" data-name="Image - Text"><div class="container"><div class="row align-items-center">
+            <div class="col-lg-7 o_colored_level"><img src="{{{{img:{img}}}}}" class="img img-fluid mx-auto d-block" alt="{alt}" loading="lazy"/></div>
+            <div class="col-lg-5 pt16 pb0 o_colored_level"><h3><strong>{head}</strong></h3><ul>{''.join(f'<li><p>{p}</p></li>' for p in points)}</ul></div>
           </div></div></section></div></div>'''
     return section('s_title', 'Title', HEAD + ' o_cc o_cc2', '''  <div class="container s_allow_columns">
     <h2><strong>What TX360 does in your shop</strong></h2>
@@ -168,7 +170,7 @@ def tabs():
   </div>''', ' data-vcss="002" data-vxml="002"')
 
 def plan(name, note, price, href, ask, best=False):
-    return f'''        <div class="row align-items-center border-top">
+    return f'''        <div class="row mx-0 align-items-center border-top">
           <div class="col-6 col-lg-5 pt16 pb16"><span class="h4-fs"><strong>{name}</strong></span><br/>{note}</div>
           <div class="col-6 col-lg-3 pt16 pb16" style="text-align:right"><span class="h3-fs"><strong>{price}</strong></span></div>
           <div class="col-12 col-lg-4 pb16 pt16" style="text-align:right">{button('Buy now', href, 'btn-primary' if best else 'btn-outline-primary')}</div>
@@ -220,14 +222,15 @@ spares = section('s_text_block', 'Text', HEAD + ' o_cc o_cc1', f'''  <div class=
     <div class="row">
 {SPARES}
     </div>
-    <div class="row align-items-center border-top mt-4">
-      <div class="col-lg-8 pt24 pb0 o_colored_level"><p class="mb-0"><strong>Not sure which part it is?</strong><br/>Send a photo of the machine and the broken piece. We will tell you the part and the price.</p></div>
-      <div class="col-lg-4 pt24 pb0 text-lg-end o_colored_level"><p class="mb-0">{button('Send a photo on WhatsApp', wa('Hello ThermoX, I need a spare part. I am sending a photo.'), 'btn-outline-primary', True)}</p></div>
+    {RULE}
+    <div class="row align-items-center">
+      <div class="col-lg-8 o_colored_level"><p class="mb-0"><strong>Not sure which part it is?</strong><br/>Send a photo of the machine and the broken piece. We will tell you the part and the price.</p></div>
+      <div class="col-lg-4 pt16 pb0 text-lg-end o_colored_level"><p class="mb-0">{button('Send a photo on WhatsApp', wa('Hello ThermoX, I need a spare part. I am sending a photo.'), 'btn-outline-primary', True)}</p></div>
     </div>
   </div>''', ' data-vxml="001" data-vcss="001"')
 
 # Odoo fills this one from the shop itself, so a new product shows up on its own.
-latest = f'''<section data-snippet="s_dynamic_snippet_products" class="s_dynamic_snippet_products s_dynamic s_dynamic_empty o_colored_level {GAP} o_cc o_cc2 s_product_product_borderless_1 o_dynamic_snippet_empty" data-custom-template-data="{{}}" data-name="Products" data-product-category-id="all" data-show-variants="true" data-number-of-records="12" data-filter-id="3" data-template-key="website_sale.dynamic_filter_template_product_product_borderless_1" data-carousel-interval="5000" data-number-of-elements="4" data-number-of-elements-small-devices="1">
+latest = f'''<section data-snippet="s_dynamic_snippet_products" class="s_dynamic_snippet_products s_dynamic s_dynamic_empty o_colored_level {GAP} o_cc o_cc2 s_product_product_borderless_1 o_dynamic_snippet_empty" data-custom-template-data="{{}}" data-name="Products" data-product-category-id="all" data-show-variants="true" data-number-of-records="8" data-filter-id="1" data-template-key="website_sale.dynamic_filter_template_product_product_borderless_1" data-carousel-interval="5000" data-number-of-elements="4" data-number-of-elements-small-devices="1">
   <div class="container"><div class="row s_nb_column_fixed">
     <section class="s_dynamic_snippet_title oe_unremovable oe_unmovable d-flex flex-column flex-md-row mb-lg-0 pb-3 pb-md-0 o_colored_level justify-content-between">
       <div><h2><strong>New in the shop</strong></h2></div>
