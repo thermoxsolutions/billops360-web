@@ -156,7 +156,7 @@ def tabs():
         nav += f'''<li class="nav-item" role="presentation"><a class="nav-link{' active' if on else ''}" id="nav_tabs_link_36{i}" data-bs-toggle="tab" href="#nav_tabs_content_36{i}" role="tab" aria-controls="nav_tabs_content_36{i}" aria-selected="{'true' if on else 'false'}">{name}</a></li>'''
         panes += f'''<div class="tab-pane fade{' show active' if on else ''}" id="nav_tabs_content_36{i}" role="tabpanel" aria-labelledby="nav_tabs_link_36{i}"><div class="oe_structure oe_empty">
           <section class="s_text_image pt32 pb0 o_colored_level" data-snippet="s_image_text" data-name="Image - Text"><div class="container"><div class="row align-items-center">
-            <div class="col-lg-7 o_colored_level"><img src="{{{{img:{img}}}}}" class="img img-fluid mx-auto d-block" alt="{alt}" loading="lazy"/></div>
+            <div class="col-lg-7 o_colored_level"><img src="{{{{img:{img}}}}}" class="img img-fluid mx-auto d-block" style="width:75%" alt="{alt}" loading="lazy"/></div>
             <div class="col-lg-5 pt16 pb0 o_colored_level"><h3><strong>{head}</strong></h3><ul>{''.join(f'<li><p>{p}</p></li>' for p in points)}</ul></div>
           </div></div></section></div></div>'''
     return section('s_title', 'Title', HEAD + ' o_cc o_cc2', '''  <div class="container s_allow_columns">
@@ -323,7 +323,7 @@ place = f'''<section class="s_map pt152 pb152" data-map-type="m" data-map-zoom="
 </section>
 '''
 
-home = (hero('Everything for your billing counter',
+home = (hero('Everything your billing counter needs',
              'Printers and scanners, the billing software that runs them, and the spare parts that keep old machines going.',
              'We send across India in 4 to 7 working days. Returns within 7 days.',
              button('Visit the shop', '/shop', 'btn-primary btn-lg') + ' ' + button('Try the billing software', '#demo', 'btn-outline-primary btn-lg'))
