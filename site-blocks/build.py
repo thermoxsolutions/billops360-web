@@ -326,7 +326,7 @@ place = f'''<section class="s_map pt152 pb152" data-map-type="m" data-map-zoom="
 '''
 
 home = (hero('Everything your billing counter needs',
-             'Printers and scanners, the billing software that runs them, and the spare parts that keep old machines going.',
+             'Thermal printers and barcode scanners, the billing software that works with them, and spare parts for old billing machines.',
              'We send across India in 4 to 7 working days. Returns within 7 days.',
              button('Visit the shop', '/shop', 'btn-primary btn-lg') + ' ' + button('Try the billing software', '#demo', 'btn-outline-primary btn-lg'))
         + doors + printers + around + demo() + jobs + tabs() + plans + spares + latest + photos + why + brands + faq() + bye + place)
