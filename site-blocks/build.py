@@ -19,7 +19,8 @@ def anchor(name):
     return f' id="{name}" data-anchor="true"'
 
 def button(text, href, cls='btn-primary', new=False):
-    return f'<a href="{href}" class="btn {cls}"' + (' target="_blank"' if new else '') + f'>{text}</a>'
+    # The margin keeps two buttons apart when a phone stacks them.
+    return f'<a href="{href}" class="btn {cls} mb-2"' + (' target="_blank"' if new else '') + f'>{text}</a>'
 
 # One gap for the whole page: 64 above and below a section. Where two blocks
 # share a background the second starts at 0, so the space is never doubled.
@@ -70,6 +71,7 @@ def demo():
     <h2 style="text-align:center"><strong>Billing software you can try right here</strong></h2>
     <p class="lead" style="text-align:center">This is the real TX360 with a demo shop in it. Tap a few items, take payment, and watch the bill print.</p>
     <p style="text-align:center">{button('Open the demo full screen', DEMO, 'btn-primary', True)}</p>
+    <p class="d-lg-none mb-0" style="text-align:center"><a href="{DEMO}" target="_blank"><img src="{{{{img:tab-shop.webp}}}}" class="img img-fluid mx-auto d-block" style="width:85%" alt="TX360 billing counter and payment on a phone" loading="lazy"/></a></p>
   </div>''', anchor('demo'))
     embed = section('s_embed_code', 'Embed Code', 'text-center ' + BODY + ' o_cc o_cc5', f'''  <template class="s_embed_code_saved">{frame}</template>
   <div class="s_embed_code_embedded container o_not_editable">{frame}</div>''')
@@ -217,7 +219,7 @@ spares = section('s_text_block', 'Text', HEAD + ' o_cc o_cc1', f'''  <div class=
       </div>
       <div class="col-lg-5 pt16 pb0 text-lg-end o_colored_level"><p class="mb-0">{button('See all spare parts', '/shop/category/wep-spare-parts-6')}</p></div>
     </div>
-    <p class="mb-0 pt16">{' '.join(button(n, '/shop?search=' + q, 'btn-outline-primary mb-2') for n, q in MACHINES)}</p>
+    <p class="mb-0 pt16">{' '.join(button(n, '/shop?search=' + q, 'btn-outline-primary') for n, q in MACHINES)}</p>
   </div>''', anchor('spares')) + section('s_three_columns', 'Columns', BODY + ' o_cc o_cc1', f'''  <div class="container">
     <div class="row">
 {SPARES}
