@@ -137,7 +137,9 @@ jobs:
           # and so on, so read every one of them, not just the first.
           work=$(mktemp -d)
           unzip -o -q "$apk" 'classes*.dex' -d "$work"
-          ls "$work"/*.dex | while read -r d; do strings "$d"; done > "$work/syms"
+          ls "$work"/*.dex | while read -r d; do strings "$d"; done | tr -d '\t' > "$work/syms"
+          # A name nine letters long has its length written in front of it as
+          # the byte 9, which is a tab, and strings keeps tabs.
 
           for cls in MainActivity BtBridge AppBridge FileShare; do
             grep -q "com/thermoxsolutions/billops360/$cls" "$work/syms" \
