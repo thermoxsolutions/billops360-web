@@ -209,49 +209,28 @@ export class Tenant extends DurableObject {
         });
       } catch (err) { /* a failed webhook must not fail the bill */ }
     }
-    /*
-     * The verification code, actually sent.
-     *
-     * MailApp here only pushed each message onto an array, and this
-     * loop then skipped every one of them because MAIL_ENDPOINT was
-     * never set - so a sign-up asked for a code that was written to a
-     * variable and dropped. Nobody could finish opening an account,
-     * and nothing said why.
-     *
-     * The shape the handlers build is Apps Script's, which no provider
-     * accepts, so it is translated here. Resend is the default because
-     * it is one POST and nothing else; any provider taking the same
-     * JSON works by setting MAIL_ENDPOINT.
-     */
-    for (const msg of mails) {
-      const key = this.env.MAIL_KEY;
-      const from = this.env.MAIL_FROM;
-      if (!key || !from) {
-        /* Loud, not silent: this is the difference between a shop that
-           can open an account and one that cannot. */
-        console.error('MAIL NOT SENT - set MAIL_KEY and MAIL_FROM on the Worker.',
-                      JSON.stringify({ to: msg.to, subject: msg.subject }));
-        continue;
-      }
-      try {
-        const res = await fetch(this.env.MAIL_ENDPOINT || 'https://api.resend.com/emails', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
-          body: JSON.stringify({
-            from,
-            to: [msg.to],
-            subject: msg.subject,
-            html: msg.htmlBody || msg.body || '',
-            text: msg.body || ''
-          })
-        });
-        if (!res.ok) {
-          console.error('MAIL REFUSED ' + res.status + ' ' + (await res.text()).slice(0, 300));
-        }
-      } catch (err) {
-        console.error('MAIL FAILED ' + (err && err.message));
-      }
-    }
+    await postMail(this.env, mails);
+  }
+
+  /**
+   * What has to happen once a day whether or not the shop opens: a plan
+   * that has run out is marked so, the owner is written to before and
+   * after, lapsed parking passes are closed.
+   *
+   * There is no Apps Script trigger here to do it, and until this was
+   * written nothing did - no owner was ever told that a plan was ending.
+   */
+  async nightly() {
+    this.prepare();
+    const outbox = [];
+    const mails = [];
+    installShims(globalThis, {
+      props: this.props(), cache: this.cache || (this.cache = new Map()), mails, outbox
+    });
+    backend.__bindDb(this.db());
+    const did = backend.dailyMaintenance();
+    await this.flush(outbox, mails);
+    return { expired: did.expired, warned: did.warned, follow_up: did.follow_up, errors: did.errors };
   }
 
   /**
@@ -416,6 +395,53 @@ export class Tenant extends DurableObject {
       out[tab] = backend.Repo_('x', backend.MASTER_SCHEMA).count(tab);
     }
     return out;
+  }
+}
+
+/** Hands each letter to the mail provider. One that is refused is said out loud in the log. */
+async function postMail(env, mails) {
+  /*
+   * The verification code, actually sent.
+   *
+   * MailApp here only pushed each message onto an array, and this
+   * loop then skipped every one of them because MAIL_ENDPOINT was
+   * never set - so a sign-up asked for a code that was written to a
+   * variable and dropped. Nobody could finish opening an account,
+   * and nothing said why.
+   *
+   * The shape the handlers build is Apps Script's, which no provider
+   * accepts, so it is translated here. Resend is the default because
+   * it is one POST and nothing else; any provider taking the same
+   * JSON works by setting MAIL_ENDPOINT.
+   */
+  for (const msg of mails) {
+    const key = env.MAIL_KEY;
+    const from = env.MAIL_FROM;
+    if (!key || !from) {
+      /* Loud, not silent: this is the difference between a shop that
+         can open an account and one that cannot. */
+      console.error('MAIL NOT SENT - set MAIL_KEY and MAIL_FROM on the Worker.',
+                    JSON.stringify({ to: msg.to, subject: msg.subject }));
+      continue;
+    }
+    try {
+      const res = await fetch(env.MAIL_ENDPOINT || 'https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+        body: JSON.stringify({
+          from,
+          to: [msg.to],
+          subject: msg.subject,
+          html: msg.htmlBody || msg.body || '',
+          text: msg.body || ''
+        })
+      });
+      if (!res.ok) {
+        console.error('MAIL REFUSED ' + res.status + ' ' + (await res.text()).slice(0, 300));
+      }
+    } catch (err) {
+      console.error('MAIL FAILED ' + (err && err.message));
+    }
   }
 }
 
@@ -670,7 +696,70 @@ function sameSecret(a, b) {
   return diff === 0;
 }
 
+/* ----------------------------------------------------------------------
+ * The morning round
+ *
+ * Every shop is visited once a day. A shop that fails does not stop the
+ * ones after it, and shops are asked a few at a time so a long list does
+ * not open hundreds of objects at the same moment.
+ * -------------------------------------------------------------------- */
+const VISITED_AT_ONCE = 10;
+const STAGES = [7, 3, 1, 0, -1, -7, -15];
+
+export async function morningRound(env) {
+  const ids = (await dir(env).tenants()).filter((id) => id && id !== ADMIN_TENANT);
+  const followUp = [];
+  const failed = [];
+  let warned = 0;
+  for (let i = 0; i < ids.length; i += VISITED_AT_ONCE) {
+    await Promise.all(ids.slice(i, i + VISITED_AT_ONCE).map(async (id) => {
+      try {
+        const did = await env.TENANT.get(env.TENANT.idFromName(id), HOME).nightly();
+        warned += did.warned || 0;
+        followUp.push(...(did.follow_up || []));
+        if (did.errors && did.errors.length) failed.push(...did.errors);
+      } catch (err) {
+        failed.push(id + ': ' + String(err && err.message));
+      }
+    }));
+  }
+  if (failed.length) console.error('MORNING ROUND', JSON.stringify(failed).slice(0, 2000));
+
+  followUp.sort((a, b) => a.days - b.days);
+  /* Written on the mornings something has changed, not every morning the
+     same names are still on the list. */
+  if (followUp.some((r) => STAGES.includes(r.days)) && env.SUPER_ADMIN_EMAIL) {
+    await postMail(env, [followUpLetter(env.SUPER_ADMIN_EMAIL, followUp)]);
+  }
+  return { shops: ids.length, warned, follow_up: followUp.length, failed };
+}
+
+/** The list the owner of TX360 gets: who to talk to about a renewal today. */
+function followUpLetter(to, rows) {
+  const safe = (v) => String(v === undefined || v === null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const said = (d) => (d < 0 ? 'ended ' + (-d) + (d === -1 ? ' day ago' : ' days ago')
+    : (d === 0 ? 'ends today' : 'ends in ' + d + (d === 1 ? ' day' : ' days')));
+  const cell = 'padding:9px 10px;border-bottom:1px solid #e5e7eb;text-align:left';
+  const html = '<div style="font-family:Segoe UI,Roboto,Arial,sans-serif;max-width:600px;margin:0 auto;color:#1f2937">'
+    + '<p style="font-size:15px">These shops have a plan that is ending or has just ended. '
+    + 'Each owner has been written to; a call or a WhatsApp from you usually settles it.</p>'
+    + '<table style="border-collapse:collapse;width:100%;font-size:14px"><tr>'
+    + ['Shop', 'Shop ID', 'Plan', 'When'].map((h) => '<th style="' + cell + '">' + h + '</th>').join('') + '</tr>'
+    + rows.map((r) => '<tr>' + [r.business_name, r.tenant_id, r.plan_code, said(r.days)]
+      .map((v) => '<td style="' + cell + '">' + safe(v) + '</td>').join('') + '</tr>').join('')
+    + '</table><p style="font-size:14px">Numbers and a ready WhatsApp message are in the console, '
+    + 'under Overview, Renewals to follow up.</p></div>';
+  const n = rows.length;
+  return { to, subject: 'TX360 renewals to follow up: ' + n + (n === 1 ? ' shop' : ' shops'),
+           htmlBody: html, body: rows.map((r) => r.business_name + ' (' + r.tenant_id + ') ' + said(r.days)).join('\n') };
+}
+
 export default {
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(morningRound(env));
+  },
+
   async fetch(request, env, ctx) {
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: JSON_HEADERS });

@@ -3532,3 +3532,14 @@ body::before {
 .lead__no { font-size: 1.3rem; font-variant-numeric: tabular-nums; margin-right: auto; }
 .lead__act { display: grid; grid-template-columns: auto auto minmax(150px, 190px) minmax(0, 1fr); gap: var(--sp-2); margin-top: var(--sp-3); }
 @media (max-width: 720px) { .lead__act { grid-template-columns: 1fr 1fr; } }
+
+/* The plans a shop can pay for. */
+.planpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--sp-3); }
+.planpick__one {
+  border: 1px solid var(--border); border-radius: var(--radius); padding: var(--sp-4);
+  display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0;
+}
+.planpick__one.is-mine { border-color: var(--accent); }
+.planpick__top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.planpick__price { font-size: 1.6rem; font-weight: 700; line-height: 1.25; }
+.planpick__has { flex: 1; font-size: .84rem; margin-bottom: var(--sp-3); }

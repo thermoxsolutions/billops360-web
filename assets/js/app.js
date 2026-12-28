@@ -419,33 +419,37 @@ function accessBanner() {
                    text: access.message || tr('This account is suspended. Please contact the billing team.') }),
       can('ticket_create') ? el('button', {
         class: 'btn btn--sm', text: tr('Support ticket'),
-        onClick: () => go('SETTINGS', { tab: 'support' })
+        onClick: () => go('SETTINGS', { section: 'support' })
       }) : null
     ]);
   }
+
+  const renew = (label) => (can('checkout_start') ? el('button', {
+    class: 'btn btn--sm btn--primary', text: label,
+    onClick: () => go('SETTINGS', { section: 'plan' })
+  }) : null);
 
   if (access.can_write === false) {
     return el('div', { class: 'banner banner--err' }, [
       el('span', { class: 'banner__text',
-                   text: access.message || tr('Your trial has ended. New bills cannot be created - reading and exporting your old data still works.') }),
-      can('token_redeem') ? el('button', {
-        class: 'btn btn--sm btn--primary', text: tr('Redeem token'),
-        onClick: () => go('SETTINGS', { tab: 'billing' })
-      }) : null
+                   text: access.message ? tr(access.message)
+                     : tr('Your plan has ended. New bills are paused until you renew. All your data is safe.') }),
+      renew(access.is_trial || access.reason === 'TRIAL_EXPIRED' ? tr('Choose a plan') : tr('Renew now'))
     ]);
   }
 
+  /* A paid plan is announced as well as a trial. It used to run out with
+     nothing said, and the first a shop heard of it was a bill refused. */
   const days = Number(access.days_left);
-  if (access.is_trial && Number.isFinite(days) && days <= 7) {
+  if (access.valid_until && Number.isFinite(days) && days <= 7) {
+    const trial = access.is_trial;
     return el('div', { class: 'banner banner--warn' }, [
       el('span', { class: 'banner__text',
                    text: days <= 0
-                     ? tr('Your trial ends today.')
-                     : tr('{n} days left in your trial.', { n: days }) }),
-      can('token_redeem') ? el('button', {
-        class: 'btn btn--sm', text: tr('Activate a plan'),
-        onClick: () => go('SETTINGS', { tab: 'billing' })
-      }) : null
+                     ? (trial ? tr('Your trial ends today.') : tr('Your plan ends today. Renew it and billing does not stop.'))
+                     : (trial ? tr('{n} days left in your trial.', { n: days })
+                       : tr('{n} days left in your plan. Renew it and billing does not stop.', { n: days })) }),
+      renew(trial ? tr('Choose a plan') : tr('Renew now'))
     ]);
   }
 

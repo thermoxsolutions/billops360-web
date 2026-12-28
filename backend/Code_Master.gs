@@ -465,9 +465,9 @@ function evaluateTenantAccess_(tenant) {
     access.reason = (status === TENANT_STATUS.TRIAL || !paidUntil) ? 'TRIAL_EXPIRED' : 'SUBSCRIPTION_EXPIRED';
     access.days_left = 0;
     access.message = (access.reason === 'TRIAL_EXPIRED')
-      ? 'Your 30-day free trial has ended. New bills, KOTs and parking tickets are paused. ' +
-        'Redeem a token or request renewal to continue — all old data stays accessible.'
-      : 'Your subscription has expired. New billing is paused until you renew.';
+      ? 'Your free trial has ended. New bills, KOTs and parking tickets are paused until you choose a plan. ' +
+        'All your data is safe.'
+      : 'Your plan has ended. New bills are paused until you renew. All your data is safe.';
     access.renewal_banner = access.message;
     return access;
   }
@@ -1805,6 +1805,10 @@ function api_checkoutStart_(payload, ctx) {
   if (!plan || !bool_(plan.is_active)) {
     throw appError_(CODE.VALIDATION_ERROR, 'That plan is not available.');
   }
+  /* The trial is given once, at sign-up, and never bought again. */
+  if (num_(plan.price_inr) <= 0) {
+    throw appError_(CODE.VALIDATION_ERROR, 'The free trial cannot be taken again. Choose a paid plan.');
+  }
   var orderId = 'ORD-' + compactStamp_(ctx.now) + '-' + randomHex_(4).toUpperCase();
   var order = {
     order_id: orderId,
@@ -1824,7 +1828,13 @@ function api_checkoutStart_(payload, ctx) {
     upi_intent: 'upi://pay?pa=demo@upi&pn=' + encodeURIComponent(APP.NAME) +
                 '&tr=' + orderId + '&am=' + num_(plan.price_inr) + '&cu=INR'
   };
-  cachePut_(cacheKey_('order', orderId), order, 1800);
+  repo.append(MT.CHECKOUTS, {
+    order_id: orderId, tenant_id: ctx.tenant_id, plan_code: order.plan_code,
+    plan_name: order.plan_name, amount_inr: order.amount_inr,
+    duration_days: order.duration_days, provider: order.provider,
+    gateway_order_id: '', status: 'OPEN', payment_id: '', result_json: '',
+    created_by: str_(ctx.session && ctx.session.user_id), created_at: order.created_at, paid_at: ''
+  });
   return ok_({
     order: order,
     /* The publishable half of the key pair. It is meant to be in the
@@ -1845,21 +1855,56 @@ function api_checkoutStart_(payload, ctx) {
  */
 function api_checkoutAttachOrder_(payload, ctx) {
   requireFields_(payload, ['order_id', 'gateway_order_id']);
-  var key = cacheKey_('order', str_(payload.order_id));
-  var order = cacheGet_(key);
-  if (!order || order.tenant_id !== ctx.tenant_id) {
+  var order = checkoutOrder_(payload.order_id);
+  if (!order || str_(order.tenant_id) !== ctx.tenant_id || str_(order.status) === 'PAID') {
     throw appError_(CODE.VALIDATION_ERROR, 'This checkout session has expired. Please start again.');
   }
-  order.gateway_order_id = str_(payload.gateway_order_id);
-  cachePut_(key, order, 1800);
-  return ok_({ order_id: order.order_id, gateway_order_id: order.gateway_order_id });
+  /* Once, and by whoever got here first - which is the server, before the
+     browser has even heard of the order. Changing it later would let a
+     signature from an old payment be shown again for a new plan. */
+  if (str_(order.gateway_order_id)) {
+    throw appError_(CODE.VALIDATION_ERROR, 'This checkout session has expired. Please start again.');
+  }
+  Repo_Master().updateRow(MT.CHECKOUTS, order._row,
+    { gateway_order_id: str_(payload.gateway_order_id) });
+  return ok_({ order_id: order.order_id, gateway_order_id: str_(payload.gateway_order_id) });
+}
+
+/** The order as it was written down when the checkout started. */
+function checkoutOrder_(orderId) {
+  return Repo_Master().findOne(MT.CHECKOUTS, 'order_id', str_(orderId));
+}
+
+/**
+ * Turns the plan on and marks the order paid, in that order and once.
+ *
+ * The browser and the gateway both report the same payment, in either
+ * order and sometimes seconds apart. Whichever comes second is given the
+ * answer the first one got, so nobody is granted the days twice and
+ * nobody who has paid is told that something went wrong.
+ */
+function settleCheckout_(order, args) {
+  if (str_(order.status) === 'PAID') return jsonParse_(order.result_json, {}) || {};
+  /* One payment buys one plan. */
+  var payment = str_(args.payment_id);
+  if (payment && Repo_Master().query(MT.CHECKOUTS, function (o) {
+    return str_(o.payment_id) === payment && str_(o.status) === 'PAID';
+  }, 1).length) {
+    throw appError_(CODE.UNAUTHORIZED, 'This payment has already been used.');
+  }
+  var result = verifyPaymentAndActivate_(args);
+  Repo_Master().updateRow(MT.CHECKOUTS, order._row, {
+    status: 'PAID', payment_id: str_(args.payment_id), paid_at: nowIso_(),
+    result_json: jsonString_(result)
+  });
+  return result;
 }
 
 /** ACTION checkout_confirm — dummy "payment captured" callback. */
 function api_checkoutConfirm_(payload, ctx) {
   requireFields_(payload, ['order_id']);
-  var order = cacheGet_(cacheKey_('order', str_(payload.order_id)));
-  if (!order || order.tenant_id !== ctx.tenant_id) {
+  var order = checkoutOrder_(payload.order_id);
+  if (!order || str_(order.tenant_id) !== ctx.tenant_id) {
     throw appError_(CODE.VALIDATION_ERROR, 'This checkout session has expired. Please start again.');
   }
   /* Razorpay's checkout hands back three fields with its own names.
@@ -1867,18 +1912,24 @@ function api_checkoutConfirm_(payload, ctx) {
      with, never by what the browser claims - a page that sends
      provider DUMMY on a real order would otherwise skip the check. */
   var provider = str_(order.provider).toUpperCase() || 'DUMMY';
-  var result = verifyPaymentAndActivate_({
+  /* A simulated order made before the gateway was set up must not turn a
+     plan on for nothing after it. */
+  if (provider === 'DUMMY' && str_(order.status) !== 'PAID' && str_(prop_('RAZORPAY_KEY_ID'))) {
+    throw appError_(CODE.VALIDATION_ERROR, 'This checkout session has expired. Please start again.');
+  }
+  var result = settleCheckout_(order, {
     tenant_id: ctx.tenant_id,
     plan_code: order.plan_code,
     order_id: order.order_id,
-    gateway_order_id: str_(payload.razorpay_order_id) || str_(order.gateway_order_id),
+    /* The one written down with our order. What the browser sends is only
+       used to look it up, never to decide what was paid for. */
+    gateway_order_id: str_(order.gateway_order_id),
     payment_id: str_(payload.razorpay_payment_id) || str_(payload.payment_id)
                 || (provider === 'DUMMY' ? 'DUMMY-' + randomHex_(6).toUpperCase() : ''),
     provider: provider,
     signature: str_(payload.razorpay_signature) || str_(payload.signature),
     user_id: ctx.session.user_id
   });
-  cacheDrop_(cacheKey_('order', order.order_id));
   return ok_(result, {}, 'Plan activated. Billing is live again.');
 }
 
@@ -1898,10 +1949,10 @@ function api_checkoutConfirm_(payload, ctx) {
  */
 function api_checkoutWebhook_(payload, ctx) {
   requireFields_(payload, ['order_id', 'payment_id']);
-  var order = cacheGet_(cacheKey_('order', str_(payload.order_id)));
-  if (!order) {
-    /* Already activated, or long expired. Either way there is nothing
-       to do and the gateway should stop retrying. */
+  var order = checkoutOrder_(payload.order_id);
+  if (!order || str_(order.status) === 'PAID') {
+    /* Already activated, or an order this shop never made. Either way
+       there is nothing to do and the gateway should stop retrying. */
     return ok_({ already_done: true }, {}, 'Nothing is waiting on this order.');
   }
 
@@ -1912,7 +1963,7 @@ function api_checkoutWebhook_(payload, ctx) {
       'The amount paid is less than the plan costs.');
   }
 
-  var result = verifyPaymentAndActivate_({
+  var result = settleCheckout_(order, {
     tenant_id: order.tenant_id,
     plan_code: order.plan_code,
     order_id: order.order_id,
@@ -1922,10 +1973,9 @@ function api_checkoutWebhook_(payload, ctx) {
        the webhook secret. Checking a per-payment signature here as
        well would mean checking one the webhook never carries. */
     provider: 'RAZORPAY_WEBHOOK',
-    user_id: str_(order.user_id),
+    user_id: str_(order.created_by),
     plan_name: str_(order.plan_name)
   });
-  cacheDrop_(cacheKey_('order', order.order_id));
   return ok_(result, {}, 'Payment received. The plan is live.');
 }
 
@@ -2358,6 +2408,7 @@ function api_adminOverview_(payload, ctx) {
   var buckets = { total: tenants.length, active: 0, trial: 0, expiring_7d: 0,
                   expired: 0, suspended: 0 };
   var expiring = [];
+  var lapsed = [];
 
   for (var i = 0; i < tenants.length; i++) {
     var a = evaluateTenantAccess_(tenants[i]);
@@ -2370,8 +2421,11 @@ function api_adminOverview_(payload, ctx) {
     if (a.can_write && a.days_left >= 0 && a.days_left <= 7) {
       buckets.expiring_7d++;
       expiring.push(tenantRowSummary_(tenants[i]));
+    } else if (!a.can_write && renewalDue_(a, ctx.now)) {
+      lapsed.push(tenantRowSummary_(tenants[i]));
     }
   }
+  lapsed.sort(function (a, b) { return str_(b.valid_until) < str_(a.valid_until) ? -1 : 1; });
   expiring.sort(function (a, b) { return a.days_left - b.days_left; });
 
   var tickets = repo.readAll(MT.TICKETS);
@@ -2394,6 +2448,7 @@ function api_adminOverview_(payload, ctx) {
     },
     tickets: { open: openTickets.length, total: tickets.length },
     expiring_soon: expiring.slice(0, 20),
+    lapsed_lately: lapsed.slice(0, 20),
     recent_signups: recent,
     mail_used_today: num_(prop_(mailQuotaKey_(), '0')),
     signups_today: num_(prop_(signupCapKey_(), '0')),
@@ -3176,10 +3231,119 @@ function api_adminBackup_(payload, ctx) {
  * 12. SCHEDULED MAINTENANCE (installed by setupMasterPlatform)
  * ========================================================================== */
 
+/* When an owner is written to about a plan that is ending: this many days
+   before the last day, and this many after it. */
+var REMIND_BEFORE = [7, 3, 1, 0];
+var REMIND_AFTER = [1, 7, 15];
+/* Past this, a shop that has not renewed is left alone. */
+var REMIND_UNTIL = 21;
+
+/** Which reminder a plan has reached, or '' when there is nothing to say. */
+function renewalMark_(access, now) {
+  if (access.reason === 'SUSPENDED' || access.reason === 'CREDITS_EXHAUSTED') return '';
+  var ends = parseIso_(access.valid_until);
+  if (!ends) return '';
+  var left = daysBetween_(now, ends);
+  var i;
+  if (left >= 0) {
+    for (i = REMIND_BEFORE.length - 1; i >= 0; i--) {
+      if (left <= REMIND_BEFORE[i]) return 'BEFORE_' + REMIND_BEFORE[i];
+    }
+    return '';
+  }
+  var gone = -left;
+  if (gone > REMIND_UNTIL) return '';
+  for (i = REMIND_AFTER.length - 1; i >= 0; i--) {
+    if (gone >= REMIND_AFTER[i]) return 'AFTER_' + REMIND_AFTER[i];
+  }
+  return '';
+}
+
+/** Is this a shop somebody should be ringing up about its renewal? */
+function renewalDue_(access, now) {
+  return renewalMark_(access, now) !== '';
+}
+
 /**
- * Nightly at ~01:15 IST:
+ * Writes to the owner once for each stage, and notes it in the audit log.
+ *
+ * The note is what stops a second letter: it names the date the plan ends
+ * and the stage, so a renewal starts the count again by itself, and a
+ * night the job did not run is caught up the next night.
+ */
+function remindRenewal_(repo, t, access, now) {
+  var mark = renewalMark_(access, now);
+  if (!mark) return false;
+  var email = str_(t.owner_email);
+  if (!email || email.indexOf('@') < 1 || /\.test$/i.test(email)) return false;
+
+  var note = access.valid_until + ' ' + mark;
+  var sent = repo.query(MT.AUDIT, function (row) {
+    return str_(row.action) === 'RENEWAL_REMINDER' &&
+           str_(row.tenant_id) === str_(t.tenant_id) && str_(row.entity_id) === note;
+  }, 1);
+  if (sent.length || !canSendMail_()) return false;
+
+  var letter = renewalLetter_(t, access, now);
+  sendMail_(email, letter.subject, letter.html);
+  masterAudit_({
+    actor_user_id: 'SYSTEM', actor_role: 'SYSTEM', tenant_id: t.tenant_id,
+    action: 'RENEWAL_REMINDER', entity: 'TENANT', entity_id: note,
+    reason: letter.subject
+  });
+  return true;
+}
+
+function mailSafe_(value) {
+  return str_(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/** What the letter says: when it ends, what stops, what does not, what to press. */
+function renewalLetter_(t, access, now) {
+  var ends = parseIso_(access.valid_until);
+  var left = daysBetween_(now, ends);
+  var day = Utilities.formatDate(ends, APP.TZ, 'dd MMM yyyy');
+  var plan = (access.is_trial || access.reason === 'TRIAL_EXPIRED') ? 'free trial' : 'plan';
+  var planHi = plan === 'free trial' ? 'free trial' : 'plan';
+  var over = !access.can_write;
+  var when = left <= 0 ? 'today' : (left === 1 ? 'tomorrow' : 'in ' + left + ' days');
+  var whenHi = left <= 0 ? 'aaj' : (left === 1 ? 'kal' : left + ' din mein');
+  var subject = over
+    ? 'Your ' + APP.NAME + ' ' + plan + ' has ended - your data is safe'
+    : 'Your ' + APP.NAME + ' ' + plan + ' ends ' + when;
+
+  var first = over
+    ? 'The ' + plan + ' for <b>' + mailSafe_(t.business_name) + '</b> ended on <b>' + day +
+      '</b>. New bills are paused until you renew.'
+    : 'The ' + plan + ' for <b>' + mailSafe_(t.business_name) + '</b> ends ' + when +
+      ', on <b>' + day + '</b>. Renew before then and billing does not stop.';
+  var firstHi = over
+    ? 'Aapka ' + planHi + ' ' + day + ' ko khatam ho gaya hai. Renew karte hi naye bill phir se banne lagenge.'
+    : 'Aapka ' + planHi + ' ' + whenHi + ' (' + day + ') khatam ho raha hai. Pehle renew karne par billing rukegi nahi.';
+  var keep = 'All your bills, items, customers and reports stay as they are. Nothing is deleted.' +
+    (over ? '' : ' Days you have left are added on top when you renew early.');
+
+  var html = '<div style="font-family:Segoe UI,Roboto,Arial,sans-serif;max-width:520px;margin:0 auto;' +
+    'border:1px solid #e5e7eb;border-radius:12px;overflow:hidden">' +
+    '<div style="background:#14764f;color:#ffffff;padding:18px 24px;font-size:18px;font-weight:700">' +
+    APP.NAME + '</div><div style="padding:24px;font-size:15px;line-height:1.55;color:#1f2937">' +
+    '<p style="margin:0 0 12px">Hello ' + (mailSafe_(t.owner_name) || 'there') + ',</p>' +
+    '<p style="margin:0 0 12px">' + first + '</p>' +
+    '<p style="margin:0 0 12px">' + firstHi + '</p>' +
+    '<p style="margin:0 0 20px">' + keep + '</p>' +
+    '<p style="margin:0 0 20px"><a href="' + APP.APP_URL + '#/settings?section=plan" ' +
+    'style="background:#14764f;color:#ffffff;text-decoration:none;padding:12px 22px;' +
+    'border-radius:8px;font-weight:600;display:inline-block">Renew now</a></p>' +
+    '<p style="margin:0;font-size:13px;color:#4b5563">In the app: Settings, then Plan &amp; modules, then Pay now. ' +
+    'Shop ID: ' + mailSafe_(t.tenant_id) + '</p></div></div>';
+  return { subject: subject, html: html };
+}
+
+/**
+ * Nightly at ~01:15 IST (09:30 IST on Cloudflare):
  *   - expire trials/subscriptions whose server-clock window has closed
- *   - email a 3-day expiry warning once per tenant
+ *   - email the owner before and after the plan ends (see REMIND_BEFORE)
  *   - mark lapsed parking passes EXPIRED and queue reminder messages
  *   - retry failed WhatsApp Cloud API messages
  *   - write a JSON backup of every tenant database to Drive
@@ -3189,7 +3353,7 @@ function dailyMaintenance() {
   var repo = Repo_Master();
   var tenants = repo.readAll(MT.TENANTS);
   var summary = { expired: 0, warned: 0, passes_expired: 0, wa_retried: 0,
-                  backups: 0, errors: [] };
+                  backups: 0, follow_up: [], errors: [] };
 
   for (var i = 0; i < tenants.length; i++) {
     var t = tenants[i];
@@ -3205,18 +3369,13 @@ function dailyMaintenance() {
         summary.expired++;
       }
 
-      if (access.can_write && access.days_left === 3) {
-        var warnKey = 'WARN3_' + t.tenant_id + '_' + compactStamp_();
-        if (!prop_(warnKey) && canSendMail_()) {
-          sendMail_(t.owner_email, 'Your ' + APP.NAME + ' access ends in 3 days',
-            '<p>Hello ' + str_(t.owner_name) + ',</p><p>Your ' +
-            (access.is_trial ? 'free trial' : 'subscription') + ' for <b>' +
-            str_(t.business_name) + '</b> ends on <b>' + access.valid_until +
-            ' IST</b>. Renew from the Billing screen to keep billing running. ' +
-            'Your existing records always stay readable.</p>');
-          setProp_(warnKey, '1');
-          summary.warned++;
-        }
+      if (remindRenewal_(repo, t, access, started)) summary.warned++;
+      if (renewalDue_(access, started)) {
+        summary.follow_up.push({
+          tenant_id: t.tenant_id, business_name: str_(t.business_name),
+          plan_code: str_(t.plan_code), valid_until: access.valid_until,
+          days: daysBetween_(started, parseIso_(access.valid_until))
+        });
       }
 
       if (!str_(t.tenant_sheet_id)) continue;

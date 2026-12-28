@@ -78,6 +78,7 @@ export {
   defaultModulesFor_,
   seedPlans_,
   seedModules_,
+  dailyMaintenance,
   str_,
   nowIso_,
   hashSecret_,

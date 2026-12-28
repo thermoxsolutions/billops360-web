@@ -217,6 +217,13 @@ export async function routeOf(body, env) {
   return null;
 }
 
+/** An object holding nothing but numbers. */
+function isCounts(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const all = Object.keys(value);
+  return all.length > 0 && all.every((k) => typeof value[k] === 'number');
+}
+
 /**
  * One question, asked of every shop.
  *
@@ -249,6 +256,13 @@ export async function fanOut(env, body, tenantIds) {
           value.map((row) => Object.assign({ tenant_id: a.tenant_id }, row)));
       } else if (typeof value === 'number') {
         merged[key] = (merged[key] || 0) + value;
+      } else if (isCounts(value)) {
+        /* A block of counts adds up figure by figure. Left whole, the
+           first shop's block stood for all of them, and the console
+           said there was one business. */
+        const sum = Object.assign({}, merged[key]);
+        for (const k of Object.keys(value)) sum[k] = (sum[k] || 0) + value[k];
+        merged[key] = sum;
       } else if (merged[key] === undefined) {
         merged[key] = value;
       }

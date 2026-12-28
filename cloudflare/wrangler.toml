@@ -23,6 +23,11 @@ compatibility_flags = ["nodejs_compat"]
 # "check the shop ID" to a correct address.
 keep_vars = true
 
+# Every morning at 09:30 in India (04:00 UTC): plans that are ending are
+# written about, plans that have ended are marked so.
+[triggers]
+crons = ["0 4 * * *"]
+
 [[durable_objects.bindings]]
 name = "TENANT"
 class_name = "Tenant"

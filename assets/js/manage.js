@@ -16,7 +16,7 @@ import {
 import {
   el, clear, input, select, textarea, field, table, money, badge, toastOk,
   toastErr, toastWarn, modal, emptyState, spinner, normalizeMobile, prettyMobile,
-  fmtDateTime, debounce, confirmBox, promptBox, hasLocalDb, busy
+  fmtDate, fmtDateTime, debounce, confirmBox, promptBox, hasLocalDb, busy
 } from './core.js';
 import {
   printerPrefs, bluetoothSupported,
@@ -443,7 +443,7 @@ async function renderSettings(mount, params, ctx) {
      which is the only way a settings screen stays honest over time. */
   let schema = [];
   let settings = {};
-  let section = params.section || 'business';
+  let section = params.section || params.tab || 'business';
   const pending = {};                       /* key -> new value, unsaved */
 
   const listBox = el('aside', { class: 'set-list' });
@@ -1868,15 +1868,56 @@ async function renderSettings(mount, params, ctx) {
                           style: 'text-transform:uppercase' });
     const tokenErr = el('div', { class: 'banner banner--err', style: 'display:none' });
 
+    /* The plans come first: this is where the renewal notices lead, and
+       somebody who came to pay should not have to look for where. */
+    const ran = !access.is_trial && !!tenant.plan_code && tenant.plan_code !== 'TRIAL';
+    const MODULE_NAMES = { retail: 'Billing', dining: 'Dining', parking: 'Parking', bus: 'Bus ticketing',
+                           order_taking: 'Order taking', whatsapp_api: 'WhatsApp', claude_reports: 'AI reports' };
+    const holds = (p) => {
+      let m = p.modules || {};
+      if (typeof m === 'string') { try { m = JSON.parse(m); } catch (err) { m = {}; } }
+      return Object.keys(MODULE_NAMES).filter((k) => m[k]).map((k) => tr(MODULE_NAMES[k])).join(', ');
+    };
+    /* The free trial is a plan on the server and not one anybody can buy. */
+    const onSale = plans.filter((p) => Number(p.price_inr) > 0);
+    const planTable = onSale.length ? el('div', { class: 'card mb-3' }, [
+      el('div', { class: 'card__head' }, [
+        el('span', { class: 'card__title', text: ran ? tr('Renew or change your plan') : tr('Plans') })
+      ]),
+      el('p', { class: 'muted mb-3', text: access.can_write === false
+        ? tr('New bills start again as soon as you pay. All your data is safe.')
+        : tr('Renew early and the days you have left are added on top.') }),
+      el('div', { class: 'planpick' }, onSale.map((p) => {
+        const mine = ran && p.plan_code === tenant.plan_code;
+        return el('div', { class: `planpick__one${mine ? ' is-mine' : ''}` }, [
+          el('div', { class: 'planpick__top' }, [
+            el('b', { text: p.plan_name || p.plan_code }),
+            mine ? badge(tr('Your plan'), 'ok') : null
+          ]),
+          el('p', { class: 'planpick__price', text: money(p.price_inr).replace(/\.00$/, '') }),
+          el('p', { class: 'muted', text: tr('{n} days', { n: p.duration_days || 0 }) }),
+          el('p', { class: 'planpick__has faint', text: holds(p) }),
+          el('button', {
+            class: `btn btn--block${mine || !ran ? ' btn--primary' : ''}`,
+            text: mine ? tr('Renew now') : tr('Pay now'),
+            disabled: !can('checkout_start'),
+            onClick: () => buyPlan(p, { shop: tenant, onDone: () => draw() })
+          })
+        ]);
+      }))
+    ]) : null;
+
     clear(body).append(
       el('div', { class: 'grid grid--stats mb-3' }, [
         tile(tr('Status'), access.status || tenant.status || '\u2014'),
         tile(tr('Plan'), tenant.plan_code || 'TRIAL'),
         tile(tr('Days left'), String(access.days_left !== undefined ? access.days_left : '\u2014')),
+        access.valid_until ? tile(tr('Valid till'), fmtDate(access.valid_until)) : null,
         tile(tr('Bill credits'), Number(access.bill_credits) < 0
           ? 'Unlimited' : String(access.bill_credits || 0)),
         tile(tr('WhatsApp credits'), String(access.wa_credits || 0))
-      ]),
+      ].filter(Boolean)),
+      planTable,
       el('div', { class: 'card mb-3' }, [
         el('div', { class: 'card__head' }, [
           el('span', { class: 'card__title', text: tr('Redeem a token') })
@@ -1902,33 +1943,7 @@ async function renderSettings(mount, params, ctx) {
           }
         })
       ]),
-      can('addon_catalog') ? addonSection() : null,
-      plans.length ? el('div', { class: 'card' }, [
-        el('div', { class: 'card__head' }, [
-          el('span', { class: 'card__title', text: tr('Plans') })
-        ]),
-        table([
-          { label: tr('Plan'), get: (p) => p.plan_name || p.plan_code, class: 'is-strong' },
-          { label: tr('Price'), get: (p) => money(p.price_inr), align: 'right' },
-          { label: tr('Validity'), get: (p) => tr('{n} days', { n: p.duration_days || 0 }),
-            align: 'right' },
-          { label: tr('Bill credits'), get: (p) => Number(p.bill_credits) < 0
-              ? 'Unlimited' : p.bill_credits, align: 'right' },
-          { label: tr('WhatsApp'), get: (p) => p.wa_credits, align: 'right' },
-          { label: tr('Modules'), get: (p) => {
-              const m = typeof p.modules === 'string' ? p.modules : JSON.stringify(p.modules || {});
-              return m.replace(/[{}"]/g, '').replace(/:true/g, '').replace(/,/g, ', ');
-            } },
-          /* Until now the only way to start a plan was a token sent by
-             hand. That works for ten shops, not a hundred, and the
-             money arrives days after the shop wanted to begin. */
-          { label: '', align: 'right', get: (p) => el('button', {
-              class: 'btn btn--primary btn--sm', text: tr('Pay now'),
-              disabled: !can('checkout_start'),
-              onClick: () => buyPlan(p, { shop: tenant, onDone: () => draw() })
-            }) }
-        ], plans)
-      ]) : null
+      can('addon_catalog') ? addonSection() : null
     );
   }
   async function drawSupport(body) {
@@ -1982,7 +1997,7 @@ async function renderSettings(mount, params, ctx) {
     el('div', { class: 'set-side' }, [el('div', { class: 'set-search' }, [search]), listBox]),
     el('div', { class: 'set-panecol' }, [backBtn, paneBox])
   ]);
-  if (params.section) showPane();
+  if (params.section || params.tab) showPane();
 
   clear(mount).append(layout, saveBar);
 
@@ -2500,7 +2515,7 @@ async function renderWhatsapp(mount, params, ctx) {
 
   ctx.setActions([
     el('button', { class: 'btn btn--sm', text: tr('WhatsApp settings'),
-                   onClick: () => go('SETTINGS', { tab: 'whatsapp' }) })
+                   onClick: () => go('SETTINGS', { section: 'whatsapp' }) })
   ]);
 
   clear(mount).appendChild(body);

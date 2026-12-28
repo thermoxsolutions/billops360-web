@@ -258,6 +258,12 @@ try {
   check('can open one by the id on its bills', got.ok, got.message);
   const ext = await call('admin_tenant_extend', { tenant_id: a.id, days: 30, reason: 'live test' }, rt);
   check('and what is done to it takes', ext.ok, ext.message);
+  const sum = await call('admin_overview', {}, root.data.session_token);
+  check('and the console counts them all, not just the first', sum.ok && sum.data.counts.total === 2,
+        sum.data && sum.data.counts);
+  const round = await rig('morning');
+  check('the morning round visits every shop and none of them fails',
+        round.shops >= 2 && round.failed.length === 0, round);
   const view = await call('admin_support_view', { tenant_id: a.id, reason: 'live test' }, rt);
   check('a support view opens', view.ok, view.message);
   const vt = view.ok ? view.data.session_token : '';

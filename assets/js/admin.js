@@ -99,18 +99,38 @@ async function renderAdmin(mount, params, ctx) {
   /* ---- Overview ---- */
   async function drawOverview() {
     const data = await api.request('admin_overview', {});
-    const t = data.totals || data;
+    const t = data.counts || {};
+    const newest = list(data, 'recent_signups')
+      .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || ''))).slice(0, 10);
+    const ending = list(data, 'expiring_soon').sort((a, b) => Number(a.days_left) - Number(b.days_left));
+    const ended = list(data, 'lapsed_lately')
+      .sort((a, b) => String(b.valid_until || '').localeCompare(String(a.valid_until || '')));
 
     appendAll(clear(body), [
       el('div', { class: 'grid grid--stats mb-3' }, [
-        tile('Kul businesses', t.tenants || t.total_tenants || 0),
-        tile('Trial par', t.trial || 0),
-        tile('Active (paid)', t.active || 0),
+        tile(tr('Businesses'), t.total || 0),
+        tile(tr('On trial'), t.trial || 0),
+        tile(tr('Active (paid)'), t.active || 0),
+        tile(tr('Ending in 7 days'), t.expiring_7d || 0),
         tile(tr('Expired'), t.expired || 0),
-        tile(tr('Suspended'), t.suspended || 0),
-        tile(tr('Bills today'), t.bills_today || 0)
+        tile(tr('Suspended'), t.suspended || 0)
       ]),
-      data.recent_tenants && data.recent_tenants.length ? el('div', { class: 'card' }, [
+      ending.length || ended.length ? el('div', { class: 'card mb-3' }, [
+        el('div', { class: 'card__head' }, [
+          el('span', { class: 'card__title', text: tr('Renewals to follow up') })
+        ]),
+        el('p', { class: 'muted mb-3',
+                  text: tr('Each owner gets an email 7, 3 and 1 days before, on the last day, and 1, 7 and 15 days after. A WhatsApp from you is one tap here.') }),
+        table([
+          { label: tr('Business'), get: (x) => x.business_name, class: 'is-strong' },
+          { label: tr('Plan'), get: (x) => x.plan_code },
+          { label: tr('Valid till'), get: (x) => fmtDate(x.valid_until) },
+          { label: tr('Status'), get: (x) => (x.can_write === false ? badge(tr('Ended'), 'err')
+            : badge(Number(x.days_left) <= 0 ? tr('Ends today') : tr('{n} days left', { n: x.days_left }), 'warn')) },
+          { label: '', align: 'right', get: (x) => renewalChat(x) }
+        ], ending.concat(ended), { rowClick: (x) => tenantSheet(x.tenant_id, draw) })
+      ]) : null,
+      newest.length ? el('div', { class: 'card' }, [
         el('div', { class: 'card__head' }, [
           el('span', { class: 'card__title', text: tr('New businesses') })
         ]),
@@ -120,20 +140,29 @@ async function renderAdmin(mount, params, ctx) {
           { label: tr('Type'), get: (x) => x.business_type },
           { label: tr('Status'), get: (x) => statusBadge(x.status) },
           { label: tr('Created'), get: (x) => fmtDate(x.created_at) }
-        ], data.recent_tenants, { rowClick: (x) => tenantSheet(x.tenant_id, draw) })
-      ]) : null,
-      data.expiring_soon && data.expiring_soon.length ? el('div', { class: 'card mt-4' }, [
-        el('div', { class: 'card__head' }, [
-          el('span', { class: 'card__title', text: tr('Expiring soon') })
-        ]),
-        table([
-          { label: tr('Business'), get: (x) => x.business_name, class: 'is-strong' },
-          { label: tr('Plan'), get: (x) => x.plan_code },
-          { label: tr('Days left'), get: (x) => x.days_left, align: 'right' },
-          { label: tr('Valid till'), get: (x) => fmtDate(x.trial_end_at || x.paid_until_at) }
-        ], data.expiring_soon, { rowClick: (x) => tenantSheet(x.tenant_id, draw) })
+        ], newest, { rowClick: (x) => tenantSheet(x.tenant_id, draw) })
       ]) : null
     ]);
+  }
+
+  /* The message is ready to send and says what an owner wants to know
+     first: when it stops, and that nothing is lost. */
+  function renewalChat(x) {
+    const ten = normalizeMobile(x.owner_mobile);
+    const digits = String(ten || '').replace(/\D/g, '');
+    if (!digits) return el('span', { class: 'faint', text: tr('No number') });
+    const to = digits.length === 10 ? '91' + digits : digits;
+    const name = String(x.owner_name || '').trim();
+    const day = fmtDate(x.valid_until);
+    const text = 'Namaste' + (name ? ' ' + name + ' ji' : '') + ',\n'
+      + (x.can_write === false
+        ? `Aapki shop "${x.business_name}" ka TX360 plan ${day} ko khatam ho gaya hai. Naye bill abhi ruke hue hain.`
+        : `Aapki shop "${x.business_name}" ka TX360 plan ${day} ko khatam ho raha hai.`)
+      + '\nAapka poora data safe hai. Renew karne ke liye app mein Settings > Plan & modules > Pay now dabaiye:\n'
+      + 'https://tx360.thermoxsolutions.in/#/settings?section=plan';
+    return el('a', { class: 'btn btn--sm', target: '_blank', rel: 'noopener',
+                     href: `https://wa.me/${to}?text=${encodeURIComponent(text)}`, text: 'WhatsApp',
+                     onClick: (e) => e.stopPropagation() });
   }
 
   function tile(label, value) {

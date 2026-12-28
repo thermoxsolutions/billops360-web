@@ -29,6 +29,8 @@
 
 var APP = {
   NAME: 'TX360',
+  /* Where the app is opened. Letters to a shop link here. */
+  APP_URL: 'https://tx360.thermoxsolutions.in/',
   VERSION: '1.0.0',
   TZ: 'Asia/Kolkata',
   LOCALE: 'en-IN',
@@ -199,7 +201,8 @@ var MT = {
   TICKETS: 'Support_Tickets',
   MODULES: 'Module_Catalog',
   ORDERS: 'Module_Orders',
-  LEADS: 'Demo_Leads'
+  LEADS: 'Demo_Leads',
+  CHECKOUTS: 'Plan_Checkouts'
 };
 
 var TT = {
@@ -297,6 +300,15 @@ MASTER_SCHEMA[MT.TICKETS] = [
 MASTER_SCHEMA[MT.LEADS] = [
   'lead_id', 'mobile', 'status', 'visits', 'looked_at', 'screens', 'bills_made',
   'asked', 'bill_text', 'wa_status', 'wa_at', 'note', 'first_at', 'last_at', 'emailed_at', 'updated_at', 'updated_by'
+];
+
+/* A plan being bought. It is written down rather than remembered: a UPI
+   payment can take minutes, and an order that lived only in memory could
+   be gone by the time the money arrived. */
+MASTER_SCHEMA[MT.CHECKOUTS] = [
+  'order_id', 'tenant_id', 'plan_code', 'plan_name', 'amount_inr', 'duration_days',
+  'provider', 'gateway_order_id', 'status', 'payment_id', 'result_json',
+  'created_by', 'created_at', 'paid_at'
 ];
 
 var TENANT_SCHEMA = {};

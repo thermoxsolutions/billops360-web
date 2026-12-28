@@ -1927,6 +1927,34 @@ console.log('\n=== 11p. TAKING MONEY FOR A PLAN ===');
   check('a properly signed payment activates the plan', r.ok, r.message);
   check('and the plan it activated is the one that was paid for',
         r.data.plan_code === 'STARTER_M', r.data && r.data.plan_code);
+  const PAID_TILL = r.data.paid_until_at;
+  r = post('checkout_confirm', { order_id: ORDER, razorpay_order_id: 'order_RZP777',
+           razorpay_payment_id: 'pay_RZP999', razorpay_signature: good }, TOKEN);
+  check('saying so twice gives the same answer and no extra days',
+        r.ok && r.data.paid_until_at === PAID_TILL, [PAID_TILL, r.data && r.data.paid_until_at]);
+  r = post('checkout_start', { plan_code: 'STARTER_M' }, TOKEN);
+  const REUSE = r.data.order.order_id;
+  post('checkout_attach_order', { order_id: REUSE, gateway_order_id: 'order_RZP778' }, TOKEN);
+  check('an order keeps the gateway order it was given',
+        !post('checkout_attach_order', { order_id: REUSE, gateway_order_id: 'order_RZP777' }, TOKEN).ok);
+  check('a signature from an old payment buys nothing new',
+        post('checkout_confirm', { order_id: REUSE, razorpay_order_id: 'order_RZP777',
+          razorpay_payment_id: 'pay_RZP999', razorpay_signature: good }, TOKEN).code === 'UNAUTHORIZED');
+  check('nor does one payment pay for two plans',
+        post('checkout_confirm', { order_id: REUSE, razorpay_payment_id: 'pay_RZP999',
+          razorpay_signature: hmacSha256Hex_('order_RZP778|pay_RZP999', 'secret-shhh') }, TOKEN)
+          .code === 'UNAUTHORIZED');
+  /* A UPI payment can take longer than the server stays awake. */
+  {
+    const slow = post('checkout_start', { plan_code: 'STARTER_M' }, TOKEN).data.order.order_id;
+    for (const k of Object.keys(cacheStore)) if (k.indexOf('order') !== -1) delete cacheStore[k];
+    check('an order outlives the memory it was made in',
+          post('checkout_webhook', { order_id: slow, payment_id: 'pay_SLOW',
+            gateway_order_id: 'order_S', amount_paise: Math.round(AMOUNT * 100) }).data.plan_code === 'STARTER_M');
+  }
+
+  check('the free trial cannot be bought a second time',
+        !post('checkout_start', { plan_code: 'TRIAL' }, TOKEN).ok);
 
   /* The webhook, for a payment that finishes after the browser is gone. */
   r = post('checkout_start', { plan_code: 'STARTER_M' }, TOKEN);
@@ -2605,6 +2633,55 @@ check('password reset kills old sessions', (() => {
   return post('products_list',{},t).code === 'UNAUTHORIZED' &&
          post('login',{email:'pooja@test.in',password:'NewPass@123'}).ok;
 })());
+
+console.log('\n=== 14. A PLAN THAT IS ENDING ===');
+{
+  const M = Repo_Master();
+  const row = () => M.findOne(MT.TENANTS, 'tenant_id', TID);
+  const was = Object.assign({}, row());
+  const put = (days, trial) => {
+    const at = nowIso_(new Date(Date.now() + days * 864e5));
+    M.updateWhere(MT.TENANTS, 'tenant_id', TID, trial
+      ? { status: 'TRIAL', trial_end_at: at, paid_until_at: '' }
+      : { status: 'ACTIVE', trial_end_at: '2020-01-01 00:00:00', paid_until_at: at });
+  };
+  const night = () => {
+    const from = MAILS.length;
+    const did = dailyMaintenance();
+    return { did, mine: MAILS.slice(from).filter((m) => m.to === was.owner_email) };
+  };
+  put(20); let n = night();
+  check('nothing is said while there are weeks left', n.mine.length === 0 &&
+        !n.did.follow_up.some((x) => x.tenant_id === TID), n.mine.length);
+  put(7); n = night();
+  check('seven days before, the owner is written to', n.mine.length === 1 && /in 7 days/.test(n.mine[0].subject),
+        n.mine.map((m) => m.subject));
+  check('the letter says nothing is deleted and where to renew',
+        /Nothing is deleted/.test(n.mine[0].htmlBody) && /section=plan/.test(n.mine[0].htmlBody));
+  check('and the shop is on the list to follow up',
+        n.did.follow_up.some((x) => x.tenant_id === TID && x.days === 7), n.did.follow_up);
+  check('once, not every night', night().mine.length === 0);
+  put(2); check('a missed night is made up', night().mine.length === 1);
+  put(0.001); check('the last day is said', /today/.test((night().mine[0] || {}).subject || ''));
+  put(-1); n = night();
+  check('the day after, it says the data is safe', n.mine.length === 1 && /data is safe/.test(n.mine[0].subject),
+        n.mine.map((m) => m.subject));
+  check('and the shop is marked expired', row().status === 'EXPIRED', row().status);
+  check('its old bills can still be read', post('bills_list', {}, TOKEN).ok);
+  check('but a new item cannot be saved', !post('product_save', { name: 'Late', selling_price: 1 }, TOKEN).ok);
+  check('the plans are still shown, so it can renew', post('billing_status', {}, TOKEN).ok);
+  put(-40); check('a shop long gone is left alone', night().mine.length === 0);
+  put(5, true); n = night();
+  check('a trial is called a trial', n.mine.length === 1 && /free trial/.test(n.mine[0].subject));
+
+  put(-3);
+  const paid = post('checkout_start', { plan_code: 'STARTER_M' }, TOKEN);
+  const live = post('checkout_confirm', { order_id: paid.data.order.order_id }, TOKEN);
+  check('renewing after it ended brings the shop back', live.ok && row().status === 'ACTIVE', live.message);
+  check('with everything still in it', post('bills_list', {}, TOKEN).data.count > 0 || post('bills_list', {}, TOKEN).data.bills.length > 0);
+  const { _row, ...back } = was;
+  M.updateWhere(MT.TENANTS, 'tenant_id', TID, back);
+}
 
 console.log('\n==========================================');
 console.log('  PASSED: ' + pass + '   FAILED: ' + fail);
