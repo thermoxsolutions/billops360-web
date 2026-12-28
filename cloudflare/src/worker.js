@@ -443,6 +443,11 @@ function adminSalt(env) {
  * and it is the only thing that is global. It holds no shop data - only
  * the mapping - so it stays small and is read once per request.
  */
+const MOVE_KEPT_MS = 2 * 60 * 1000;
+const MOVES_AT_ONCE = 200;
+/* Settings and a sign-in, locked: a few kilobytes. */
+const MOVE_LIMIT = 200000;
+
 export class Directory extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -450,6 +455,34 @@ export class Directory extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS lookup (
       kind TEXT NOT NULL, key TEXT NOT NULL, tenant_id TEXT NOT NULL,
       PRIMARY KEY (kind, key))`);
+  }
+
+  /**
+   * What a device holds, on its way from the old address to the new.
+   *
+   * It arrives locked, with a key this server is never given, so there
+   * is nothing here to read. It is kept for two minutes and handed over
+   * once.
+   */
+  async moveIn(box) {
+    const now = Date.now();
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS moving (
+      id TEXT PRIMARY KEY, box TEXT NOT NULL, until INTEGER NOT NULL)`);
+    this.sql.exec('DELETE FROM moving WHERE until < ?', now);
+    const waiting = this.sql.exec('SELECT COUNT(*) AS n FROM moving').toArray()[0].n;
+    if (Number(waiting) >= MOVES_AT_ONCE) return '';
+    const id = (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, '').slice(0, 40);
+    this.sql.exec('INSERT INTO moving (id, box, until) VALUES (?, ?, ?)', id, box, now + MOVE_KEPT_MS);
+    return id;
+  }
+
+  async moveOut(id) {
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS moving (
+      id TEXT PRIMARY KEY, box TEXT NOT NULL, until INTEGER NOT NULL)`);
+    const row = this.sql.exec('SELECT box, until FROM moving WHERE id = ?', String(id || '')).toArray()[0];
+    if (!row) return '';
+    this.sql.exec('DELETE FROM moving WHERE id = ?', String(id));
+    return Number(row.until) < Date.now() ? '' : String(row.box);
   }
 
   async find(kind, key) {
@@ -700,6 +733,23 @@ export default {
          want while a shop's object is briefly unreachable. */
       return new Response(answer && answer.ok ? 'ok' : 'retry',
                           { status: answer && answer.ok ? 200 : 500 });
+    }
+
+    if ((url.pathname === '/__move/put' || url.pathname === '/__move/take')
+        && request.method === 'POST') {
+      const text = await request.text();
+      let asked = null;
+      try { asked = text.length <= MOVE_LIMIT ? JSON.parse(text) : null; } catch (err) { asked = null; }
+      const no = () => new Response(JSON.stringify({ ok: false }), { headers: JSON_HEADERS });
+      if (!asked) return no();
+      if (url.pathname === '/__move/put') {
+        const box = String(asked.box || '');
+        if (!/^[\w-]{16}\.[\w-]{20,}$/.test(box)) return no();
+        const id = await dir(env).moveIn(box);
+        return id ? new Response(JSON.stringify({ ok: true, id }), { headers: JSON_HEADERS }) : no();
+      }
+      const box = await dir(env).moveOut(asked.id);
+      return box ? new Response(JSON.stringify({ ok: true, box }), { headers: JSON_HEADERS }) : no();
     }
 
     if (url.pathname === '/__setup-demo') {

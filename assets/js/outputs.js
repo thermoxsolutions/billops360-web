@@ -19,6 +19,7 @@ import * as papers from './papers.js';
 import { sendSheet, printPagesA4 } from './print.js';
 import { hasPrinters, printerFor } from './printers.js';
 import { printerPrefs, printerSetupDone } from './printer.js';
+import { onOldAddress, NEW_APP_PAGE } from './moving.js';
 import { saveFile, sendFile, whatsappsHere, insideApp, appIsOld } from './native.js';
 
 const LAST = 'tx360.outputs';
@@ -52,7 +53,7 @@ function oldApp() { updateDialog(); }
 /** The old app cannot fetch its own replacement: it has no way to save a
     file. So it says where to go, in Chrome, and gives the address. */
 export function updateDialog() {
-  const link = new URL('app.html', location.href).href.split('#')[0];
+  const link = onOldAddress() ? NEW_APP_PAGE : new URL('app.html', location.href).href.split('#')[0];
   modal({
     title: tr('A new TX360 app is ready'), width: '420px',
     body: el('div', {}, [

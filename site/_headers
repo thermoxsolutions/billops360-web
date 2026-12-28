@@ -1,0 +1,8 @@
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Content-Security-Policy: frame-ancestors 'self' https://www.thermoxsolutions.in https://thermoxsolutions.odoo.com
+
+/moved.json
+  Access-Control-Allow-Origin: https://thermoxsolutions.github.io
+  Cache-Control: no-store

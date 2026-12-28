@@ -8,7 +8,8 @@
   <script>
     /* GitHub Pages par hash routes to theek chalte hain, lekin agar koi
        galat path khul jaye to app ke home par bhej dete hain. */
-    var base = location.pathname.split('/').slice(0, 2).join('/') || '';
+    var base = location.hostname.indexOf('github.io') > -1
+      ? location.pathname.split('/').slice(0, 2).join('/') : '';
     location.replace(base + '/');
   </script>
 </head>

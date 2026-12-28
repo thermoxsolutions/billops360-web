@@ -6,7 +6,8 @@
  *************************************************************************/
 
 import { CONFIG } from './config.js';
-import { shouldAskToUpdate } from './native.js';
+import { shouldAskToUpdate, insideApp, appCanMove } from './native.js';
+import { onOldAddress, newAddressOpen } from './moving.js';
 import { t as tr, LANGS, getLang, setLang, onLangChange } from './i18n.js';
 import { api, onApi } from './api.js';
 import {
@@ -830,9 +831,11 @@ async function refreshSession() {
  */
 let watchingWrites = false;
 async function warmCache() {
-  if (shouldAskToUpdate()) {
-    setTimeout(() => import('./outputs.js').then((m) => m.updateDialog()).catch(() => {}), 2500);
-  }
+  const offerApp = () => setTimeout(
+    () => import('./outputs.js').then((m) => m.updateDialog()).catch(() => {}), 2500);
+  if (onOldAddress() && insideApp() && !appCanMove()) {
+    newAddressOpen().then((open) => { if (shouldAskToUpdate(open)) offerApp(); });
+  } else if (shouldAskToUpdate()) offerApp();
   configureSync({ apiModule: api, can });
 
   /* A write changes what the server holds; the screens read what this

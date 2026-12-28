@@ -125,6 +125,22 @@ async function open(name, n) {
 try {
   await up();
 
+  console.log('\n=== a device moves to the new address ===');
+  {
+    const post = async (path, body) => (await fetch(API + path, { method: 'POST',
+      body: typeof body === 'string' ? body : JSON.stringify(body) })).json();
+    const box = 'A'.repeat(16) + '.' + 'b'.repeat(400);
+    const put = await post('__move/put', { box });
+    check('what a device holds is taken in, locked', put.ok && /^[a-f0-9]{40}$/.test(put.id), put);
+    const took = await post('__move/take', { id: put.id });
+    check('and handed over exactly as it came', took.ok && took.box === box);
+    check('but only once', !(await post('__move/take', { id: put.id })).ok);
+    check('a made-up number gets nothing', !(await post('__move/take', { id: 'f'.repeat(40) })).ok);
+    check('something that is not a locked box is refused', !(await post('__move/put', { box: '{"a":1}' })).ok);
+    check('and so is something far too big', !(await post('__move/put', { box: 'A'.repeat(16) + '.' + 'b'.repeat(300000) })).ok);
+    check('and something that is not JSON', !(await post('__move/put', 'hello')).ok);
+  }
+
   console.log('\n=== somebody prints a bill in the demo ===');
   {
     const bill = { no: 'INV/1', mode: 'CASH', total: 245, items: [{ name: 'Atta 5 kg', qty: 1, amount: 245 }] };

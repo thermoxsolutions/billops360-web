@@ -6,16 +6,21 @@
  *************************************************************************/
 
 export const CONFIG = {
-  /* Cloudflare Worker. Backend dobara deploy ho to yahi line badlein. */
-  API_BASE_URL: 'https://billops360.thermoxsolutions.workers.dev/',
+  /* The Worker. On TX360's own address it answers at a name of ours; the
+     old address and the tests go on using the one it always had. */
+  API_BASE_URL: typeof location !== 'undefined' && /(^|\.)thermoxsolutions\.in$/.test(location.hostname)
+    ? 'https://api.thermoxsolutions.in/'
+    : 'https://billops360.thermoxsolutions.workers.dev/',
 
   APP_NAME: 'TX360',
-  APP_VERSION: '2.82.3',
+  APP_VERSION: '2.83.0',
 
   /* The Android app, for printers that speak Bluetooth Classic and so
      cannot be reached from any browser. The address does not change
      between versions: it always resolves to the newest build. */
-  APK_URL: 'https://github.com/thermoxsolutions/billops360-web/releases/latest/download/TX360.apk',
+  APK_URL: typeof location !== 'undefined' && /(^|\.)thermoxsolutions\.in$/.test(location.hostname)
+    ? 'https://tx360.thermoxsolutions.in/TX360.apk'
+    : 'https://github.com/thermoxsolutions/billops360-web/releases/latest/download/TX360.apk',
 
   /* Indian defaults */
   CURRENCY: 'INR',

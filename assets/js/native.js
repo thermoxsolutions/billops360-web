@@ -28,6 +28,13 @@ export function insideApp() { return !!(printerBridge() || appBridge()); }
 /** An app from before it could print without freezing, save or share. */
 export function appIsOld() { return !!printerBridge() && !appBridge(); }
 
+/** The app can follow TX360 to its own address from 1.2 on. Before that it
+    hands any other address to the phone's browser. */
+export function appCanMove() {
+  const app = appBridge();
+  return !!app && typeof app.version === 'function' && Number(parse(app.version()).app) >= 2;
+}
+
 export const APP_LINK = 'https://github.com/thermoxsolutions/billops360-web/releases/latest/download/TX360.apk';
 
 async function base64Of(blob) {
@@ -150,8 +157,8 @@ export function printClassic(address, base64) {
 }
 
 /** Said once a week, not every time: the app wants updating. */
-export function shouldAskToUpdate() {
-  if (!appIsOld()) return false;
+export function shouldAskToUpdate(behind = false) {
+  if (!appIsOld() && !behind) return false;
   const last = Number(ls.get('tx360.asked_update', 0)) || 0;
   if (Date.now() - last < 7 * 864e5) return false;
   ls.set('tx360.asked_update', Date.now());

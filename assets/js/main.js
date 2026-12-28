@@ -15,8 +15,9 @@ import { install as installBus } from './bus.js';
 import { install as installReports } from './reports.js';
 import { install as installManage } from './manage.js';
 import { install as installAdmin } from './admin.js';
+import { concerned, moveAlong } from './moving.js';
 
-start([
+const begin = () => start([
   async () => installReports(),
   async () => installRetail(),
   async () => installReturns(),
@@ -27,6 +28,11 @@ start([
   async () => installManage(),
   async () => installAdmin()
 ]);
+
+/* Somebody on the old address is taken to the new one before anything is
+   drawn; everybody else starts at once. */
+if (concerned()) moveAlong().then((going) => { if (!going) begin(); });
+else begin();
 
 /* Service worker: only over https, and only where the browser has one. */
 if (!window.TX360Demo && 'serviceWorker' in navigator && location.protocol === 'https:') {

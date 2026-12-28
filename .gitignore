@@ -36,3 +36,4 @@ package-lock.json
 *.keystore
 *.jks.base64
 keystore.properties
+site/dist/

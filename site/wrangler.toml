@@ -1,0 +1,18 @@
+# TX360 itself - the screens, not the server - on our own address.
+#
+# https://tx360.thermoxsolutions.in is attached to this Worker in the
+# Cloudflare dashboard (Domains & Routes). It is not listed here so that a
+# deploy needs no more than the token it already has.
+name = "tx360"
+account_id = "f92a02f0b48456497c29308913747a41"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+# Every file at exactly its own name. The default moves /index.html to /,
+# and an installed app that saved the moved answer cannot open from it.
+html_handling = "none"
+not_found_handling = "none"

@@ -1,0 +1,59 @@
+name: Deploy TX360's own address
+
+# The screens, on tx360.thermoxsolutions.in. GitHub Pages goes on serving
+# the old address from the same push, for a phone that has not moved yet.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'app.html'
+      - 'demo-app.html'
+      - 'sw.js'
+      - 'manifest.webmanifest'
+      - 'assets/**'
+      - 'demo/**'
+      - 'site/**'
+      - '.github/workflows/site.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Gather what a browser is given
+        run: node site/build.mjs
+
+      - name: Deploy
+        working-directory: site
+        env:
+          CF_TOKEN_RAW: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          CLOUDFLARE_API_TOKEN=$(printf '%s' "$CF_TOKEN_RAW" | tr -d '[:space:]')
+          export CLOUDFLARE_API_TOKEN
+          npx --yes wrangler@4 deploy
+
+      - name: Prove it answers, with this version
+        run: |
+          want=$(sed -n "s/^const VERSION = '\(.*\)';/\1/p" sw.js)
+          for i in 1 2 3 4 5 6; do
+            got=$(curl -s "https://tx360.thermoxsolutions.workers.dev/sw.js?$i" | sed -n "s/^const VERSION = '\(.*\)';/\1/p")
+            page=$(curl -s -o /dev/null -w '%{http_code}' "https://tx360.thermoxsolutions.workers.dev/")
+            apk=$(curl -sI "https://tx360.thermoxsolutions.workers.dev/TX360.apk" | tr -d '\r' | sed -n 's/^content-type: //Ip')
+            echo "attempt $i: $got, page $page, app $apk"
+            if [ "$got" = "$want" ] && [ "$page" = "200" ] && [ "$apk" = "application/vnd.android.package-archive" ]; then exit 0; fi
+            sleep 8
+          done
+          echo "::error::the new address is not answering with $want"
+          exit 1
