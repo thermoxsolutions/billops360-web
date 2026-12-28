@@ -11,7 +11,7 @@
 import { PAPER } from './escpos.js';
 import { money } from './core.js';
 import { t as tr } from './i18n.js';
-import { layoutBill, linesOf } from './bill-layout.js';
+import { layoutBill, linesOf, ticketItems } from './bill-layout.js';
 
 const FONT = '"Noto Sans", "Noto Sans Devanagari", system-ui, sans-serif';
 
@@ -298,7 +298,7 @@ export function kotCanvas(kot, size = '80mm', opts = {}) {
      often in bad light. It can afford to be the biggest thing we print. */
   const S = small ? { h: 34, b: 28, s: 20 } : { h: 44, b: 34, s: 23 };
   const p = sheet(width);
-  const items = parseItems(kot.items_json || kot.items);
+  const items = ticketItems(kot);
 
   if (opts.cancelled) p.text(tr('CANCELLED'), { size: S.h, weight: 'bold', align: 'center' });
   p.text(kot.station || 'KITCHEN', { size: S.h, weight: 'bold', align: 'center' });
@@ -357,11 +357,6 @@ export function parkingCanvas(ticket, size = '80mm') {
   p.text(tr('Keep this ticket safe. A lost ticket may carry a fine.'),
          { size: S.s, align: 'center' });
   return p.finish();
-}
-
-function parseItems(raw) {
-  if (Array.isArray(raw)) return raw;
-  try { return JSON.parse(raw || '[]') || []; } catch (err) { return []; }
 }
 
 function trimNum(value) {

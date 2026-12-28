@@ -2753,7 +2753,10 @@ function api_kotCreate_(payload, ctx) {
      most-used action in a restaurant. */
   var state = orderState_(ctx, orderId);
   return ok_({
-    order_id: orderId, kot_round: round, kots: created,
+    /* As every other list of tickets is sent. These went out as the raw
+       rows, with the dishes still folded up in one field, and the ticket
+       printed the moment an order was sent had no dishes on it. */
+    order_id: orderId, kot_round: round, kots: created.map(expandKot_),
     open_lines: state.open_lines,
     all_kots: state.kots,
     preview: state.preview,

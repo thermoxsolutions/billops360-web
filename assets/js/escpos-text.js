@@ -22,7 +22,7 @@
  *************************************************************************/
 
 import { setDensity, rasterFromMatrix, FEED } from './escpos.js';
-import { layoutBill, linesOf, COLUMNS } from './bill-layout.js';
+import { layoutBill, linesOf, ticketItems, COLUMNS } from './bill-layout.js';
 
 export { COLUMNS };
 
@@ -262,7 +262,7 @@ export function kotText(kot, size, opts = {}) {
   /* The quantity is what a cook reads first, so it leads the line and is
      set double height - readable from across a hot kitchen. */
   raw(CMD.sizeTallOnly);
-  for (const it of (kot.items || [])) {
+  for (const it of ticketItems(kot)) {
     const qty = String(it.qty === undefined ? '' : it.qty);
     const head = qty.padStart(2) + ' x ' + String(it.name || '')
       + (it.variant ? ' (' + it.variant + ')' : '');

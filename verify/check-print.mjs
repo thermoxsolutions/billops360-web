@@ -201,6 +201,21 @@ for (const size of ['58mm', '80mm']) {
   check(`${size}: a special instruction is on it`, body.includes('less spicy'));
 }
 
+{
+  /* The row as the kitchen's own table keeps it. A ticket printed the
+     moment an order was sent arrived like this, and came out with a
+     heading, a table number and no dishes. */
+  const raw = Object.assign({}, KOT, { items_json: JSON.stringify(KOT.items) });
+  delete raw.items;
+  const { kotCanvas } = await import(`${jsDir}/receipt-canvas.js`);
+  for (const size of ['58mm', '80mm']) {
+    const said = Buffer.from(text.kotText(raw, size, {})).toString('latin1');
+    check(`${size}: the dishes are printed however the ticket arrives`,
+          said.includes('Paneer Tikka') && said.includes('Butter Naan') && said.includes('less spicy'));
+    check(`${size}: and where it is drawn`, /Paneer Tikka/.test(kotCanvas(raw, size).receiptText));
+  }
+}
+
 const TICKET = {
   business_name: 'Shimla Roadways', address: 'ISBT Tutikandi',
   ticket_no: 'BT-20261225-0001', trip_no: 'TR-1', bus_reg_no: 'HP01A1234',

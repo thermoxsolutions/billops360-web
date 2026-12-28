@@ -625,6 +625,8 @@ r = post('kot_create', { table_id:TABLE, order_type:'DINE_IN', guest_count:2,
   idempotency_key:'kot-1' }, TOKEN);
 check('KOT split across 2 stations', r.ok && r.data.kots.length === 2, r.data && r.data.kots.length);
 const ORDER = r.data.order_id;
+check('the ticket that prints straight away has its dishes on it',
+  r.data.kots.every((k) => Array.isArray(k.items) && k.items.length && k.items[0].name), r.data.kots[0]);
 check('table now KOT_SENT',
   post('tables_list',{},TOKEN).data.tables.find(t=>t.table_id===TABLE).status === 'KOT_SENT');
 check('KDS shows tandoor only',

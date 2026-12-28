@@ -21,7 +21,7 @@ import {
 import { fromNode, rollBytes, rollCanvas, a4Pages } from './papers.js';
 import { printerFor, kindForStation, hasPrinters, feedOf } from './printers.js';
 import {
-  layoutBill, linesOf, designName, designFor, RECEIPT_THEMES
+  layoutBill, linesOf, ticketItems, designName, designFor, RECEIPT_THEMES
 } from './bill-layout.js';
 import { billText, kotText, busTicketText, paymentReceiptText } from './escpos-text.js';
 import {
@@ -491,7 +491,7 @@ export function printPaymentReceipt(receipt, { size, theme } = {}) {
  * ==================================================================== */
 
 function kotHtml(kot, size, opts = {}) {
-  const items = kot.items || [];
+  const items = ticketItems(kot);
   const narrow = size === '58mm';
   const paper = narrow ? '58mm' : '80mm';
   return `<!doctype html>

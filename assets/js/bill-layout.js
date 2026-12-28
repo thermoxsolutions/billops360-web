@@ -69,6 +69,14 @@ const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 const quantity = (v) => (Number.isFinite(Number(v)) && text(v) !== '' ? String(round2(Number(v)) === Number(v)
   ? Number(v) : Number(Number(v).toFixed(3))) : text(v));
 
+/** The dishes on a ticket, however it was handed over: a list, or the list
+    as the kitchen's own row keeps it. */
+export function ticketItems(kot) {
+  const from = kot && (Array.isArray(kot.items) && kot.items.length ? kot.items : kot.items_json || kot.items);
+  if (Array.isArray(from)) return from;
+  try { return JSON.parse(from || '[]') || []; } catch (err) { return []; }
+}
+
 /** How many places a word takes. A vowel sign written over or under a
     letter takes none of its own. */
 export function places(value) {
