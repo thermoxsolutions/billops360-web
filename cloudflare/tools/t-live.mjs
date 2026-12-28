@@ -258,6 +258,29 @@ try {
   check('can open one by the id on its bills', got.ok, got.message);
   const ext = await call('admin_tenant_extend', { tenant_id: a.id, days: 30, reason: 'live test' }, rt);
   check('and what is done to it takes', ext.ok, ext.message);
+  /* The runtime takes a hundred values in a query and no more. A shop that
+     cut its hundred and first bill in the range lost its dashboard, and no
+     test on another database could have said so. */
+  {
+    const shop = await rig('directory', 'find', 'shop', a.id);
+    const day = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+    const bills = [], lines = [];
+    for (let n = 0; n < 340; n++) {
+      bills.push({ bill_id: 'BUSY-' + n, invoice_no: 'B/' + n, source: 'RETAIL', bill_date: day, bill_time: '12:00:00',
+                   net_amount: 10, taxable_amount: 10, paid_cash: 10, bill_status: 'COMPLETED', user_name: 'Owner' });
+      lines.push({ row_id: 'BUSY-' + n + '-1', bill_id: 'BUSY-' + n, name: 'Tea', qty: 1, rate: 10, line_total: 10 });
+    }
+    await rig(shop, 'load', { Retail_Bills: bills, Bill_Items: lines });
+    for (const range of ['TODAY', '30D']) {
+      const d = await call('dashboard_summary', { range }, a.token);
+      check('a busy shop still has a dashboard, ' + range, d.ok && d.data.totals.bills === 340
+            && d.data.top_items[0].qty === 340, d.ok ? d.data.totals : d.message);
+    }
+    const g = await call('gst_summary', { range: '30D' }, a.token);
+    check('and its GST summary', g.ok, g.message);
+    const one = await call('bill_get', { bill_id: 'BUSY-339' }, a.token);
+    check('and any one bill is found', one.ok && one.data.bill.invoice_no === 'B/339', one.message);
+  }
   const sum = await call('admin_overview', {}, root.data.session_token);
   check('and the console counts them all, not just the first', sum.ok && sum.data.counts.total === 2,
         sum.data && sum.data.counts);

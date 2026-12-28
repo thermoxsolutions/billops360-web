@@ -13,7 +13,7 @@ export const CONFIG = {
     : 'https://billops360.thermoxsolutions.workers.dev/',
 
   APP_NAME: 'TX360',
-  APP_VERSION: '2.87.0',
+  APP_VERSION: '2.87.1',
 
   /* The Android app, for printers that speak Bluetooth Classic and so
      cannot be reached from any browser. The address does not change

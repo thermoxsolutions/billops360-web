@@ -672,6 +672,8 @@ r = post('kot_create', { table_id:TABLE, order_type:'DINE_IN', guest_count:2,
   idempotency_key:'kot-1' }, TOKEN);
 check('KOT split across 2 stations', r.ok && r.data.kots.length === 2, r.data && r.data.kots.length);
 const ORDER = r.data.order_id;
+check('the ticket that prints straight away has its dishes on it',
+  r.data.kots.every((k) => Array.isArray(k.items) && k.items.length && k.items[0].name), r.data.kots[0]);
 check('table now KOT_SENT',
   post('tables_list',{},TOKEN).data.tables.find(t=>t.table_id===TABLE).status === 'KOT_SENT');
 check('KDS shows tandoor only',
@@ -1123,6 +1125,35 @@ console.log('\n=== 11b. DATE-RANGE READS (Sheets Date coercion) ===');
   const d = post('dashboard_summary', { from: today, to: today }, TOKEN);
   check('dashboard counts today\'s sale', d.ok && d.data.totals.bills > 0 && d.data.totals.net > 0,
         d.ok ? (d.data.totals.bills + ' bills / ' + d.data.totals.net) : d.code);
+
+  /* The fuller dashboard. Every figure on it is checked against the report
+     that already answers the same question. */
+  {
+    const m = d.data.more;
+    const pl = post('report_profit_loss', { from: today, to: today }, TOKEN).data.totals;
+    check('the profit on the dashboard is the one in the report',
+          m.books && m.books.profit.net_profit === pl.net_profit && m.books.profit.cogs === pl.cogs,
+          [m.books && m.books.profit.net_profit, pl.net_profit]);
+    const st = post('report_purchase', { from: today, to: today }, TOKEN).data.totals;
+    check('purchases do not run past what the report counts', m.books.purchases.value <= st.value + 0.01,
+          [m.books.purchases.value, st.value]);
+    check('the split of customers covers every bill',
+          m.customers.new_bills + m.customers.repeat_bills + m.customers.walk_in_bills === d.data.totals.bills,
+          m.customers);
+    check('the latest bills are the shop\'s own, newest first',
+          m.recent_bills.length > 0 && m.recent_bills.length <= 8 &&
+          m.recent_bills.every((b, i) => !i || b.bill_time <= m.recent_bills[i - 1].bill_time),
+          m.recent_bills.map((b) => b.bill_time));
+    check('the low list and the low count agree', m.stock.low_count === d.data.alerts.low_stock,
+          [m.stock.low_count, d.data.alerts.low_stock]);
+    const cats = post('report_category_sales', { from: today, to: today }, TOKEN).data.rows;
+    check('and the best category is the report\'s best category',
+          m.categories.length && m.categories[0].name === cats[0].category && m.categories[0].net === cats[0].net,
+          [m.categories[0], cats[0]]);
+    check('the fortnight that led here is there for a single day',
+          d.data.lead_up && d.data.lead_up.length === 14 && d.data.lead_up[13].net === d.data.totals.net,
+          d.data.lead_up && d.data.lead_up[13]);
+  }
 
   /* A figure on its own says nothing; the dashboard shows each one
      against the window before it, counted by the same code. */
@@ -1972,6 +2003,34 @@ console.log('\n=== 11p. TAKING MONEY FOR A PLAN ===');
   check('a properly signed payment activates the plan', r.ok, r.message);
   check('and the plan it activated is the one that was paid for',
         r.data.plan_code === 'STARTER_M', r.data && r.data.plan_code);
+  const PAID_TILL = r.data.paid_until_at;
+  r = post('checkout_confirm', { order_id: ORDER, razorpay_order_id: 'order_RZP777',
+           razorpay_payment_id: 'pay_RZP999', razorpay_signature: good }, TOKEN);
+  check('saying so twice gives the same answer and no extra days',
+        r.ok && r.data.paid_until_at === PAID_TILL, [PAID_TILL, r.data && r.data.paid_until_at]);
+  r = post('checkout_start', { plan_code: 'STARTER_M' }, TOKEN);
+  const REUSE = r.data.order.order_id;
+  post('checkout_attach_order', { order_id: REUSE, gateway_order_id: 'order_RZP778' }, TOKEN);
+  check('an order keeps the gateway order it was given',
+        !post('checkout_attach_order', { order_id: REUSE, gateway_order_id: 'order_RZP777' }, TOKEN).ok);
+  check('a signature from an old payment buys nothing new',
+        post('checkout_confirm', { order_id: REUSE, razorpay_order_id: 'order_RZP777',
+          razorpay_payment_id: 'pay_RZP999', razorpay_signature: good }, TOKEN).code === 'UNAUTHORIZED');
+  check('nor does one payment pay for two plans',
+        post('checkout_confirm', { order_id: REUSE, razorpay_payment_id: 'pay_RZP999',
+          razorpay_signature: hmacSha256Hex_('order_RZP778|pay_RZP999', 'secret-shhh') }, TOKEN)
+          .code === 'UNAUTHORIZED');
+  /* A UPI payment can take longer than the server stays awake. */
+  {
+    const slow = post('checkout_start', { plan_code: 'STARTER_M' }, TOKEN).data.order.order_id;
+    for (const k of Object.keys(cacheStore)) if (k.indexOf('order') !== -1) delete cacheStore[k];
+    check('an order outlives the memory it was made in',
+          post('checkout_webhook', { order_id: slow, payment_id: 'pay_SLOW',
+            gateway_order_id: 'order_S', amount_paise: Math.round(AMOUNT * 100) }).data.plan_code === 'STARTER_M');
+  }
+
+  check('the free trial cannot be bought a second time',
+        !post('checkout_start', { plan_code: 'TRIAL' }, TOKEN).ok);
 
   /* The webhook, for a payment that finishes after the browser is gone. */
   r = post('checkout_start', { plan_code: 'STARTER_M' }, TOKEN);
@@ -2634,6 +2693,11 @@ check('sanitized value reads back clean', (() => {
 check('password never returned by login', JSON.stringify(cashierLogin).indexOf('pass_hash') === -1);
 check('session token stored only as hash',
   JSON.stringify(Repo_Master().readAll('Master_Sessions')).indexOf(TOKEN) === -1);
+check('a cashier sees the day but not what the shop earns or owes', (() => {
+  const t = post('login',{email:'pooja@test.in',password:'Cash@1234'}).data.session_token;
+  const d = post('dashboard_summary', { range: '30D' }, t);
+  return d.ok && d.data.more && d.data.more.books === null && !/net_profit|supplier_due|stock_value/.test(JSON.stringify(d.data));
+})());
 check('logout revokes session', (() => {
   const t = post('login',{email:'pooja@test.in',password:'Cash@1234'}).data.session_token;
   post('logout',{},t);
@@ -2649,6 +2713,55 @@ check('password reset kills old sessions', (() => {
   return post('products_list',{},t).code === 'UNAUTHORIZED' &&
          post('login',{email:'pooja@test.in',password:'NewPass@123'}).ok;
 })());
+
+console.log('\n=== 14. A PLAN THAT IS ENDING ===');
+{
+  const M = Repo_Master();
+  const row = () => M.findOne(MT.TENANTS, 'tenant_id', TID);
+  const was = Object.assign({}, row());
+  const put = (days, trial) => {
+    const at = nowIso_(new Date(Date.now() + days * 864e5));
+    M.updateWhere(MT.TENANTS, 'tenant_id', TID, trial
+      ? { status: 'TRIAL', trial_end_at: at, paid_until_at: '' }
+      : { status: 'ACTIVE', trial_end_at: '2020-01-01 00:00:00', paid_until_at: at });
+  };
+  const night = () => {
+    const from = MAILS.length;
+    const did = dailyMaintenance();
+    return { did, mine: MAILS.slice(from).filter((m) => m.to === was.owner_email) };
+  };
+  put(20); let n = night();
+  check('nothing is said while there are weeks left', n.mine.length === 0 &&
+        !n.did.follow_up.some((x) => x.tenant_id === TID), n.mine.length);
+  put(7); n = night();
+  check('seven days before, the owner is written to', n.mine.length === 1 && /in 7 days/.test(n.mine[0].subject),
+        n.mine.map((m) => m.subject));
+  check('the letter says nothing is deleted and where to renew',
+        /Nothing is deleted/.test(n.mine[0].htmlBody) && /section=plan/.test(n.mine[0].htmlBody));
+  check('and the shop is on the list to follow up',
+        n.did.follow_up.some((x) => x.tenant_id === TID && x.days === 7), n.did.follow_up);
+  check('once, not every night', night().mine.length === 0);
+  put(2); check('a missed night is made up', night().mine.length === 1);
+  put(0.001); check('the last day is said', /today/.test((night().mine[0] || {}).subject || ''));
+  put(-1); n = night();
+  check('the day after, it says the data is safe', n.mine.length === 1 && /data is safe/.test(n.mine[0].subject),
+        n.mine.map((m) => m.subject));
+  check('and the shop is marked expired', row().status === 'EXPIRED', row().status);
+  check('its old bills can still be read', post('bills_list', {}, TOKEN).ok);
+  check('but a new item cannot be saved', !post('product_save', { name: 'Late', selling_price: 1 }, TOKEN).ok);
+  check('the plans are still shown, so it can renew', post('billing_status', {}, TOKEN).ok);
+  put(-40); check('a shop long gone is left alone', night().mine.length === 0);
+  put(5, true); n = night();
+  check('a trial is called a trial', n.mine.length === 1 && /free trial/.test(n.mine[0].subject));
+
+  put(-3);
+  const paid = post('checkout_start', { plan_code: 'STARTER_M' }, TOKEN);
+  const live = post('checkout_confirm', { order_id: paid.data.order.order_id }, TOKEN);
+  check('renewing after it ended brings the shop back', live.ok && row().status === 'ACTIVE', live.message);
+  check('with everything still in it', post('bills_list', {}, TOKEN).data.count > 0 || post('bills_list', {}, TOKEN).data.bills.length > 0);
+  const { _row, ...back } = was;
+  M.updateWhere(MT.TENANTS, 'tenant_id', TID, back);
+}
 
 console.log('\n==========================================');
 console.log('  PASSED: ' + pass + '   FAILED: ' + fail);

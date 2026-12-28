@@ -837,7 +837,7 @@ function api_reportGstr1_(payload, ctx) {
 function api_reportVoidDiscount_(payload, ctx) {
   var range = resolveRange_(payload, ctx);
   var threshold = num_(payload.discount_pct_above, 10);
-  var bills = ctx.repo.readAll(TT.BILLS);
+  var bills = ctx.repo.between(TT.BILLS, 'bill_date', range.from, range.to);
   var rows = [];
   var totals = { voids: 0, void_value: 0, discounted: 0, discount_value: 0 };
 

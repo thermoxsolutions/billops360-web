@@ -185,19 +185,28 @@ export function installShims(scope, opts) {
   };
 
   /**
-   * The cache lives for one request.
-   *
-   * On Apps Script this was shared between invocations. Inside a Durable
-   * Object the data it was protecting is already local and answers in
-   * microseconds, so a per-request cache costs nothing - and a stale
-   * entry that outlives a write is a bug nobody enjoys finding. The rate
-   * limiter is the one thing that genuinely needs to persist, and it is
-   * given real storage by the object that owns it.
+   * The cache lives as long as the object that hands its Map in - one
+   * request in a test, all day in a busy shop.
    */
   scope.CacheService = {
     getScriptCache: () => ({
-      get: (k) => (cache.has(k) ? cache.get(k) : null),
-      put: (k, v) => { cache.set(k, String(v)); },
+      roomy: true,
+      /* The time to live is kept to. The object that owns this can stay
+         awake all day, and what was meant to be forgotten after a few
+         minutes - a wrong PIN, a session, a price list - was not. */
+      get: (k) => {
+        const held = cache.get(k);
+        if (held === undefined) return null;
+        if (held.until <= Date.now()) { cache.delete(k); return null; }
+        return held.value;
+      },
+      put: (k, v, seconds) => {
+        cache.set(k, { value: String(v), until: Date.now() + (Number(seconds) || 600) * 1000 });
+        if (cache.size > 2000) {
+          const now = Date.now();
+          for (const [key, held] of cache) if (held.until <= now) cache.delete(key);
+        }
+      },
       remove: (k) => { cache.delete(k); },
       removeAll: (ks) => (ks || []).forEach((k) => cache.delete(k))
     })

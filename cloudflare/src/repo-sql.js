@@ -58,13 +58,32 @@ function RepoSql_(db, schema, hooks) {
     return guarded === plain ? [plain] : [plain, guarded];
   }
 
+  /**
+   * Every way one value can be sitting in a column.
+   *
+   * The columns have no type, so a barcode saved as a number is a number
+   * and will not equal the same digits as text. The search used to turn the
+   * column into text to get round that - and a column inside a function
+   * cannot use its index, so every lookup read the whole table: fine on the
+   * day a shop opens, and by its first birthday a hundred thousand rows to
+   * find one bill. The value is spelled both ways instead, and the column
+   * is left alone.
+   */
+  function spellings(value) {
+    var t = targets(value).slice();
+    var n = Number(t[0]);
+    if (t[0] !== '' && isFinite(n) && String(n) === t[0]) t.push(n);
+    return t;
+  }
+
+  /* One parameter however many values: a query here may carry a hundred of
+     them and no more, and a busy day has more bills than that. */
   function matchSql(field) {
-    return 'CAST("' + field + '" AS TEXT) IN (?, ?)';
+    return '"' + field + '" IN (SELECT value FROM json_each(?))';
   }
 
   function matchArgs(value) {
-    var t = targets(value);
-    return t.length === 1 ? [t[0], t[0]] : t;
+    return [JSON.stringify(spellings(value))];
   }
 
   var _cols = {};
@@ -132,8 +151,31 @@ function RepoSql_(db, schema, hooks) {
     table_id: 1, order_id: 1, bill_id: 1, kot_id: 1, item_id: 1, product_id: 1,
     customer_id: 1, idempotency_key: 1, invoice_no: 1, status: 1, ticket_id: 1,
     otp_id: 1, device_id: 1, shop_id: 1, bill_date: 1, created_at: 1,
-    entry_time: 1, ticket_no: 1, vehicle_no: 1, sku: 1, barcode: 1
+    entry_at: 1, ticket_no: 1, vehicle_no: 1, sku: 1, barcode: 1, placed_at: 1
   };
+
+  /* The tables that gain rows with every sale, and the columns anything is
+     ever looked up by in them. An index is written each time a row is, and
+     counts as a row written: a bill of four items cost fifty-eight, and
+     more than a third of that was indexes nothing has ever used. */
+  var INDEXED_ONLY = {
+    Retail_Bills: ['bill_id', 'invoice_no', 'bill_date', 'customer_id', 'idempotency_key'],
+    Bill_Items: ['bill_id'],
+    Stock_Ledger: ['product_id'],
+    KOT_Orders: ['order_id', 'kot_id', 'table_id', 'bill_id', 'placed_at', 'idempotency_key'],
+    Audit_Logs: [],
+    Master_Audit_Logs: []
+  };
+
+  /* A few rows wanted out of a table that is nearly all something else:
+     what was bought, among everything that was sold. Written only for the
+     rows that match. */
+  var PARTIAL = {
+    Stock_Ledger: { key: 'type', value: 'PURCHASE', on: ['at', 'ref_id'] }
+  };
+
+  /* A value can be looked up here without reading the table. */
+  api.looksUp = true;
 
   api.ensureTab = function (tab) {
     if (_ready[tab]) return tab;
@@ -159,10 +201,28 @@ function RepoSql_(db, schema, hooks) {
        same order_id. Adding a constraint here would reject data the
        product has always accepted, which is a behaviour change dressed
        up as an optimisation. */
+    var chosen = INDEXED_ONLY[tab];
+    var had = {};
+    if (chosen) {
+      var list = db.exec('PRAGMA index_list("' + tab + '")', []);
+      for (var h = 0; h < list.length; h++) had[list[h].name] = true;
+    }
     for (var k = 0; k < cols.length; k++) {
-      if (k > 0 && !INDEXED[cols[k]]) continue;
+      if (chosen && chosen.indexOf(cols[k]) < 0) {
+        if (had['ix_' + tab + '_' + cols[k]]) {
+          db.exec('DROP INDEX IF EXISTS "ix_' + tab + '_' + cols[k] + '"', []);
+        }
+        continue;
+      }
+      if (!chosen && k > 0 && !INDEXED[cols[k]]) continue;
       db.exec('CREATE INDEX IF NOT EXISTS "ix_' + tab + '_' + cols[k] + '" ' +
               'ON "' + tab + '" ("' + cols[k] + '")', []);
+    }
+
+    var part = PARTIAL[tab];
+    for (var p = 0; part && p < part.on.length; p++) {
+      db.exec('CREATE INDEX IF NOT EXISTS "ip_' + tab + '_' + part.on[p] + '" ON "' + tab +
+              '" ("' + part.on[p] + '") WHERE "' + part.key + '" = \'' + part.value + '\'', []);
     }
 
     _ready[tab] = true;
@@ -303,7 +363,7 @@ function RepoSql_(db, schema, hooks) {
     api.colIndex_(tab, field);
     var rows = run(tab, 'read',
       'SELECT ' + selectList(tab) + ' FROM "' + tab + '" ' +
-      'WHERE "' + field + '" IS NULL OR CAST("' + field + '" AS TEXT) = \'\' ORDER BY rowid');
+      'WHERE "' + field + '" IS NULL OR "' + field + '" = \'\' ORDER BY rowid');
     var out = [];
     for (var i = 0; i < rows.length; i++) out.push(toObj(tab, rows[i]));
     return out;
@@ -325,8 +385,9 @@ function RepoSql_(db, schema, hooks) {
     var lo = str(from), hi = str(to);
     if (lo === '' && hi === '') return api.readAll(tab);
     var where = [], args = [];
-    if (lo !== '') { where.push('CAST("' + field + '" AS TEXT) >= ?'); args.push(lo); }
-    if (hi !== '') { where.push('CAST("' + field + '" AS TEXT) <= ?'); args.push(hi); }
+    /* Dates are always stored as text, so they compare as they stand. */
+    if (lo !== '') { where.push('"' + field + '" >= ?'); args.push(lo); }
+    if (hi !== '') { where.push('"' + field + '" <= ?'); args.push(hi); }
     var rows = run(tab, 'read',
       'SELECT ' + selectList(tab) + ' FROM "' + tab + '" WHERE ' + where.join(' AND ') +
       ' ORDER BY rowid', args);
@@ -352,17 +413,38 @@ function RepoSql_(db, schema, hooks) {
     }
     if (!list.length) return [];
     var out = [];
-    /* SQLite takes a few hundred parameters comfortably and far fewer
-       than a shop has bills, so the set goes in lots. */
-    var LOT = 400;
+    /* The whole set travels as one parameter. As one parameter each, a shop
+       with more than a hundred bills in the range got an error in place of
+       its dashboard: that is the most a query may carry here. */
+    var LOT = 5000;
     for (var s2 = 0; s2 < list.length; s2 += LOT) {
-      var lot = list.slice(s2, s2 + LOT);
-      var marks = lot.map(function () { return '?'; }).join(', ');
+      var lot = [];
+      for (var s3 = s2; s3 < Math.min(list.length, s2 + LOT); s3++) lot = lot.concat(spellings(list[s3]));
       var rows = run(tab, 'read',
         'SELECT ' + selectList(tab) + ' FROM "' + tab + '" ' +
-        'WHERE CAST("' + field + '" AS TEXT) IN (' + marks + ') ORDER BY rowid', lot);
+        'WHERE ' + matchSql(field) + ' ORDER BY rowid', [JSON.stringify(lot)]);
       for (var j = 0; j < rows.length; j++) out.push(toObj(tab, rows[j]));
     }
+    return out;
+  };
+
+  /**
+   * Rows of one kind whose column falls inside a range - see PARTIAL.
+   */
+  api.only = function (tab, key, value, field, from, to) {
+    api.ensureTab(tab);
+    api.colIndex_(tab, key);
+    api.colIndex_(tab, field);
+    var part = PARTIAL[tab];
+    var fixed = part && part.key === key && part.value === value;
+    var args = fixed ? [] : [str(value)];
+    args.push(str(from), str(to));
+    var rows = run(tab, 'read',
+      'SELECT ' + selectList(tab) + ' FROM "' + tab + '" WHERE "' + key + '" = ' +
+      (fixed ? "'" + part.value + "'" : '?') + ' AND "' + field + '" >= ? AND "' + field + '" <= ? ' +
+      'ORDER BY rowid', args);
+    var out = [];
+    for (var i = 0; i < rows.length; i++) out.push(toObj(tab, rows[i]));
     return out;
   };
 

@@ -1443,6 +1443,13 @@ function Repo_(spreadsheetId, schema) {
     return out;
   };
 
+  /** Rows of one kind whose column falls inside a range. */
+  api.only = function (tab, key, value, field, from, to) {
+    return api.between(tab, field, from, to).filter(function (row) {
+      return str_(row[key]) === str_(value);
+    });
+  };
+
   /** Rows whose column matches any of a set of values. */
   api.whereIn = function (tab, field, values) {
     var want = {};
@@ -1631,7 +1638,10 @@ function cacheGet_(key) {
 function cachePut_(key, value, ttl) {
   try {
     var s = JSON.stringify(value);
-    if (s.length > 95000) return false;      // CacheService hard limit is 100 KB
+    /* CacheService holds 100 KB a key. The Worker's own cache is plain
+       memory and says so; held to the old limit there, a price list of
+       more than a couple of hundred items was read afresh for every bill. */
+    if (s.length > (cache_().roomy ? 8000000 : 95000)) return false;
     cache_().put(key, s, ttl || APP.CACHE_TTL.SHORT);
     return true;
   } catch (e) { return false; }

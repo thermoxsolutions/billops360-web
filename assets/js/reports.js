@@ -80,7 +80,7 @@ function periodChips(onChange, initial = 'TODAY', dates = false) {
     });
   }
   const node = dates ? el('div', {}, [row, pick]) : row;
-  return { node, payload: () => active.payload(), against: () => tr(active.against) };
+  return { node, key: () => active.key, payload: () => active.payload(), against: () => tr(active.against) };
 }
 
 
@@ -467,7 +467,10 @@ async function renderDashboard(mount, params, ctx) {
 
   /* Left open on the counter all day, so it keeps itself up to date while
      somebody can see it. */
-  const tick = setInterval(() => { if (!document.hidden) load(); }, 90000);
+  const tick = setInterval(() => {
+    /* A month that is mostly over has nothing new to say every few minutes. */
+    if (!document.hidden && controls.key() === 'TODAY') load();
+  }, 5 * 60000);
   return () => clearInterval(tick);
 }
 
