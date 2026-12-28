@@ -244,3 +244,24 @@ The old address on GitHub Pages stays up. `assets/js/moving.js` sends a
 device there on to the new one once its waiting bills are sent, taking the
 sign-in and the printers along. `site/moved.json` switches that: `open: false`
 stops it.
+
+## The morning round
+
+`cloudflare/wrangler.toml` has a cron trigger, `0 4 * * *`, which is 09:30 in
+India. `scheduled()` in `cloudflare/src/worker.js` visits every shop once and runs
+`dailyMaintenance` inside it:
+
+- a plan that has run out is marked expired;
+- its owner is emailed 7, 3 and 1 days before, on the last day, and 1, 7 and 15
+  days after. Each letter is sent once; what was sent is in the shop's audit log
+  as `RENEWAL_REMINDER`;
+- on a morning when some shop reaches one of those days, `SUPER_ADMIN_EMAIL` gets
+  the list. The console shows the same list under Overview, *Renewals to follow
+  up*, with a WhatsApp button.
+
+Nothing is ever deleted when a plan ends. Bills, reports and exports stay
+readable; only new entries stop until the shop renews. A plan renewed early adds
+its days to the ones that are left.
+
+A purchase is written to `Plan_Checkouts` when it starts, so a payment that takes
+minutes to arrive still turns the plan on.

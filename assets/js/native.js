@@ -160,7 +160,7 @@ export function printClassic(address, base64) {
  * Something handed to the app that answers later, through __txPrinted.
  * The wait is long enough for a person to read Android's own question.
  */
-function later(start, wait) {
+function later(begin, wait) {
   return new Promise((resolve) => {
     const id = String(nextJob++);
     const limit = setTimeout(() => {
@@ -168,7 +168,7 @@ function later(start, wait) {
       resolve({ ok: false, code: 'NOT_REACHED', message: 'timeout' });
     }, wait);
     jobs.set(id, (answer) => { clearTimeout(limit); resolve(answer); });
-    const said = parse(start(id));
+    const said = parse(begin(id));
     if (said.ok === false) { clearTimeout(limit); jobs.delete(id); resolve(said); }
   });
 }
