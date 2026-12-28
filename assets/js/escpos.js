@@ -50,7 +50,12 @@ export function setDensity(level) {
   return new Uint8Array([ESC, 0x37, 0x07, time, 0x02]);
 }
 
-export function feed(lines = 4) {
+/* Blank paper after the last line, in lines. Four went out on every slip,
+   on top of what the cutter itself feeds, and that is an inch of roll
+   nobody asked for. Each printer can be given more or less in Settings. */
+export const FEED = 2;
+
+export function feed(lines = FEED) {
   return new Uint8Array([ESC, 0x64, Math.max(0, Math.min(255, lines))]);
 }
 
@@ -190,7 +195,7 @@ export function concat(...parts) {
  * `drawer` pops the till, which a cash sale usually wants and a card
  * sale usually does not.
  */
-export function jobFromCanvas(canvas, { cut = true, drawer = false, feedLines = 4,
+export function jobFromCanvas(canvas, { cut = true, drawer = false, feedLines = FEED,
                                         density = 'normal' } = {}) {
   const parts = [initPrinter(), setDensity(density), align('left'),
                  rasterFromCanvas(canvas), feed(feedLines)];

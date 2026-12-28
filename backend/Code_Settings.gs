@@ -1,3 +1,9 @@
+/** The four ways a bill can look. */
+function BILL_DESIGNS_() {
+  return [['CLASSIC', 'Classic'], ['COMPACT', 'Compact'],
+          ['DETAILED', 'Detailed'], ['ELEGANT', 'Elegant']];
+}
+
 /*************************************************************************
  * TX360 - Code_Settings.gs
  * -----------------------------------------------------------------------
@@ -48,18 +54,24 @@ function SETTINGS_GROUPS_() {
           help: 'Numbers run as PREFIX/FY/0001.' },
         { key: 'invoice.fy_reset', label: 'Restart numbering each financial year',
           type: 'BOOL', def: true },
-        { key: 'invoice.show_hsn', label: 'Print HSN / SAC codes', type: 'BOOL', def: true },
-        /* Item, Qty, Rate and Amount always print. These three are the ones
-           shops disagree about, so each is its own switch. On a 58 mm roll
-           they fold into a line under the item rather than squeezing the
-           name, which must always print in full. */
+        /* Which design each width of paper prints in. Chosen by looking at
+           them, in Settings, Printers, Bill designs - a list of names here
+           would only be a second place to get it wrong. */
+        { key: 'invoice.design_58', label: 'Bill design, 2 inch paper', type: 'SELECT', def: '',
+          hidden: true, options: BILL_DESIGNS_() },
+        { key: 'invoice.design_80', label: 'Bill design, 3 inch paper', type: 'SELECT', def: '',
+          hidden: true, options: BILL_DESIGNS_() },
+        { key: 'invoice.show_hsn', label: 'Print HSN / SAC codes', type: 'BOOL', def: true,
+          help: 'Against each item on the Detailed bill design and on the A4 sheet.' },
+        /* Item, Qty, Rate and Amount always print, on one line. These three
+           are the ones shops disagree about, so each is its own switch. */
         { key: 'invoice.show_sno', label: 'Number the lines on the bill', type: 'BOOL', def: true,
-          help: 'A serial number against each item, the way a printed invoice reads.' },
+          help: 'A serial number against each item, on the Detailed bill design and on the A4 sheet.' },
         { key: 'invoice.show_mrp', label: 'Show MRP next to the rate', type: 'BOOL', def: false,
           help: 'Only useful where you sell below MRP and want the customer to see it.' },
         { key: 'invoice.show_discount_col', label: 'Give discount its own column',
           type: 'BOOL', def: false,
-          help: 'Off keeps the bill narrow and prints a discount under the item instead.' },
+          help: 'On 3 inch paper and the A4 sheet. Off, or on 2 inch paper, a discount prints under the item.' },
         { key: 'invoice.show_savings', label: 'Print what the customer saved',
           type: 'BOOL', def: false, help: 'Shown only when a bill carries a discount.' },
         { key: 'invoice.price_change', label: 'Change a price while billing', type: 'SELECT',
@@ -100,12 +112,10 @@ function SETTINGS_GROUPS_() {
           help: 'Shows on bills when you run more than one counter.' },
         { key: 'pos.print_size', label: 'Printer width', type: 'SELECT', def: '80MM',
           options: [['58MM', '58 mm thermal'], ['80MM', '80 mm thermal'], ['A4', 'A4 sheet']] },
+        /* The one choice there was before each width had its own. Still what
+           a shop that has not chosen again prints in. */
         { key: 'pos.receipt_theme', label: 'Bill design', type: 'SELECT', def: 'CLASSIC',
-          options: [['CLASSIC', 'Classic - the usual till receipt'],
-                    ['COMPACT', 'Compact - same bill, less paper'],
-                    ['DETAILED', 'Detailed - tax shown line by line'],
-                    ['ELEGANT', 'Elegant - lighter, for a cafe or salon']],
-          help: 'Changes how the bill looks on paper. The figures are the same in all of them.' },
+          hidden: true, options: BILL_DESIGNS_() },
         { key: 'pos.auto_print', label: 'Print as soon as a bill is saved', type: 'BOOL', def: true },
         { key: 'pos.default_payment', label: 'Payment selected by default', type: 'SELECT', def: 'CASH',
           options: [['CASH', 'Cash'], ['UPI', 'UPI'], ['CARD', 'Card']] },
@@ -418,6 +428,7 @@ function settingsSchemaFor_(ctx, values) {
     var list = [];
     for (var s = 0; s < grp.settings.length; s++) {
       var def = grp.settings[s];
+      if (def.hidden) continue;
       var item = {
         key: def.key, label: def.label, type: def.type, def: def.def,
         group: grp.key,

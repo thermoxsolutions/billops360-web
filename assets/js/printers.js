@@ -25,6 +25,7 @@
  *****************************************************************************/
 
 import { ls } from './core.js';
+import { FEED } from './escpos.js';
 import { t as tr } from './i18n.js';
 
 const KEY = 'bo360.printers';
@@ -132,6 +133,12 @@ export function listPrinters() {
   const saved = ls.get(KEY, null);
   if (saved && Array.isArray(saved.printers)) return saved.printers;
   return [];
+}
+
+/** How much blank paper a printer leaves under a slip, in lines. */
+export function feedOf(printer) {
+  const n = printer && printer.feed;
+  return n === undefined || n === null || n === '' || !(Number(n) >= 0) ? FEED : Math.min(10, Number(n));
 }
 
 /** Which printer each kind of job goes to: { BILL: 'p1', KITCHEN: 'p2' }. */

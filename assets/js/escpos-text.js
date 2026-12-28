@@ -21,17 +21,13 @@
  * question marks.
  *************************************************************************/
 
-import { hsnRows } from './core.js';
-import { setDensity, rasterFromMatrix } from './escpos.js';
-import { encode as qrEncode, upiUri } from './qr.js';
+import { setDensity, rasterFromMatrix, FEED } from './escpos.js';
+import { layoutBill, linesOf, COLUMNS } from './bill-layout.js';
+
+export { COLUMNS };
 
 const ESC = 0x1b;
 const GS = 0x1d;
-
-/* Characters per line in Font A: the printable width divided by a
-   12-dot character cell. These are the numbers the printer itself
-   works to, so columns laid out against them line up exactly. */
-export const COLUMNS = { '58mm': 32, '80mm': 48 };
 
 /* What the printer can be asked to print, beyond plain ASCII.
    CP437 is the default codepage on essentially every ESC/POS printer,
@@ -150,218 +146,59 @@ const CMD = {
  * Only the height is doubled, never the width: doubling the width would
  * halve the line from 48 characters to 24 and the columns would collapse.
  * Taller letters are what makes a line readable across a counter anyway. */
-function tallFor(scale) {
-  return Number(scale) > 1 ? CMD.sizeTallOnly : CMD.sizeNormal;
+
+/** Clear of the head, then cut. How much blank paper is the shop's say. */
+function finish(raw, opts) {
+  raw([ESC, 0x64, opts.feedLines === undefined ? FEED : opts.feedLines]);
+  if (opts.cut !== false) raw([GS, 0x56, 0x42, 0x00]);
 }
 
+/**
+ * The bill, laid out in bill-layout.js, as the printer's own characters.
+ *
+ * @returns {Uint8Array|null} null when the printer's character set
+ *   cannot carry this bill, which is the signal to draw it instead.
+ */
 export function billText(result, size, opts = {}) {
-  const cols = COLUMNS[size] === undefined ? COLUMNS['80mm'] : COLUMNS[size];
-  const tall = tallFor(opts.scale);
-  const big = Number(opts.scale) >= 1.5;
-  const bill = (result && result.bill) || {};
-  const info = (result && result.print) || {};
-  const biz = info.business || {};
-  const items = (result && result.items) || [];
-
+  const layout = layoutBill(result, size, { design: opts.design, scale: opts.scale });
   const bytes = [];
-  let failed = false;
-
   const raw = (arr) => { for (const b of arr) bytes.push(b); };
-  const line = (text = '') => {
-    if (failed) return;
-    const enc = encodeLine(text);
-    if (enc === null) { failed = true; return; }
-    raw(enc);
-    bytes.push(0x0a);
-  };
-  const ruleSolid = () => line('='.repeat(cols));
-  const ruleDash = () => line('-'.repeat(cols));
 
   raw(CMD.init);
   raw(CMD.codepage);
   /* How hard the head burns, where the shop asked for more than the
      printer's own default. Nothing is sent for 'normal'. */
-  for (const b of setDensity(opts.density)) bytes.push(b);
+  raw(setDensity(opts.density));
 
-  /* ---- who ---- */
-  raw(CMD.center);
-  raw(CMD.sizeDouble);
-  raw(CMD.boldOn);
-  line(biz.name || '');
-  raw(CMD.boldOff);
-  raw(CMD.sizeNormal);
-  if (biz.address) for (const l of wrap(biz.address, cols)) line(l);
-  if (biz.phone) line(biz.phone);
-  if (biz.gstin) line('GSTIN ' + biz.gstin);
-  if (info.doc_title) { raw(CMD.boldOn); line(info.doc_title); raw(CMD.boldOff); }
-  raw(CMD.left);
-  ruleSolid();
-
-  /* ---- which bill ---- */
-  const billNo = String(bill.invoice_no || bill.bill_no || bill.bill_id || '');
-  const when = `${fmtDate(bill.bill_date)} ${String(bill.bill_time || '').slice(0, 5)}`.trim();
-  if (bill.order_token) {
-    raw(CMD.center); raw(CMD.sizeDouble); raw(CMD.boldOn);
-    line(String(bill.order_token));
-    raw(CMD.boldOff); raw(CMD.sizeNormal); raw(CMD.left);
-  }
-  raw(CMD.boldOn);
-  line(billNo);
-  raw(CMD.boldOff);
-  if (when) line(when);
-  if (info.against) line('Against ' + info.against);
-  const meta = [];
-  if (bill.table_name) meta.push('Table ' + bill.table_name);
-  if (bill.user_name) meta.push(String(bill.user_name));
-  if (bill.customer_name) meta.push(String(bill.customer_name));
-  if (meta.length) line(meta.join('  '));
-  ruleDash();
-
-  /* ---- what was sold ----
-     Column widths are counted off the paper rather than guessed, so the
-     amounts sit under one another whatever the roll. */
-  const wAmt = 10;
-  const wQty = 4;
-  const wRate = cols >= 48 ? 9 : 0;             /* 58 mm has no room for it */
-  const wName = cols - wQty - wRate - wAmt;
-
-  const head = 'Item'.padEnd(wName)
-    + 'Qty'.padStart(wQty)
-    + (wRate ? 'Rate'.padStart(wRate) : '')
-    + 'Amount'.padStart(wAmt);
-  raw(CMD.boldOn);
-  line(head);
-  raw(CMD.boldOff);
-
-  /* The items are what a customer reads, so they carry the size. */
-  raw(tall);
-  for (const it of items) {
-    const name = String(it.name || '');
-    const qty = String(it.qty === undefined ? '' : it.qty);
-    const rate = money(it.rate);
-    const amount = money(it.line_total === undefined ? it.amount : it.line_total);
-    const nameLines = wrap(name, wName - 1);
-    line(nameLines[0].padEnd(wName)
-      + qty.padStart(wQty)
-      + (wRate ? rate.padStart(wRate) : '')
-      + amount.padStart(wAmt));
-    /* A long name runs on underneath rather than being cut: the item is
-       what the customer checks first. */
-    for (const extra of nameLines.slice(1)) line('  ' + extra);
-    /* On 58 mm the rate has nowhere to go on the item's own line. */
-    if (!wRate && Number(it.rate)) line('    @ ' + rate);
-  }
-  raw(CMD.sizeNormal);
-  ruleDash();
-
-  /* ---- what it comes to ---- */
-  const add = (label, value) => {
-    if (value === undefined || value === null) return;
-    if (!Number(value)) return;
-    line(pair(label, money(value), cols));
+  /* Only what changes from one row to the next is sent. */
+  const now = { bold: false, size: 0x00, middle: false };
+  const turn = (bold, sizeByte, middle) => {
+    if (middle !== now.middle) raw(middle ? CMD.center : CMD.left);
+    if (sizeByte !== now.size) raw([GS, 0x21, sizeByte]);
+    if (bold !== now.bold) raw(bold ? CMD.boldOn : CMD.boldOff);
+    Object.assign(now, { bold, size: sizeByte, middle });
   };
-  add('Gross', bill.gross_amount);
-  add('Discount', (Number(bill.item_discount_total) || 0) + (Number(bill.bill_discount_amount) || 0));
-  add('Taxable', bill.taxable_amount);
-  const cgst = Number(bill.cgst_amount) || 0;
-  const sgst = Number(bill.sgst_amount) || 0;
-  if (cgst || sgst) add('CGST + SGST', cgst + sgst);
-  add('IGST', bill.igst_amount);
-  add('Cess', bill.cess_amount);
-  /* Everything that is in the total is on the paper above it. */
-  add('Service charge', bill.service_charge_amount);
-  add('Packaging', bill.packaging_charge);
-  add('Delivery', bill.delivery_charge);
-  add('Tip', bill.tip_amount);
-  add('Round off', bill.round_off);
-  ruleDash();
-  if (big) raw(CMD.sizeTallOnly);
 
-  raw(CMD.sizeTallOnly);
-  raw(CMD.boldOn);
-  line(pair(info.against ? 'REFUND' : 'TOTAL', money(bill.net_amount), cols));
-  raw(CMD.boldOff);
-  raw(CMD.sizeNormal);
-  ruleDash();
-
-  /* ---- how it was paid ---- */
-  if (big) raw(CMD.sizeNormal);
-  const change = Number(bill.change_returned) || 0;
-  const paid = [[change ? 'Cash received' : 'Cash', (Number(bill.paid_cash) || 0) + change],
-                ['UPI', bill.paid_upi], ['Card', bill.paid_card], ['Khata', bill.paid_credit]];
-  for (const [label, value] of paid) if (Number(value)) line(pair(label, money(value), cols));
-  if (change) line(pair('Change', money(change), cols));
-  if (info.reason) for (const l of wrap('Reason: ' + info.reason, cols)) line(l);
-  if (info.amount_in_words) for (const l of wrap(info.amount_in_words, cols)) line(l);
-
-  /* ---- the GST breakup, where the paper is wide enough to hold it ---- */
-  const hsn = hsnRows(bill, info.hsn_summary);
-  if (hsn.length && cols >= 48) {
-    ruleDash();
-    raw(CMD.boldOn);
-    line('HSN'.padEnd(12) + 'Rate'.padStart(7) + 'Taxable'.padStart(14) + 'Tax'.padStart(15));
-    raw(CMD.boldOff);
-    for (const h of hsn) {
-      const tax = Number(h.cgst_amount || 0) + Number(h.sgst_amount || 0)
-                + Number(h.igst_amount || 0) + Number(h.cess_amount || 0);
-      line(String(h.hsn_code || '-').slice(0, 11).padEnd(12)
-        + (String(Number(h.gst_rate) || 0) + '%').padStart(7)
-        + money(h.taxable_value).padStart(14)
-        + money(tax).padStart(15));
+  for (const row of layout.rows) {
+    if (row.matrix) {
+      /* A small raster rather than the whole bill redrawn as a picture to
+         carry one square: a couple of kilobytes instead of forty. */
+      turn(false, 0x00, true);
+      raw(rasterFromMatrix(row.matrix, { scale: layout.cols >= 48 ? 5 : 4 }));
+      continue;
     }
+    const middle = row.cells.length === 1 && row.cells[0].to === 'c';
+    turn(!!row.bold, (row.wide ? 0x10 : 0) | (row.tall ? 0x01 : 0), middle);
+    const line = middle ? row.cells[0].t : linesOf({ rows: [row] })[0];
+    const enc = encodeLine(line);
+    if (enc === null) return null;
+    raw(enc);
+    bytes.push(0x0a);
   }
+  turn(false, 0x00, false);
 
-  /* ---- pay by UPI ----
-   *
-   * The shop switches "Print a UPI QR on the bill" on, sets its UPI ID,
-   * and nothing came out: the square was drawn only on the picture
-   * path, so every bill printed as characters - which is every bill a
-   * Bluetooth printer prints - went out without it.
-   *
-   * The QR is appended as a small raster rather than redrawing the
-   * whole bill as a picture to carry one square: a couple of kilobytes
-   * instead of forty. The ID is printed under it as words too, so the
-   * bill is still payable if a camera will not read the code. */
-  if (info.show_upi_qr && info.upi_id && Number(bill.net_amount) > 0) {
-    line();
-    raw(CMD.center);
-    line('Pay by UPI');
-    try {
-      const uri = upiUri({
-        upiId: info.upi_id,
-        payeeName: (info.business && (info.business.legal_name || info.business.name)) || '',
-        amount: Number(bill.net_amount),
-        note: String(bill.invoice_no || bill.bill_no || '')
-      });
-      raw(rasterFromMatrix(qrEncode(uri), { scale: cols >= 48 ? 5 : 4 }));
-      line();
-    } catch (err) {
-      /* A bill that prints without its QR beats a bill that does not
-         print. The ID below still says where the money goes. */
-    }
-    line(info.upi_id);
-    raw(CMD.left);
-  }
-
-  /* ---- what the shop wants said on every bill ---- */
-  if (info.terms) {
-    ruleDash();
-    for (const l of wrap(info.terms, cols)) line(l);
-  }
-
-  /* ---- goodbye ---- */
-  line();
-  raw(CMD.center);
-  line(info.footer_note || 'Thank you');
-  raw(CMD.left);
-
-  if (failed) return null;
-
-  /* Feed the bill clear of the head, then cut. */
-  raw([ESC, 0x64, opts.feedLines === undefined ? 4 : opts.feedLines]);
-  if (opts.cut !== false) raw([GS, 0x56, 0x42, 0x00]);
+  finish(raw, opts);
   if (opts.drawer) raw([ESC, 0x70, 0x00, 0x19, 0xfa]);
-
   return new Uint8Array(bytes);
 }
 
@@ -444,8 +281,7 @@ export function kotText(kot, size, opts = {}) {
   if (overall) { line('-'.repeat(cols)); for (const l of wrap(String(overall), cols)) line(l); }
 
   if (failed) return null;
-  raw([ESC, 0x64, opts.feedLines === undefined ? 4 : opts.feedLines]);
-  if (opts.cut !== false) raw([GS, 0x56, 0x42, 0x00]);
+  finish(raw, opts);
   return new Uint8Array(bytes);
 }
 
@@ -537,8 +373,7 @@ export function busTicketText(t, size, opts = {}) {
   for (const l of wrap('Keep this ticket until you get off.', cols)) line(l);
 
   if (failed) return null;
-  raw([ESC, 0x64, opts.feedLines === undefined ? 4 : opts.feedLines]);
-  if (opts.cut !== false) raw([GS, 0x56, 0x42, 0x00]);
+  finish(raw, opts);
   return new Uint8Array(bytes);
 }
 
@@ -597,8 +432,7 @@ export function paymentReceiptText(r, size, opts = {}) {
   if (r.received_by) line('Received by ' + r.received_by);
 
   if (failed) return null;
-  raw([ESC, 0x64, opts.feedLines === undefined ? 4 : opts.feedLines]);
-  if (opts.cut !== false) raw([GS, 0x56, 0x42, 0x00]);
+  finish(raw, opts);
   return new Uint8Array(bytes);
 }
 

@@ -1682,9 +1682,11 @@ function printPayload_(ctx, settings, bill, items) {
     savings: bool_(setting_(settings, 'invoice.show_savings'))
       ? round2_(num_(bill.item_discount_total) + num_(bill.bill_discount_amount)) : 0,
     default_size: str_(setting_(settings, 'pos.print_size', '80MM')),
-    /* Which of the four designs the shop chose. The setting has been
-       offered and saved all along and was never sent anywhere, so every
-       bill printed in the default design whatever the shop picked. */
+    /* Which of the four designs the shop chose, for each width of paper.
+       Blank where it has not chosen for that width, and then the one
+       choice there used to be stands for both. */
+    receipt_theme_58: str_(setting_(settings, 'invoice.design_58', '')),
+    receipt_theme_80: str_(setting_(settings, 'invoice.design_80', '')),
     receipt_theme: str_(setting_(settings, 'pos.receipt_theme', 'CLASSIC')),
     amount_in_words: amountInWords_(num_(bill.net_amount)),
     hsn_summary: hsnSummary_(items),

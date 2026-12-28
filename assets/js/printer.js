@@ -19,7 +19,7 @@
 import { ls, el, modal, toastOk, toastErr, toastWarn } from './core.js';
 import { t as tr } from './i18n.js';
 import { jobFromCanvas, chunk } from './escpos.js';
-import { routeLabel, androidBridge } from './printers.js';
+import { routeLabel, androidBridge, feedOf } from './printers.js';
 import { printClassic, printPage } from './native.js';
 import { setting, settingBool } from './store.js';
 
@@ -643,6 +643,7 @@ export async function printCanvas(canvas, { drawer = false, cut, onBrowser,
   const bytes = jobFromCanvas(canvas, {
     cut: cut === undefined ? prefs.cut !== false : cut,
     density: prefs.density,
+    feedLines: feedOf(prefs),
     drawer
   });
   lastPrint = { dots: canvas.width, rows: canvas.height,
@@ -853,9 +854,8 @@ export async function testPrint(printerOrWidth) {
   const width = printer ? printer.width
     : (typeof printerOrWidth === 'string' ? printerOrWidth : printerPrefs().width);
   const paper = String(width) === '58mm' ? '58mm' : '80mm';
-  const dots = paper === '58mm' ? 384 : 576;
-  const { billCanvas } = await import('./receipt-canvas.js');
-  const canvas = billCanvas({
+  const { openPrint } = await import('./print.js');
+  return openPrint({
     bill: {
       invoice_no: 'TEST/0001', bill_date: new Date().toISOString().slice(0, 10),
       bill_time: new Date().toTimeString().slice(0, 8),
@@ -865,8 +865,6 @@ export async function testPrint(printerOrWidth) {
     items: [
       { name: tr('Paper set to {p}', { p: paper === '58mm' ? '58 mm' : '80 mm' }),
         qty: 1, unit: 'pcs', rate: 100, line_total: 100 },
-      { name: tr('Printing {n} dots wide', { n: dots }),
-        qty: 1, unit: 'pcs', rate: 0, line_total: 0 },
       { name: (printer && printer.name) || tr('This device'),
         qty: 1, unit: 'pcs', rate: 0, line_total: 0 }
     ],
@@ -882,12 +880,8 @@ export async function testPrint(printerOrWidth) {
              show_upi_qr: settingBool('invoice.show_upi_qr', false),
              terms: setting('invoice.terms', ''),
              footer_note: setting('invoice.footer_note', ''),
-             receipt_theme: setting('pos.receipt_theme', 'CLASSIC'),
              amount_in_words: tr('If this line reaches the edge of the paper, the width is right.') }
-  }, paper);
-  const how = await printCanvas(canvas, { cut: true, printer });
-  toastOk(how === 'browser' ? tr('Sent to the print dialog.') : tr('Sent to the printer.'));
-  return how;
+  }, { printer, size: paper, drawer: false });
 }
 
 export function disconnectPrinter() {

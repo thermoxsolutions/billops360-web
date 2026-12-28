@@ -109,9 +109,9 @@ for (const size of ['58mm', '80mm']) {
     check(`${label}: printed on ${size} paper`,
           new RegExp(`@page\\s*\\{\\s*size:\\s*${size} auto`).test(html),
           (html.match(/@page[^}]*}/) || [''])[0]);
-    check(`${label}: carries the total`, html.includes('1234.50'));
+    check(`${label}: carries the total`, html.includes('1,234.50'));
     check(`${label}: carries the invoice number`, html.includes('INV/26-27/0042'));
-    check(`${label}: names the long item in full`, html.includes('premium leaf blend'));
+    check(`${label}: names the long item in full`, /premium/.test(html) && /leaf/.test(html) && /blend/.test(html));
     clean(label, html);
   }
 }
@@ -126,10 +126,10 @@ for (const size of ['58mm', '80mm']) {
   }
   for (const design of print.RECEIPT_THEMES) {
     check(`no GST charged, ${design.toLowerCase()}: no tax table on the slip`,
-          !/HSN Summary/i.test(print.receiptHtml(none, '80mm', design)));
+          !/HSN +Rate +Taxable/.test(print.receiptHtml(none, '80mm', design)));
   }
   check('no GST charged, A4: no tax table either', !/HSN summary/i.test(print.invoiceA4Html(none)));
-  check('and with GST it is still there', /HSN Summary/i.test(print.receiptHtml(BILL, '80mm', 'DETAILED')));
+  check('and with GST it is still there', /HSN +Rate +Taxable/.test(print.receiptHtml(BILL, '80mm', 'DETAILED')));
 }
 
 {
@@ -307,7 +307,8 @@ console.log('\n=== what the shop set reaches the paper ===');
           html.includes('Visit us again at Mall Road'));
     check(`${size}: and does not fall back to the stock one`,
           !html.includes('Thank you. Please come again.'));
-    check(`${size}: the terms are on it`, html.includes('not taken back'));
+    /* A piece short enough to be on one line of the narrow roll. */
+    check(`${size}: the terms are on it`, html.includes('Goods once sold'));
     clean(`${size} with UPI`, html);
   }
 
@@ -373,6 +374,94 @@ console.log('\n=== the design the shop chose ===');
   check('a design asked for by name still wins, for the preview',
         print.receiptHtml(picked, '80mm', 'COMPACT')
           === print.receiptHtml(BILL, '80mm', 'COMPACT'));
+}
+
+/* ======================================================================
+ * What is on the screen is what is on the roll
+ * ==================================================================== */
+console.log('\n=== the preview, the printer and the page say the same ===');
+{
+  const lay = await import(`${jsDir}/bill-layout.js`);
+  const canvas = await import(`${jsDir}/receipt-canvas.js`);
+  /* The bytes back to the paper: words, with where the printer sets them. */
+  const paperOf = (bytes, cols) => {
+    const lines = [];
+    let line = '', middle = false, wide = false, i = 0;
+    while (i < bytes.length) {
+      const [a, b, c] = [bytes[i], bytes[i + 1], bytes[i + 2]];
+      if (a === 0x1b) {
+        if (b === 0x61) middle = c === 1;
+        i += b === 0x40 ? 2 : b === 0x37 ? 5 : b === 0x70 ? 5 : 3;
+      } else if (a === 0x1d && b === 0x21) { wide = (c & 0xf0) > 0; i += 3; }
+      else if (a === 0x1d && b === 0x56) i += 4;
+      else if (a === 0x1d && b === 0x76) i += 8 + (bytes[i + 4] | bytes[i + 5] << 8) * (bytes[i + 6] | bytes[i + 7] << 8);
+      else if (a === 0x0a) {
+        const room = wide ? cols / 2 : cols;
+        lines.push((middle ? ' '.repeat(Math.floor((room - line.length) / 2)) : '') + line);
+        line = ''; i += 1;
+      } else { line += String.fromCharCode(a); i += 1; }
+    }
+    return lines;
+  };
+  const WITH = JSON.parse(JSON.stringify(BILL));
+  Object.assign(WITH.print, { upi_id: 'demodhaba@okaxis', show_upi_qr: true, savings: 14,
+                              columns: { sno: true, mrp: true, discount: true, hsn: true } });
+  WITH.items[0].discount_amount = 14; WITH.items[0].mrp = 70; WITH.bill.item_discount_total = 14;
+  for (const [size, cols] of [['58mm', 32], ['80mm', 48]]) {
+    for (const design of lay.RECEIPT_THEMES) {
+      for (const [what, bill] of [['plain', BILL], ['with everything on', WITH]]) {
+        const sent = paperOf(text.billText(bill, size, { design }), cols);
+        const shown = canvas.billCanvas(bill, size, { design }).receiptText.split('\n');
+        const same = sent.length === shown.length && sent.every((l, i) => l.trimEnd() === shown[i].trimEnd());
+        check(`${size} ${design.toLowerCase()}, ${what}: the preview is the slip, letter for letter`, same,
+              same ? undefined : sent.find((l, i) => l.trimEnd() !== (shown[i] || '').trimEnd()));
+        check(`${size} ${design.toLowerCase()}, ${what}: no line is wider than the paper`,
+              shown.every((l) => l.length <= cols), shown.find((l) => l.length > cols));
+      }
+    }
+  }
+
+  const said = (bill, size, design = 'CLASSIC') => lay.linesOf(lay.layoutBill(bill, size, { design }));
+  const small = { bill: { net_amount: 23, gross_amount: 23 }, print: { business: { name: 'A' }, columns: {} },
+                  items: [{ name: 'Mango', qty: 1, rate: 15, line_total: 15 }, { name: 'Pen', qty: 2, rate: 4, line_total: 8 }] };
+  for (const size of ['58mm', '80mm']) {
+    const rows = said(small, size);
+    check(`${size}: name, quantity, rate and amount are on one line`,
+          rows.some((l) => /^Pen +2 +4\.00 +8\.00$/.test(l)), rows.find((l) => l.startsWith('Pen')));
+    check(`${size}: and the heading says so`, rows.some((l) => /^Item +Qty +Rate +(Amt|Amount)$/.test(l)));
+  }
+  small.print.columns.discount = true;
+  small.items[1].discount_amount = 1;
+  small.items[1].line_total = 7;
+  check('3 inch: with the discount column on, it stands between the rate and the amount',
+        said(small, '80mm').some((l) => /^Pen +2 +4\.00 +1\.00 +7\.00$/.test(l)), said(small, '80mm').find((l) => l.startsWith('Pen')));
+  check('2 inch: there is no room for it, and it is written underneath',
+        said(small, '58mm').some((l) => /^Pen +2 +4\.00 +8\.00$/.test(l)) && said(small, '58mm').some((l) => /less 1\.00/.test(l)));
+
+  const rich = JSON.parse(JSON.stringify(small));
+  rich.items = [{ name: 'Diamond Necklace', qty: 12, rate: 1245000.5, line_total: 14940006 }];
+  check('figures too long for the paper do not run into one another',
+        said(rich, '58mm').every((l) => l.length <= 32) && said(rich, '58mm').some((l) => l.includes('1,49,40,006.00')),
+        said(rich, '58mm'));
+
+  const each = JSON.parse(JSON.stringify(BILL));
+  Object.assign(each.print, { receipt_theme: 'CLASSIC', receipt_theme_58: 'COMPACT', receipt_theme_80: 'ELEGANT' });
+  check('each width of paper prints in its own design',
+        /data-design="COMPACT"/.test(print.receiptHtml(each, '58mm')) && /data-design="ELEGANT"/.test(print.receiptHtml(each, '80mm')));
+
+  const { feedOf } = await import(`${jsDir}/printers.js`);
+  const tail = (n) => Array.from(text.billText(BILL, '58mm', { cut: false, feedLines: n })).slice(-3).join(',');
+  check('two lines of blank paper unless the shop asks for more', feedOf({}) === 2 && tail(undefined) === '27,100,2', tail(undefined));
+  check('none, when none is asked for', feedOf({ feed: 0 }) === 0 && tail(0) === '27,100,0');
+
+  const HI = (await import(`${jsDir}/lang-hi.js`)).default;
+  const source = fs.readFileSync(path.join(root, 'assets/js/bill-layout.js'), 'utf8');
+  const words = [...source.matchAll(/\b(?:say|add)\(\s*'([^']+)'/g)].map((m) => m[1])
+    .concat(['REFUND', 'TOTAL', 'Cash received', 'Cash', 'UPI', 'Card', 'Khata', 'Change', 'Takeaway', 'Delivery'])
+    .filter((w) => !/^(CGST|SGST|IGST|CGST \+ SGST)$/.test(w));
+  check('every word on the bill can be said in Hindi', words.every((w) => HI[w]), words.filter((w) => !HI[w]));
+  const inHindi = lay.linesOf(lay.layoutBill(BILL, '80mm', { say: (w) => HI[w] || w }));
+  check('and it is, where the bill is drawn', inHindi.some((l) => l.includes(HI.TOTAL)));
 }
 
 console.log('');

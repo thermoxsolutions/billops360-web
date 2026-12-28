@@ -1850,11 +1850,11 @@ console.log('\n=== 6p. what actually lands on the roll ===');
   check('the HSN summary carries the real codes', /0405/.test(wide) && /2201/.test(wide));
   check('the HSN summary carries the real taxable values',
         wide.includes('62.00') && wide.includes('20.00'));
-  check('the HSN summary carries the real rates', />12%</.test(wide) && />18%</.test(wide));
+  check('the HSN summary carries the real rates', / 12% /.test(wide) && / 18% /.test(wide));
   check('the HSN summary adds the tax up', wide.includes('7.44') && wide.includes('3.60'),
         'cgst+sgst per row');
-  const hsnBlock = wide.slice(wide.indexOf('HSN Summary'));
-  check('no row is left as a zero', !/>0\.00<\/td>\s*<td[^>]*>0%/.test(hsnBlock));
+  const hsnBlock = wide.slice(wide.search(/HSN +Rate/));
+  check('no row is left as a zero', !/ 0% +0\.00/.test(hsnBlock));
   check('nothing on the receipt is Hinglish', !/Dhanyavaad|Phir aaiye/.test(wide));
 
   /* Four designs. A chemist and a cafe do not want the same slip, and
@@ -1872,14 +1872,13 @@ console.log('\n=== 6p. what actually lands on the roll ===');
   check('every design prints the same invoice number',
         Object.values(designs).every((h) => h.includes('INV/26-27/0025')));
   check('and they do not all look the same',
-        new Set(Object.values(designs).map((h) => (h.match(/@page[\s\S]*?<\/style>/) || [''])[0]))
-          .size === 4);
-  check('compact drops the per-item tax column to save paper',
-        !/<th class="ta-r">GST<\/th>/.test(designs.COMPACT)
-        && /<th class="ta-r">GST<\/th>/.test(designs.CLASSIC));
-  check('elegant is not set in a typewriter face',
-        /Segoe UI|system-ui/.test(designs.ELEGANT) && !/Courier/.test(designs.ELEGANT));
-  check('detailed always shows the HSN summary', /HSN Summary/.test(designs.DETAILED));
+        new Set(Object.values(designs).map((h) => h.slice(h.indexOf('<body'))
+          .replace(/data-design="[A-Z]+"/, ''))).size === 4);
+  check('compact is the shortest of them',
+        ['CLASSIC', 'DETAILED', 'ELEGANT'].every((k) =>
+          designs.COMPACT.split('class="l').length < designs[k].split('class="l').length));
+  check('detailed puts the HSN code against the item', /HSN 0405/.test(designs.DETAILED)
+        && !/HSN 0405/.test(designs.CLASSIC));
   check('a design nobody has heard of falls back rather than breaking',
         print.receiptHtml(result, '80mm', 'PURPLE').includes('127.00'));
 

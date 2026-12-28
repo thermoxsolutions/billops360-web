@@ -22,7 +22,7 @@ import { t as tr } from './i18n.js';
 import { fmtDate } from './core.js';
 import { setting, store } from './store.js';
 import { COLUMNS, encodeLine, money as plainMoney } from './escpos-text.js';
-import { setDensity } from './escpos.js';
+import { setDensity, FEED } from './escpos.js';
 import { sheet } from './receipt-canvas.js';
 
 const NUMERIC = new Set(['money', 'int', 'qty', 'pct']);
@@ -263,7 +263,8 @@ export function rollBytes(doc, size, opts = {}) {
     bytes.push(ESC, 0x45, how && how !== 'center' ? 1 : 0);
     bytes.push(...enc, 0x0a);
   }
-  bytes.push(ESC, 0x45, 0, ESC, 0x61, 0, GS, 0x21, 0, ESC, 0x64, 4);
+  bytes.push(ESC, 0x45, 0, ESC, 0x61, 0, GS, 0x21, 0, ESC, 0x64,
+             opts.feedLines === undefined ? FEED : opts.feedLines);
   if (opts.cut !== false) bytes.push(GS, 0x56, 0x42, 0x00);
   return new Uint8Array(bytes);
 }

@@ -423,7 +423,10 @@ export function modal({ title, body, actions = [], width = '520px', onClose = nu
   };
 
   const onKey = (ev) => {
-    if (ev.key === 'Escape' && dismissable) { ev.preventDefault(); close(null); }
+    /* One dialog a press: the one on top, not the one it was opened from. */
+    if (ev.key === 'Escape' && dismissable && modalStack[modalStack.length - 1] === close) {
+      ev.preventDefault(); close(null);
+    }
   };
 
   const head = el('div', { class: 'modal__head' }, [

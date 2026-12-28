@@ -12,14 +12,17 @@ import {
   qty as fmtQty, fmtDateTime, escapeHtml, prettyMobile, toast, toastErr, toastOk, isTouch, hsnRows
 } from './core.js';
 import { t as tr } from './i18n.js';
-import { prefs, setPref } from './store.js';
+import { prefs, setPref, setting } from './store.js';
 import { CONFIG } from './config.js';
 import {
   printCanvas, printBytes, printerPrefs, ensurePrinterSetup, printerSetupDone,
   printerTrouble, printPages
 } from './printer.js';
 import { fromNode, rollBytes, rollCanvas, a4Pages } from './papers.js';
-import { printerFor, kindForStation, hasPrinters } from './printers.js';
+import { printerFor, kindForStation, hasPrinters, feedOf } from './printers.js';
+import {
+  layoutBill, linesOf, designName, designFor, RECEIPT_THEMES
+} from './bill-layout.js';
 import { billText, kotText, busTicketText, paymentReceiptText } from './escpos-text.js';
 import {
   billCanvas, kotCanvas, parkingCanvas, busTicketCanvas, paymentReceiptCanvas
@@ -54,16 +57,99 @@ function upiQrSvg(info, bill, px) {
 /* ======================================================================
  * How a bill looks
  *
- * Four designs, because a chemist and a cafe do not want the same slip
- * and neither of them wants to be told theirs is the only one. The
- * figures never change between them - only the paper does. A theme is
- * a handful of style choices and two structural ones, which is enough
- * to make four slips that look nothing alike without four templates
- * to keep in step.
+ * Laid out in bill-layout.js, once for every way out. What is decided here
+ * is which design, on which paper, and in whose words.
  * ==================================================================== */
 
-export const RECEIPT_THEMES = ['CLASSIC', 'COMPACT', 'DETAILED', 'ELEGANT'];
+export { RECEIPT_THEMES };
 
+/**
+ * Which design this bill prints in.
+ *
+ * The shop's own choice comes with the bill, one for each width of paper,
+ * and it holds on the counter machine, the phone and the handheld alike.
+ * A bill printed with nothing from the server - from the offline queue -
+ * goes by the settings this device last saw. An explicit argument beats
+ * both, which is what the preview uses.
+ */
+export function pickDesign(asked, result, size) {
+  if (asked) return designName(asked);
+  const info = (result && result.print) || {};
+  const own = size === '58mm' ? 'receipt_theme_58' : 'receipt_theme_80';
+  if (info[own] || info.receipt_theme) return designFor(info, size);
+  return shopDesign(size);
+}
+
+/** The design the shop has chosen for a width, from its settings. */
+export function shopDesign(size) {
+  return designName(setting(size === '58mm' ? 'invoice.design_58' : 'invoice.design_80', '')
+    || setting('pos.receipt_theme', '') || prefs().receipt_theme);
+}
+
+/**
+ * How one bill will go out: the paper, the printer, the design, the words.
+ *
+ * A thermal printer has English letters and no others. So where a bill can
+ * go as characters its words are English, whatever language the screen is
+ * in, and where it is drawn they are the shop's own. The preview asks the
+ * same question, so it shows the same words.
+ */
+export function billPlan(result, { size, theme, printer: asked } = {}) {
+  const printer = asked || (hasPrinters() ? printerFor('BILL') : null);
+  const paper = (size || (printer && printer.width) || paperSize(null, result)) === '58mm' ? '58mm' : '80mm';
+  const own = printer || printerPrefs();
+  const plan = { printer, paper, scale: own.text_scale, design: pickDesign(theme, result, paper) };
+  const asLetters = goesToThermal(printer)
+    && billText(result, paper, { design: plan.design, scale: plan.scale }) !== null;
+  if (!asLetters) plan.say = tr;
+  return plan;
+}
+
+/** The bill as it will come out of the printer, to look at. */
+export function previewBill(result, choice) {
+  const plan = billPlan(result, choice);
+  return billCanvas(result, plan.paper, plan);
+}
+
+/**
+ * The same rows as a page, for a browser that would not take the picture.
+ * One row a line, one character a place.
+ */
+export function receiptHtml(result, size, themeName, say) {
+  const paper = size === '58mm' ? '58mm' : '80mm';
+  const layout = layoutBill(result, paper, { design: pickDesign(themeName, result, paper), say });
+  const bill = (result && result.bill) || {};
+  const body = [];
+  const texts = linesOf(layout);
+  let n = 0;
+  for (const row of layout.rows) {
+    if (row.matrix) { body.push(`<div class="qr">${qrSvg(row.matrix, paper === '58mm' ? 120 : 150)}</div>`); continue; }
+    const look = ['l', row.bold ? 'b' : '', row.tall ? 'tall' : '', row.wide ? 'wide' : ''].filter(Boolean).join(' ');
+    body.push(`<div class="${look}"><span>${escapeHtml(texts[n]) || ' '}</span></div>`);
+    n += 1;
+  }
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>${escapeHtml(bill.invoice_no || bill.bill_no || 'Receipt')}</title>
+<style>
+  /* The roll's real width, not whatever paper the browser defaults to. */
+  @page { size: ${paper} auto; margin: 0; }
+  body { margin: 0; padding: 2mm ${paper === '58mm' ? '3mm' : '4mm'}; width: ${paper}; box-sizing: border-box;
+         font: 600 ${paper === '58mm' ? '2.6mm' : '2.45mm'}/1.3 Consolas, 'Roboto Mono', 'Courier New', monospace;
+         color: #000; background: #fff; }
+  .l { white-space: pre; height: 1.3em; }
+  .l span { display: inline-block; transform-origin: 0 0; }
+  .b { font-weight: 800; }
+  .tall { height: 2.5em; } .tall span { transform: scaleY(2); }
+  .wide span { transform: scale(2, 2); }
+  .qr { text-align: center; }
+</style></head>
+<body data-design="${layout.design}">
+${body.join('\n')}
+</body></html>`;
+}
+
+/** How the same four designs dress a sheet of A4 and a khata receipt. */
 function themeOf(name) {
   const key = String(name || '').toUpperCase();
   const base = {
@@ -75,16 +161,13 @@ function themeOf(name) {
     pad: 2,
     headLetter: '0',
     headTransform: 'none',
-    lineHeight: 1.35,
-    perItemTax: true,
-    showRates: true
+    lineHeight: 1.35
   };
   if (key === 'COMPACT') {
     /* Every rule and every blank line is paper. A busy counter prints
        hundreds of these a day and the roll is a real cost. */
     return Object.assign({}, base, {
-      rule: '1px solid #000', gap: 1, pad: 1, lineHeight: 1.18,
-      perItemTax: false, showRates: false
+      rule: '1px solid #000', gap: 1, pad: 1, lineHeight: 1.18
     });
   }
   if (key === 'DETAILED') {
@@ -95,7 +178,7 @@ function themeOf(name) {
        stapled to something. */
     return Object.assign({}, base, {
       rule: '1px solid #000', gap: 4, pad: 3, lineHeight: 1.42,
-      headTransform: 'uppercase', perItemTax: true
+      headTransform: 'uppercase'
     });
   }
   if (key === 'ELEGANT') {
@@ -105,209 +188,10 @@ function themeOf(name) {
     return Object.assign({}, base, {
       font: "'Segoe UI', system-ui, -apple-system, sans-serif",
       rule: '1px solid #999', gap: 5, pad: 3, lineHeight: 1.45,
-      headLetter: '1.5px', headTransform: 'uppercase', perItemTax: false
+      headLetter: '1.5px', headTransform: 'uppercase'
     });
   }
   return base;
-}
-
-/** The design the shop chose, unless this print asked for another. */
-/**
- * Which design this bill prints in.
- *
- * The shop's own choice comes with the bill, and it wins: it is a
- * decision about how this business's bills look, so it has to hold on
- * the counter machine, the phone and the handheld alike. This used to
- * read a per-device preference first, so a shop that picked Elegant in
- * Settings watched Classic come off every roll.
- *
- * The device preference is still the answer when a bill is printed
- * with nothing from the server - a reprint from the offline queue -
- * and an explicit argument still beats both, which is what the preview
- * uses to show four designs of the same bill at once.
- */
-function pickTheme(asked, result) {
-  if (asked) return String(asked).toUpperCase();
-  const fromBill = result && result.print && result.print.receipt_theme;
-  if (fromBill) return String(fromBill).toUpperCase();
-  const fromPrefs = prefs().receipt_theme;
-  return String(fromPrefs || 'CLASSIC').toUpperCase();
-}
-
-/* ======================================================================
- * Receipt HTML
- * ==================================================================== */
-
-function line(ch = '-', width = 42) {
-  return ch.repeat(width);
-}
-
-/* Exported so the suite can read what actually lands on the roll. The
-   HSN block printed NA 0.00 0% 0.00 on every bill for want of matching
-   field names, and nothing could have caught it from outside. */
-export function receiptHtml(result, size, themeName) {
-  const bill = result.bill || {};
-  const items = result.items || [];
-  const meta = result.print || {};
-  const biz = meta.business || {};
-  const tax = meta.tax_breakup || {};
-  const narrow = size === '58mm';
-  const width = narrow ? 32 : 42;
-  const T = themeOf(pickTheme(themeName, result));
-
-  const rows = items.map((it) => {
-    const name = escapeHtml(it.name || '');
-    const q = fmtQty(it.qty);
-    const rate = Number(it.rate || 0).toFixed(2);
-    const amt = Number(it.line_total !== undefined ? it.line_total
-                 : (it.net_amount !== undefined ? it.net_amount : 0)).toFixed(2);
-    /* Compact puts the whole line on one row; the others give the name
-       its own row so a long item name is never cut. */
-    if (!T.perItemTax) {
-      return `<tr>
-        <td>${q}&times; ${name}</td>
-        <td class="ta-r">${amt}</td>
-      </tr>`;
-    }
-    return `<tr>
-        <td colspan="3">${name}${it.hsn_code ? ` <span style="opacity:.6">[${escapeHtml(it.hsn_code)}]</span>` : ''}</td>
-      </tr>
-      <tr>
-        <td style="padding-left:6px">${q} ${escapeHtml(it.unit || '')}${T.showRates ? ` &times; ${rate}` : ''}</td>
-        <td class="ta-r">${it.gst_rate ? Number(it.gst_rate) + '%' : ''}</td>
-        <td class="ta-r">${amt}</td>
-      </tr>`;
-  }).join('');
-
-  /* These names have to match what the server sends. They did not: the
-     template asked for taxable, rate and tax while every bill carried
-     taxable_value, gst_rate and cgst_amount / sgst_amount / igst_amount,
-     so the HSN block on a GST invoice printed NA 0.00 0% 0.00 on every
-     single bill. The shorter names are still read, in case a caller
-     passes a summary it built itself. */
-  const hsn = hsnRows(bill, meta.hsn_summary).map((h) => {
-    const taxable = Number(h.taxable_value !== undefined ? h.taxable_value : h.taxable) || 0;
-    const rate = Number(h.gst_rate !== undefined ? h.gst_rate : h.rate) || 0;
-    const tax = h.tax !== undefined ? Number(h.tax) || 0
-      : (Number(h.cgst_amount || h.cgst || 0) + Number(h.sgst_amount || h.sgst || 0)
-         + Number(h.igst_amount || h.igst || 0) + Number(h.cess_amount || 0));
-    return `<tr>
-      <td>${escapeHtml(h.hsn_code || '-')}</td>
-      <td class="ta-r">${taxable.toFixed(2)}</td>
-      <td class="ta-r">${rate}%</td>
-      <td class="ta-r">${tax.toFixed(2)}</td>
-    </tr>`;
-  }).join('');
-
-  const payments = [];
-  /* The names the server uses. These read cash_amount and its like, which
-     nothing has ever sent, so this version of the bill never said how it
-     had been paid. */
-  const change = Number(bill.change_returned) || 0;
-  if (Number(bill.paid_cash)) payments.push(`Cash ${(Number(bill.paid_cash) + change).toFixed(2)}`);
-  if (Number(bill.paid_upi)) payments.push(`UPI ${Number(bill.paid_upi).toFixed(2)}`);
-  if (Number(bill.paid_card)) payments.push(`Card ${Number(bill.paid_card).toFixed(2)}`);
-  if (Number(bill.paid_credit)) payments.push(`Khata ${Number(bill.paid_credit).toFixed(2)}`);
-  if (change) payments.push(`Change ${change.toFixed(2)}`);
-
-  return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<title>${escapeHtml(bill.invoice_no || bill.bill_no || 'Receipt')}</title>
-<style>
-  /* The roll's real width, not whatever paper the browser defaults to.
-     With size:auto a thermal printer was handed an A4 page with a narrow
-     column printed on part of it: the text came out small, off to one
-     side, and a 3 inch roll looked wrong however it was fed. Naming the
-     width makes the page the roll, and auto height lets a long bill run
-     as far as it needs instead of breaking onto a second sheet.
-     The margin belongs to the printer's own unprintable edge, so it is
-     zero here and the padding below does the spacing. */
-  @page { size: ${narrow ? '58mm' : '80mm'} auto; margin: 0; }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; padding: ${T.pad}mm ${narrow ? '2mm' : '3mm'};
-    width: ${narrow ? '58mm' : '80mm'};
-    font-family: ${T.font};
-    font-size: ${narrow ? '10px' : '11.5px'};
-    line-height: ${T.lineHeight}; color: #000; background: #fff;
-  }
-  .c { text-align: center; }
-  .r { text-align: right; }
-  .b { font-weight: 700; }
-  .biz { font-size: ${narrow ? '13px' : '15px'}; font-weight: 700;
-         letter-spacing: ${T.headLetter}; text-transform: ${T.headTransform}; }
-  .rule { border-top: ${T.rule}; margin: ${T.gap}px 0; }
-  table { width: 100%; border-collapse: collapse; }
-  td, th { padding: 0; font-size: inherit; vertical-align: top; }
-  th { border-bottom: 1px solid #000; text-align: left; font-size: ${narrow ? '9px' : '10px'}; }
-  .ta-r { text-align: right; }
-  .grand { font-size: ${narrow ? '12px' : '14px'}; font-weight: 700; }
-  .foot { margin-top: 5px; font-size: ${narrow ? '8.5px' : '9.5px'}; text-align: center; }
-  .kv { display: flex; justify-content: space-between; gap: 6px; }
-</style></head>
-<body>
-  <div class="c">
-    <div class="biz">${escapeHtml(biz.name || '')}</div>
-    ${biz.legal_name && biz.legal_name !== biz.name ? `<div>${escapeHtml(biz.legal_name)}</div>` : ''}
-    ${biz.address ? `<div>${escapeHtml(biz.address)}</div>` : ''}
-    ${(biz.city || biz.pincode) ? `<div>${escapeHtml([biz.city, biz.pincode].filter(Boolean).join(' - '))}</div>` : ''}
-    ${biz.mobile ? `<div>Ph: ${escapeHtml(biz.mobile)}</div>` : ''}
-    ${biz.gstin ? `<div>GSTIN: ${escapeHtml(biz.gstin)}</div>` : ''}
-    ${biz.fssai_no ? `<div>FSSAI: ${escapeHtml(biz.fssai_no)}</div>` : ''}
-  </div>
-  <div class="rule"></div>
-  <div class="c b">${escapeHtml(meta.doc_title || (biz.gstin ? 'TAX INVOICE' : 'BILL OF SUPPLY'))}</div>
-  <div class="rule"></div>
-  <div class="kv"><span>No:</span><span class="b">${escapeHtml(bill.invoice_no || bill.bill_no || '')}</span></div>
-  ${meta.against ? `<div class="kv"><span>Against:</span><span>${escapeHtml(meta.against)}</span></div>` : ''}
-  <div class="kv"><span>Date:</span><span>${escapeHtml(fmtDateTime(bill.created_at))}</span></div>
-  ${bill.customer_name && bill.customer_name !== 'Walk-in'
-    ? `<div class="kv"><span>Party:</span><span>${escapeHtml(bill.customer_name)}</span></div>` : ''}
-  ${bill.customer_mobile
-    ? `<div class="kv"><span>Mobile:</span><span>${escapeHtml(prettyMobile(bill.customer_mobile))}</span></div>` : ''}
-  ${bill.customer_gstin
-    ? `<div class="kv"><span>GSTIN:</span><span>${escapeHtml(bill.customer_gstin)}</span></div>` : ''}
-  ${bill.table_name ? `<div class="kv"><span>Table:</span><span>${escapeHtml(bill.table_name)}</span></div>` : ''}
-  <div class="rule"></div>
-  <table>
-    <thead><tr><th>Item</th>${T.perItemTax ? '<th class="ta-r">GST</th>' : ''}<th class="ta-r">Amt</th></tr></thead>
-    <tbody>${rows}</tbody>
-  </table>
-  <div class="rule"></div>
-  <div class="kv"><span>Gross</span><span>${Number(bill.gross_amount || 0).toFixed(2)}</span></div>
-  ${Number(bill.item_discount_total) || Number(bill.bill_discount_amount)
-    ? `<div class="kv"><span>Discount</span><span>- ${(Number(bill.item_discount_total || 0) + Number(bill.bill_discount_amount || 0)).toFixed(2)}</span></div>` : ''}
-  <div class="kv"><span>Taxable</span><span>${Number(tax.taxable || bill.taxable_amount || 0).toFixed(2)}</span></div>
-  ${tax.is_interstate
-    ? `<div class="kv"><span>IGST</span><span>${Number(tax.igst || 0).toFixed(2)}</span></div>`
-    : `<div class="kv"><span>CGST</span><span>${Number(tax.cgst || 0).toFixed(2)}</span></div>
-       <div class="kv"><span>SGST</span><span>${Number(tax.sgst || 0).toFixed(2)}</span></div>`}
-  ${Number(tax.cess) ? `<div class="kv"><span>Cess</span><span>${Number(tax.cess).toFixed(2)}</span></div>` : ''}
-  ${Number(bill.service_charge_amount) ? `<div class="kv"><span>Service charge</span><span>${Number(bill.service_charge_amount).toFixed(2)}</span></div>` : ''}
-  ${Number(bill.packaging_charge) ? `<div class="kv"><span>Packaging</span><span>${Number(bill.packaging_charge).toFixed(2)}</span></div>` : ''}
-  ${Number(bill.delivery_charge) ? `<div class="kv"><span>Delivery</span><span>${Number(bill.delivery_charge).toFixed(2)}</span></div>` : ''}
-  ${Number(bill.tip_amount) ? `<div class="kv"><span>Tip</span><span>${Number(bill.tip_amount).toFixed(2)}</span></div>` : ''}
-  ${Number(bill.round_off) ? `<div class="kv"><span>Round off</span><span>${Number(bill.round_off).toFixed(2)}</span></div>` : ''}
-  <div class="rule"></div>
-  <div class="kv grand"><span>${meta.against ? 'REFUND' : 'TOTAL'}</span><span>${Number(bill.net_amount || 0).toFixed(2)}</span></div>
-  ${meta.amount_in_words ? `<div style="font-size:${narrow ? '8.5px' : '9.5px'}">${escapeHtml(meta.amount_in_words)}</div>` : ''}
-  ${payments.length ? `<div class="rule"></div><div>${escapeHtml(payments.join('  |  '))}</div>` : ''}
-  ${hsn ? `<div class="rule"></div>
-    <div class="b" style="font-size:${narrow ? '9px' : '10px'}">HSN Summary</div>
-    <table><thead><tr><th>HSN</th><th class="ta-r">Taxable</th><th class="ta-r">Rate</th><th class="ta-r">Tax</th></tr></thead>
-    <tbody>${hsn}</tbody></table>` : ''}
-  ${upiQrSvg(meta, bill, narrow ? 120 : 150)
-    ? `<div class="rule"></div><div class="c">
-         <div style="font-size:${narrow ? '9px' : '10px'}">${escapeHtml(tr('Pay by UPI'))}</div>
-         ${upiQrSvg(meta, bill, narrow ? 120 : 150)}
-         <div style="font-size:${narrow ? '8.5px' : '9.5px'}">${escapeHtml(meta.upi_id)}</div>
-       </div>` : ''}
-  <div class="rule"></div>
-  ${meta.terms ? `<div class="foot">${escapeHtml(meta.terms)}</div>` : ''}
-  <div class="foot">${escapeHtml(meta.footer_note || tr('Thank you. Please come again.'))}</div>
-  <div class="foot" style="opacity:.6">${escapeHtml(CONFIG.APP_NAME)}</div>
-  <div style="height:8mm"></div>
-</body></html>`;
 }
 
 /* ======================================================================
@@ -326,7 +210,7 @@ export function invoiceA4Html(result, themeName) {
   const meta = result.print || {};
   const biz = meta.business || {};
   const tax = meta.tax_breakup || {};
-  const T = themeOf(pickTheme(themeName, result));
+  const T = themeOf(pickDesign(themeName, result, '80mm'));
   const inter = !!tax.is_interstate;
 
   const money2 = (v) => Number(v || 0).toFixed(2);
@@ -520,7 +404,7 @@ export function invoiceA4Html(result, themeName) {
  * ==================================================================== */
 
 export function paymentReceiptHtml(r, size, themeName) {
-  const T = themeOf(pickTheme(themeName, null));
+  const T = themeOf(pickDesign(themeName, null, size === '58mm' ? '58mm' : '80mm'));
   const sheet = String(size).toUpperCase() === 'A4';
   const narrow = size === '58mm';
   const paper = sheet ? 'A4' : (narrow ? '58mm' : '80mm');
@@ -596,6 +480,7 @@ export function printPaymentReceipt(receipt, { size, theme } = {}) {
       printer,
       makeText: () => paymentReceiptText(receipt, chosen, {
         cut: (printer || printerPrefs()).cut !== false,
+        feedLines: feedOf(printer || printerPrefs()),
         density: (printer || printerPrefs()).density
       }) }
   );
@@ -838,14 +723,16 @@ export function sendSheet(doc, size) {
     () => rollCanvas(doc, size),
     () => printPages(a4Pages(doc), doc.title),
     { drawer: false, printer,
-      makeText: () => rollBytes(doc, size, { cut: prefs.cut !== false, density: prefs.density }) }
+      makeText: () => rollBytes(doc, size, { cut: prefs.cut !== false, density: prefs.density,
+                                               feedLines: feedOf(prefs) }) }
   );
 }
 
 export function printPagesA4(canvases, title) { return printPages(canvases, title); }
 
 /** Prints a customer bill. result = { bill, items, print } */
-export async function openPrint(result, { size, drawer, theme, auto = false } = {}) {
+export async function openPrint(result, { size, drawer, theme, auto = false,
+                                          printer: asked = null } = {}) {
   if (!result || !result.bill) return 'none';
   /* A bill that prints by itself, on a phone nobody has given a printer:
      say so and carry on, rather than stopping the counter with a form to
@@ -875,21 +762,22 @@ export async function openPrint(result, { size, drawer, theme, auto = false } = 
      the setting has offered it all along while every bill still came
      out as a roll - the only template there was. */
   const want = String(size || paperSize(size, result)).toUpperCase();
-  if (want === 'A4') return printHtml(invoiceA4Html(result, theme));
+  if (want === 'A4' && !asked) return printHtml(invoiceA4Html(result, theme));
 
-  const printer = hasPrinters() ? printerFor('BILL') : null;
-  const chosen = (printer && printer.width ? printer.width : paperSize(size, result))
-    === '58mm' ? '58mm' : '80mm';
-  const scale = (printer && printer.text_scale) || printerPrefs().text_scale;
+  const printer = asked || (hasPrinters() ? printerFor('BILL') : null);
+  const plan = billPlan(result, {
+    size: printer && printer.width ? printer.width : paperSize(size, result), theme, printer });
   return sendCanvas(
-    () => billCanvas(result, chosen, { scale }),
-    () => printHtml(receiptHtml(result, chosen, theme)),
+    () => billCanvas(result, plan.paper, plan),
+    () => printHtml(receiptHtml(result, plan.paper, plan.design, plan.say)),
     { drawer: drawer === undefined ? Number(result.bill.paid_cash) > 0 : drawer,
       printer, auto, bill: result,
-      makeText: () => billText(result, chosen, {
+      makeText: () => billText(result, plan.paper, {
+        design: plan.design,
+        scale: plan.scale,
         cut: (printer || printerPrefs()).cut !== false,
+        feedLines: feedOf(printer || printerPrefs()),
         density: (printer || printerPrefs()).density,
-        scale,
         drawer: drawer === undefined ? Number(result.bill.paid_cash) > 0 : drawer
       }) }
   );
@@ -914,6 +802,7 @@ export function printKot(kot, { cancelled = false, auto = false } = {}) {
       makeText: () => kotText(kot, chosen, {
         cancelled,
         cut: (printer || printerPrefs()).cut !== false,
+        feedLines: feedOf(printer || printerPrefs()),
         density: (printer || printerPrefs()).density
       }) }
   );
@@ -939,6 +828,7 @@ export function printBusTicket(ticket) {
     { drawer: false, printer,
       makeText: () => busTicketText(ticket, chosen, {
         cut: (printer || printerPrefs()).cut !== false,
+        feedLines: feedOf(printer || printerPrefs()),
         density: (printer || printerPrefs()).density
       }) }
   );
@@ -989,12 +879,6 @@ export function setPrintSize(size) {
     : key === 'A4' ? 'A4' : '80mm');
 }
 
-/** The design the shop is using, so a screen can offer to change it. */
-export function setReceiptTheme(theme) {
-  const key = String(theme || '').toUpperCase();
-  setPref('receipt_theme', RECEIPT_THEMES.indexOf(key) > -1 ? key : 'CLASSIC');
-}
-
 export default { openPrint, printKot, printParkingTicket, printBusTicket,
-                 printNode, setPrintSize, setReceiptTheme, receiptHtml,
+                 printNode, setPrintSize, receiptHtml, previewBill,
                  invoiceA4Html, printPaymentReceipt, RECEIPT_THEMES };

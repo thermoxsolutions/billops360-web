@@ -11,7 +11,7 @@ import * as localdb from './localdb.js';
 import { refresh as syncRefresh, syncNow, syncState, autoSyncOn, setAutoSync } from './sync.js';
 import { registerView, go, applyTheme } from './app.js';
 import {
-  store, can, can as allowed, setting, setSettings, prefs, setPref, setAccess, hasModule, SKINS
+  store, can, can as allowed, setting, settingBool, setSettings, prefs, setPref, setAccess, hasModule, SKINS
 } from './store.js';
 import {
   el, clear, input, select, textarea, field, table, money, badge, toastOk,
@@ -27,7 +27,7 @@ import {
 import {
   listPrinters, addPrinter, updatePrinter, removePrinter,
   routing, setRoute, JOB_KINDS, jobKindLabel, routeLabel, deviceCan, bestRoute,
-  androidBridge
+  androidBridge, printerFor, hasPrinters, feedOf
 } from './printers.js';
 import { icon } from './icons.js';
 import { isStation, setStation } from './kotprint.js';
@@ -36,7 +36,7 @@ import { buyPlan } from './pay.js';
 import { STATE_OPTIONS, STATION_OPTIONS } from './consts.js';
 import { ROLE_LABEL, DENIABLE_SCREENS, SCREEN_GRANTS, ROUTES } from './routes.js';
 import { modulePicker } from './modules.js';
-import { setPrintSize, setReceiptTheme, receiptHtml, RECEIPT_THEMES } from './print.js';
+import { setPrintSize, previewBill, openPrint, shopDesign, RECEIPT_THEMES } from './print.js';
 import { encode as qrEncode, toSvg as qrSvg } from './qr.js';
 
 function list(data, key) {
@@ -1220,6 +1220,16 @@ async function renderSettings(mount, params, ctx) {
         { value: 'darker', label: tr('Darker still') },
         { value: 'darkest', label: tr('Darkest') }
       ], { value: p.density || 'normal' });
+      /* Lines of blank paper. A printer with a cutter feeds to it by
+         itself; one that is torn by hand needs the last line to clear the
+         teeth, and how far that is differs from one to the next. */
+      const after = select([
+        { value: '0', label: tr('None') },
+        { value: '1', label: tr('Very little') },
+        { value: '2', label: tr('Normal') },
+        { value: '4', label: tr('More') },
+        { value: '6', label: tr('Most') }
+      ], { value: String(feedOf(p)) });
 
       /* Asked while it is being added, because that is when the person
          knows: they are standing at the kitchen with the printer in their
@@ -1328,8 +1338,11 @@ async function renderSettings(mount, params, ctx) {
         el('div', { class: 'field-row mt-3' }, [
           pairedField,
           field(tr('Paper'), width), field(tr('Text size'), scale),
-          field(tr('Print darkness'), density)
-        ])
+          field(tr('Print darkness'), density),
+          field(tr('Blank paper after a slip'), after)
+        ]),
+        el('p', { class: 'set-row__help',
+                  text: tr('If the last line stays inside the printer when you tear the paper, choose more.') })
       ]);
       sync();
 
@@ -1344,7 +1357,8 @@ async function renderSettings(mount, params, ctx) {
                 route: route.value, width: width.value,
                 address: address.value.trim(),
                 text_scale: Number(scale.value) || 1,
-                density: density.value
+                density: density.value,
+                feed: Number(after.value)
               };
               const saved = existing ? updatePrinter(existing.id, patch)
                                      : addPrinter(patch);
@@ -2102,59 +2116,144 @@ function drawGetApp() {
 }
 
 /**
- * The four bill designs, side by side, on the shop's own details.
+ * The four bill designs, on both widths of paper, on the shop's own details.
  *
  * A dropdown of four names tells a shopkeeper nothing - "Detailed" and
- * "Elegant" are words, not paper. So the same sample bill is drawn in
- * all four, with the shop's own name and address on it, and picking one
- * saves it for every device the shop bills from.
+ * "Elegant" are words, not paper. So the same bill is drawn in all four,
+ * by the very code that sends it to the printer: what is on the screen is
+ * the slip, not a picture of what a slip might look like. Each width of
+ * paper keeps a design of its own.
  */
 function billDesignDialog() {
   const NAMES = {
-    CLASSIC: tr('Classic - the usual till receipt'),
-    COMPACT: tr('Compact - same bill, less paper'),
-    DETAILED: tr('Detailed - tax shown line by line'),
-    ELEGANT: tr('Elegant - lighter, for a cafe or salon')
+    CLASSIC: [tr('Classic'), tr('The usual till receipt')],
+    COMPACT: [tr('Compact'), tr('Same bill, less paper')],
+    DETAILED: [tr('Detailed'), tr('Tax and HSN against every item')],
+    ELEGANT: [tr('Elegant'), tr('Centred and lighter, for a cafe or salon')]
   };
-  const chosen = String(setting('pos.receipt_theme', 'CLASSIC')).toUpperCase();
-  const size = String(setting('pos.print_size', '80MM')).toUpperCase() === '58MM'
-    ? '58mm' : '80mm';
-  const sample = sampleBill();
+  const PAPERS = [['58mm', tr('2 inch paper')], ['80mm', tr('3 inch paper')]];
+  const mine = () => (hasPrinters() ? printerFor('BILL') : null);
+  let size = ((mine() || printerPrefs()).width) === '58mm' ? '58mm' : '80mm';
 
-  const cards = RECEIPT_THEMES.map((key) => {
-    const frame = el('iframe', { class: 'design__paper', loading: 'lazy' });
-    frame.setAttribute('title', NAMES[key] || key);
-    frame.srcdoc = receiptHtml(sample, size, key);
-    const use = el('button', {
-      class: key === chosen ? 'btn btn--sm btn--primary' : 'btn btn--sm',
-      text: key === chosen ? tr('In use') : tr('Use this'),
-      onClick: async () => {
-        try {
-          await api.request('settings_update', { settings: { 'pos.receipt_theme': key } });
-          setReceiptTheme(key);
-          await syncRefresh('settings');
-          toastOk(tr('Bill design saved.'));
-          close();
-          billDesignDialog();
-        } catch (err) { toastErr(err.message); }
-      }
+  const tabs = el('div', { class: 'seg' });
+  const note = el('div', {});
+  const grid = el('div', { class: 'designs' });
+  const discount = el('input', { type: 'checkbox', class: 'switch__input' });
+  const discountRow = el('div', { class: 'set-row' }, [
+    el('div', {}, [
+      el('div', { class: 'set-row__label', text: tr('Discount in its own column') }),
+      el('div', { class: 'set-row__help', text: tr('Item, Qty, Rate, Discount and Amount on one line.') })
+    ]),
+    el('div', { class: 'set-row__control' }, [
+      el('label', { class: 'switch' }, [discount, el('span', { class: 'switch__track' })])
+    ])
+  ]);
+
+  async function save(settings, said) {
+    try {
+      await api.request('settings_update', { settings });
+      setSettings(Object.assign({}, store.settings, settings));
+      syncRefresh('settings').catch(() => {});
+      toastOk(said);
+      return true;
+    } catch (err) { toastErr(err.message); return false; }
+  }
+
+  const use = async (key) => {
+    const done = await save({ [size === '58mm' ? 'invoice.design_58' : 'invoice.design_80']: key },
+      size === '58mm' ? tr('2 inch bills will now print in this design.')
+                      : tr('3 inch bills will now print in this design.'));
+    if (done) draw();
+    return done;
+  };
+
+  const picture = (key) => {
+    const canvas = previewBill(sampleBill(), { size, theme: key });
+    return el('img', { src: canvas.toDataURL('image/png'), alt: canvas.receiptText,
+                       class: `roll roll--${size === '58mm' ? '58' : '80'}` });
+  };
+
+  /** One design, as large as the paper it is. */
+  function look(key) {
+    const inUse = shopDesign(size) === key;
+    modal({
+      title: `${NAMES[key][0]} \u00B7 ${size === '58mm' ? tr('2 inch paper') : tr('3 inch paper')}`,
+      width: '460px',
+      body: el('div', { class: 'design__full' }, [picture(key)]),
+      actions: [
+        { label: tr('Print a sample'), onClick: () => {
+            const p = mine();
+            if (p && p.width !== size) {
+              toastWarn(tr('Your bill printer is set to {paper} paper. Change that first.',
+                           { paper: p.width === '58mm' ? tr('2 inch') : tr('3 inch') }));
+              return;
+            }
+            openPrint(sampleBill(), { size, theme: key, drawer: false });
+          } },
+        { label: inUse ? tr('In use') : tr('Use this'), class: 'btn--primary',
+          onClick: async (close) => { if (inUse || await use(key)) close(true); } }
+      ]
     });
-    use.disabled = key === chosen;
-    return el('div', { class: 'design' }, [
-      frame,
-      el('div', { class: 'design__name', text: NAMES[key] || key }),
-      use
-    ]);
+  }
+
+  function draw() {
+    clear(tabs);
+    for (const [key, label] of PAPERS) {
+      tabs.appendChild(el('button', {
+        class: `seg__btn${key === size ? ' is-on' : ''}`, type: 'button', text: label,
+        onClick: () => { size = key; draw(); }
+      }));
+    }
+
+    /* Choosing a design for paper the printer does not have changes
+       nothing anybody can see, so that is said, with the way out. */
+    clear(note);
+    const p = mine();
+    if (p && p.width !== size) {
+      note.appendChild(el('div', { class: 'banner' }, [
+        el('span', { text: tr('{name} is set to {paper} paper, so its bills print in that design.',
+          { name: p.name, paper: p.width === '58mm' ? tr('2 inch') : tr('3 inch') }) + ' ' }),
+        el('button', { class: 'btn btn--sm',
+          text: size === '58mm' ? tr('Set it to 2 inch') : tr('Set it to 3 inch'),
+          onClick: () => { updatePrinter(p.id, { width: size }); toastOk(tr('Saved.')); draw(); } })
+      ]));
+    }
+
+    discountRow.style.display = size === '80mm' ? '' : 'none';
+    discount.checked = settingBool('invoice.show_discount_col', false);
+
+    const chosen = shopDesign(size);
+    clear(grid);
+    for (const key of RECEIPT_THEMES) {
+      grid.appendChild(el('div', { class: `design${key === chosen ? ' is-on' : ''}` }, [
+        el('button', { class: 'design__paper', type: 'button',
+                       'aria-label': tr('See {name} full size', { name: NAMES[key][0] }),
+                       onClick: () => look(key) }, [picture(key)]),
+        el('div', { class: 'design__name', text: NAMES[key][0] }),
+        el('div', { class: 'design__help', text: NAMES[key][1] }),
+        el('button', { class: key === chosen ? 'btn btn--sm' : 'btn btn--sm btn--primary',
+                       disabled: key === chosen || null,
+                       text: key === chosen ? tr('In use') : tr('Use this'),
+                       onClick: () => use(key) })
+      ]));
+    }
+  }
+
+  discount.addEventListener('change', async () => {
+    if (await save({ 'invoice.show_discount_col': discount.checked }, tr('Saved.'))) draw();
+    else discount.checked = !discount.checked;
   });
 
-  const { close } = modal({
-    title: tr('Bill designs'),
+  draw();
+  modal({
+    title: tr('Bill designs'), width: '860px',
     body: el('div', {}, [
-      el('p', { class: 'faint mb-3',
-                text: tr('The figures are the same in all four. Only the paper changes.') }),
-      el('div', { class: 'designs' }, cards)
+      tabs, note,
+      el('p', { class: 'faint mb-3 mt-3',
+                text: tr('This is exactly how your bill will print. Tap a bill to see it large.') }),
+      grid, discountRow
     ]),
-    actions: [{ label: tr('Close'), kind: 'ghost' }]
+    actions: [{ label: tr('Close') }]
   });
 }
 
@@ -2170,34 +2269,43 @@ function sampleBill() {
     gstin: setting('biz.gstin', ''),
     fssai_no: setting('biz.fssai_no', '')
   };
-  const items = [
-    { name: 'Amul Butter 100g', qty: 2, rate: 62, line_total: 124,
-      gst_rate: 12, hsn_code: '0405', tax_amount: 13.29 },
-    { name: 'Bisleri Water 1L', qty: 1, rate: 20, line_total: 20,
-      gst_rate: 18, hsn_code: '2201', tax_amount: 3.05 },
-    { name: 'Parle-G 100g', qty: 3, rate: 10, line_total: 30,
-      gst_rate: 18, hsn_code: '1905', tax_amount: 4.58 }
-  ];
+  /* With tax on it where the shop is registered, and without where it is
+     not; and with a discount where discounts have a column to show. */
+  const taxed = !!biz.gstin;
+  const off = settingBool('invoice.show_discount_col', false) ? 4 : 0;
+  const now = new Date();
+  const two = (n) => String(n).padStart(2, '0');
+  const split = (value, rate) => {
+    const taxable = taxed ? Math.round((value / (1 + rate / 100)) * 100) / 100 : value;
+    const half = Math.round((value - taxable) * 50) / 100;
+    return { taxable_value: taxable, cgst_amount: half, sgst_amount: half };
+  };
+  const items = [['Amul Butter', 2, 62, 12, '0405', off], ['Water 1L', 1, 20, 18, '2201', 0],
+                 ['Parle-G', 3, 10, 18, '1905', 0]]
+    .map(([name, qty, rate, gst, code, less]) => Object.assign(
+      { name, qty, rate, hsn_code: code, discount_amount: less, gst_rate: taxed ? gst : 0,
+        line_total: qty * rate - less }, split(qty * rate - less, gst)));
+  const sum = (k) => Math.round(items.reduce((n, it) => n + it[k], 0) * 100) / 100;
+  const net = 174 - off;
   return {
     bill: {
-      invoice_no: 'SAMPLE-001', created_at: new Date().toISOString(),
-      customer_name: 'Walk-in', gross_amount: 174, taxable_amount: 153.08,
-      cgst_amount: 10.46, sgst_amount: 10.46, net_amount: 174,
-      paid_cash: 200, change_due: 26, item_discount_total: 0,
-      bill_discount_amount: 0, round_off: 0
+      invoice_no: 'INV/0001', bill_date: `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`,
+      bill_time: `${two(now.getHours())}:${two(now.getMinutes())}`, created_at: now.toISOString(),
+      customer_name: 'Walk-in', gross_amount: 174, item_discount_total: off, bill_discount_amount: 0,
+      taxable_amount: sum('taxable_value'), cgst_amount: sum('cgst_amount'), sgst_amount: sum('sgst_amount'),
+      net_amount: net, paid_cash: net, round_off: 0
     },
     items,
     print: {
       business: biz,
-      tax_breakup: { taxable: 153.08, cgst: 10.46, sgst: 10.46, is_interstate: false },
       terms: setting('invoice.terms', ''),
       footer_note: setting('invoice.footer_note', ''),
       upi_id: setting('invoice.upi_id', ''),
-      show_upi_qr: String(setting('invoice.show_upi_qr', 'false')) === 'true'
-        || setting('invoice.show_upi_qr', false) === true,
-      amount_in_words: tr('Rupees one hundred seventy four only'),
-      hsn_summary: [],
-      columns: { sno: true, mrp: false, discount: false, hsn: true }
+      show_upi_qr: settingBool('invoice.show_upi_qr', false),
+      amount_in_words: off ? 'Rupees One Hundred Seventy Only' : 'Rupees One Hundred Seventy Four Only',
+      hsn_summary: taxed ? items.map((it) => Object.assign({}, it)) : [],
+      columns: { sno: settingBool('invoice.show_sno', true), mrp: settingBool('invoice.show_mrp', false),
+                 discount: off > 0, hsn: settingBool('invoice.show_hsn', true) }
     }
   };
 }
