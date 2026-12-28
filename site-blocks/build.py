@@ -88,29 +88,59 @@ def demo():
 # The portable printer is one product in the shop with three choices. The
 # ids after the # open its page with that choice already made.
 PORTABLE = '/shop/portable-bluetooth-printer-2-inch-58mm-85'
-CHOICES = [('Printer only', 'Use it with the billing app you have', '₹2,499', '1'),
-           ('With TX360 for 2 years', 'Printer and billing software', '₹5,999', '2'),
-           ('With TX360 for life', 'Pay once, no renewal', '₹7,999', '3')]
-CHOICE_ROWS = '\n'.join(f'''        <div class="row mx-0 align-items-center border-top">
-          <div class="col-7 col-sm-6 px-0 pt8 pb8"><p class="mb-0"><strong>{n}</strong><br/><small>{t}</small></p></div>
-          <div class="col-5 col-sm-3 px-0 pt8 pb8" style="text-align:right"><p class="h4-fs mb-0"><strong>{r}</strong></p></div>
-          <div class="col-12 col-sm-3 px-0 pb8 pt-sm-2 d-grid d-sm-block text-sm-end">{button('Buy now', PORTABLE + '#attribute_values=' + i, 'btn-primary' if k == 1 else 'btn-outline-primary', gap='')}</div>
-        </div>''' for k, (n, t, r, i) in enumerate(CHOICES))
+PLAN2, PLANL = '/shop/tx360-billing-software-2-years-82', '/shop/tx360-billing-software-lifetime-83'
 
-spotlight = section('s_text_image', 'Text - Image', GAPS['hero'] + ' o_cc o_cc1', f'''  <div class="container">
-    <div class="row align-items-center">
-      <div class="col-lg-7 pt16 pb16 o_colored_level">
-        <p class="h4-fs"><strong>{NAME}</strong></p>
-        <h1><span class="display-4-fs"><strong>Print bills from your phone, anywhere</strong></span></h1>
-        <p class="lead">The new portable 2 inch thermal printer. Bluetooth and USB, 58 mm paper, no ink.</p>
-{CHOICE_ROWS}
-        <p class="border-top pt16 mb-0"><small>GST included. We send across India in 3 to 7 working days.</small></p>
-      </div>
-      <div class="col-lg-5 pt16 pb16 px-5 px-lg-3 order-first order-lg-0 o_colored_level">
-        <a href="{PORTABLE}"><img src="{{{{img:portable-hero.webp}}}}" class="img img-fluid mx-auto d-block" alt="ThermoX portable Bluetooth printer printing a bill with a UPI code" loading="eager"/></a>
-      </div>
-    </div>
-  </div>''')
+def prices(rows):
+    """What it costs, one line for each way to buy it. The first is the printer."""
+    return '\n'.join(f"""            <div class="row mx-0 align-items-center border-top">
+              <div class="col-5 col-sm-6 px-0 pt8 pb8"><p class="mb-0"><strong>{n}</strong><small class="d-none d-sm-block">{t}</small></p></div>
+              <div class="col-3 col-sm-3 px-0 pt8 pb8" style="text-align:right"><p class="h5-fs mb-0"><strong>{r}</strong></p></div>
+              <div class="col-4 col-sm-3 px-0 pt8 pb8" style="text-align:right">{button('Buy now', href, 'btn-primary' if k == 0 else 'btn-outline-primary', gap='')}</div>
+            </div>""" for k, (n, t, r, href) in enumerate(rows))
+
+def slide(first, img, alt, title, lead, href, rows):
+    h = 'h1' if first else 'h2'
+    return f"""      <div class="carousel-item{' active' if first else ''} o_cc o_cc1 pt24 pb48" data-name="Slide">
+        <div class="container oe_unremovable"><div class="row align-items-center">
+          <div class="carousel-content col-lg-7 pt16 pb16 o_colored_level">
+            <p class="h4-fs"><strong>{NAME}</strong></p>
+            <{h}><span class="display-4-fs"><strong>{title}</strong></span></{h}>
+            <p class="lead">{lead}</p>
+{prices(rows)}
+            <p class="border-top pt16 mb-0"><small>GST included. We send across India in 3 to 7 working days.</small></p>
+          </div>
+          <div class="col-lg-5 pt8 pb8 px-5 px-lg-3 order-first order-lg-0 o_colored_level">
+            <a href="{href}"><img src="{{{{img:{img}}}}}" class="img img-fluid mx-auto d-block" style="width:100%;aspect-ratio:1.1/1;object-fit:contain" alt="{alt}" loading="eager"/></a>
+          </div>
+        </div></div>
+      </div>"""
+
+TWO, THREE = '/shop/thermal-printer-2-inch-58mm-84', '/shop/thermal-printer-2'
+SLIDES = [slide(True, 'portable-hero.webp', 'ThermoX portable Bluetooth printer printing a bill with a UPI code',
+                'Print bills from your phone, anywhere', 'Portable 2 inch printer. Bluetooth and USB, 58 mm paper, no ink.', PORTABLE,
+                [('Printer only', 'Use it with the billing app you have', '₹2,499', PORTABLE + '#attribute_values=1'),
+                 ('With TX360 for 2 years', 'Printer and billing software', '₹5,999', PORTABLE + '#attribute_values=2'),
+                 ('With TX360 for life', 'Pay once, no renewal', '₹7,999', PORTABLE + '#attribute_values=3')]),
+          slide(False, 'printer-2-inch.webp', '2 inch 58 mm counter printer', 'A small printer for a small counter',
+                '2 inch counter printer. 58 mm paper, no ink, sits beside the cash box.', TWO,
+                [('Printer', '2 inch counter printer', '₹2,999', TWO), ('Add TX360, 2 years', 'Billing software, bought separately', '₹3,499', PLAN2),
+                 ('Add TX360 for life', 'Bought separately, no renewal', '₹4,999', PLANL)]),
+          slide(False, 'printer-3-inch.webp', '3 inch 80 mm printer TX101', 'Fast bills for a busy counter',
+                '3 inch printer TX101. 300 mm a second, cuts the paper by itself, USB and LAN.', THREE,
+                [('Printer', '3 inch printer TX101', '₹8,999', THREE), ('Add TX360, 2 years', 'Billing software, bought separately', '₹3,499', PLAN2),
+                 ('Add TX360 for life', 'Bought separately, no renewal', '₹4,999', PLANL)])]
+
+# Odoo's own slideshow. The arrows stand in the margin, clear of the buttons,
+# and leave a phone alone, where a finger does the same.
+ARROW = lambda way, label: (f'    <button class="carousel-control-{way} o_not_editable d-none d-lg-flex" style="width:44px" contenteditable="false" data-bs-target="#txHero" data-bs-slide="{way}" aria-label="{label}" title="{label}">'
+                            f'<span class="carousel-control-{way}-icon" aria-hidden="true"/><span class="visually-hidden">{label}</span></button>\n')
+spotlight = ('<section class="s_carousel_wrapper p-0" data-snippet="s_carousel" data-name="Carousel" data-vxml="001" data-vcss="001">\n'
+             '  <div id="txHero" class="s_carousel s_carousel_default carousel carousel-dark slide" data-bs-ride="carousel" data-bs-interval="5000">\n'
+             '    <div class="carousel-inner">\n' + '\n'.join(SLIDES) + '\n    </div>\n'
+             + ARROW('prev', 'Previous') + ARROW('next', 'Next')
+             + '    <div class="carousel-indicators o_not_editable">'
+             + ''.join(f'<button type="button" data-bs-target="#txHero" data-bs-slide-to="{i}"{" class=" + chr(34) + "active" + chr(34) if i == 0 else ""} aria-label="Printer {i + 1}"/>' for i in range(3))
+             + '</div>\n  </div>\n</section>\n')
 
 def printer(img, alt, name, price, who, facts, buy, ask, cols='col-lg-4'):
     rows = ''.join(f'<li>{f}</li>' for f in facts)
