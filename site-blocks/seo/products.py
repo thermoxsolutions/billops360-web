@@ -112,14 +112,14 @@ item(35, 'Thermal Paper Roll 2 Inch (58mm), Pack of 10', 'Thermal Paper Roll 2 I
   'Buy 2 inch (58mm) thermal paper rolls in a pack of 10 for portable and counter billing printers. Delivered across India by ThermoX Solutions.',
   d('2 inch thermal receipt paper rolls for portable printers, handheld POS and billing machines.', ['Pack of 10 rolls', 'Width: 2 inch, for 58mm printers', 'Thermal paper: no ink or ribbon needed']))
 item(2, 'Thermal Printer 3 Inch (80mm) TX101', None, None)
-P[2] = {'name': 'Thermal Printer 3 Inch (80mm) TX101', 'title': 'Thermal Printer 80mm TX101 with Auto Cutter | ThermoX', 'meta': 'ThermoX TX101 80mm thermal printer: 300mm/s, auto cutter, USB, LAN and cash drawer port. Printer only ₹6,999, or with TX360 billing software from ₹10,499.'}
+P[2] = {'name': 'Thermal Printer 3 Inch (80mm) TX101', 'title': 'Thermal Printer 80mm TX101 with Auto Cutter | ThermoX', 'meta': 'ThermoX TX101 80mm thermal printer: 300mm/s, auto cutter, Bluetooth, USB and LAN. Printer only ₹6,999, or with TX360 billing software from ₹10,499.'}
 # Model names given by ThermoX: 1xx printers, 2xx scanners, 3xx cash drawers, 4xx label printers.
-item(84, 'Thermal Printer 2 Inch (58mm) TX102', 'Thermal Printer 58mm 2 Inch TX102 | ThermoX',
-  'ThermoX TX102 2 inch (58mm) thermal printer for shop counters. No ink, only paper rolls. Printer only ₹2,999, or with TX360 billing software for 2 years ₹6,499.')
+item(84, 'Thermal Printer 2 Inch (58mm) TX102', 'Bluetooth Thermal Printer 58mm 2 Inch TX102 | ThermoX',
+  'ThermoX TX102 2 inch (58mm) Bluetooth thermal printer for shop counters. No ink. Printer only ₹2,999, or with TX360 billing software for 2 years ₹6,499.')
 item(85, 'Portable Bluetooth Printer 2 Inch (58mm) TX103', 'Portable Bluetooth Thermal Printer 58mm TX103 | ThermoX',
   'ThermoX TX103 portable 2 inch (58mm) Bluetooth printer. Print bills from your phone, no ink. Printer only ₹2,499, or with TX360 billing software from ₹5,999.')
 item(3, 'Handheld Barcode Scanner TX201', 'Barcode Scanner for Billing, Handheld TX201 | ThermoX',
-  'TX201 handheld barcode scanner for billing counters, ₹2,000. For retail billing, stock and inventory work. Delivered across India by ThermoX Solutions.')
+  'ThermoX TX201 handheld barcode scanner for billing counters, ₹2,000. For retail billing, stock and inventory work. Delivered across India by ThermoX Solutions.')
 item(7, '2D Barcode Scanner TX202, USB Wired (HC-300)', '2D Barcode Scanner TX202 USB Wired | QR and Barcode',
   'ThermoX TX202 (HC-300) 2D wired USB barcode scanner, ₹2,000. Plug and play for shops and supermarkets, over 100 scans per second. Delivered across India.')
 item(4, 'Barcode Label Printer 2 Inch TX401 (GS2208D)', 'Barcode Label Printer 2 Inch TX401 | Sticker Printer',

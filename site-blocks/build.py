@@ -167,10 +167,10 @@ printers = section('s_three_columns', 'Columns', GAPS['printers'] + ' o_cc o_cc1
          ['Bluetooth and USB', '58 mm paper, 100 mm a second', 'Battery gauge on top, adapter in the box'],
          PORTABLE, wa('Hello ThermoX, I want the portable Bluetooth printer (₹2,499). Please tell me more.'))}
 {printer('printer-2-inch.webp', '2 inch 58 mm thermal printer', '2 inch printer TX102', '₹2,999', 'For kirana shops, chai stalls, medical stores and any small counter.',
-         ['58 mm paper', 'Small enough to sit beside the cash box', 'GST bills, kitchen slips and parking slips'],
+         ['Bluetooth, 58 mm paper', 'Small enough to sit beside the cash box', 'GST bills, kitchen slips and parking slips'],
          '/shop/thermal-printer-2-inch-58mm-84', wa('Hello ThermoX, I want the 2 inch printer (₹2,999). Please tell me more.'))}
 {printer('printer-3-inch.webp', '3 inch 80 mm thermal printer TX101', '3 inch printer TX101', '₹6,999', 'For restaurants, supermarkets and counters with a queue.',
-         ['80 mm paper, 300 mm a second', 'Cuts the paper by itself', 'USB and LAN, and a port that opens the cash drawer'],
+         ['80 mm paper, 300 mm a second', 'Cuts the paper by itself', 'Bluetooth, USB and LAN, and a port that opens the cash drawer'],
          '/shop/thermal-printer-2', wa('Hello ThermoX, I want the 3 inch printer (₹6,999). Please tell me more.'))}
     </div>
   </div>''', anchor('hardware'))
