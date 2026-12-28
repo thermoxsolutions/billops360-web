@@ -87,10 +87,10 @@ def demo():
 
 # The portable printer is one product in the shop with three choices. The
 # ids after the # open its page with that choice already made.
-PORTABLE = '/shop/{{portable}}'
-CHOICES = [('Printer only', 'Use it with the billing app you have', '₹2,499', '{{p0}}'),
-           ('With TX360 for 2 years', 'Printer and billing software', '₹5,999', '{{p1}}'),
-           ('With TX360 for life', 'Pay once, no renewal', '₹7,999', '{{p2}}')]
+PORTABLE = '/shop/portable-bluetooth-printer-2-inch-58mm-85'
+CHOICES = [('Printer only', 'Use it with the billing app you have', '₹2,499', '1'),
+           ('With TX360 for 2 years', 'Printer and billing software', '₹5,999', '2'),
+           ('With TX360 for life', 'Pay once, no renewal', '₹7,999', '3')]
 CHOICE_ROWS = '\n'.join(f'''        <div class="row mx-0 align-items-center border-top">
           <div class="col-7 col-sm-6 px-0 pt8 pb8"><p class="mb-0"><strong>{n}</strong><br/><small>{t}</small></p></div>
           <div class="col-5 col-sm-3 px-0 pt8 pb8" style="text-align:right"><p class="h4-fs mb-0"><strong>{r}</strong></p></div>
