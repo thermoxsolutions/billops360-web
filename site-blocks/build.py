@@ -65,7 +65,7 @@ def door(img, alt, name, text, label, href):
       </div>'''
 
 doors = section('s_three_columns', 'Columns', GAPS['doors'] + ' o_cc o_cc2', f'''  <div class="container">
-    <h2 class="mb-3"><strong>What do you need?</strong></h2>
+    <h2 class="mb-3"><strong>Everything your billing counter needs</strong></h2>
     <div class="row g-2 g-lg-4 d-flex align-items-stretch">
 {door('door-hardware.webp', 'Cash drawer, thermal printer and barcode scanner', 'Printers and machines', 'Thermal printers, scanners, cash drawers and paper rolls.', 'See the hardware', '#hardware')}
 {door('door-software.webp', 'TX360 tables, billing and dashboard on three phones', 'Billing software', 'Bills on a phone or computer, for shops and restaurants.', 'Try the software', '#demo')}
@@ -85,12 +85,39 @@ def demo():
   <div class="s_embed_code_embedded container o_not_editable">{frame}</div>''')
     return head + embed
 
-def printer(img, alt, name, price, who, facts, buy, ask):
+# The portable printer is one product in the shop with three choices. The
+# ids after the # open its page with that choice already made.
+PORTABLE = '/shop/{{portable}}'
+CHOICES = [('Printer only', 'Use it with the billing app you have', '₹2,499', '{{p0}}'),
+           ('With TX360 for 2 years', 'Printer and billing software', '₹5,999', '{{p1}}'),
+           ('With TX360 for life', 'Pay once, no renewal', '₹7,999', '{{p2}}')]
+CHOICE_ROWS = '\n'.join(f'''        <div class="row mx-0 align-items-center border-top">
+          <div class="col-7 col-sm-6 px-0 pt8 pb8"><p class="mb-0"><strong>{n}</strong><br/><small>{t}</small></p></div>
+          <div class="col-5 col-sm-3 px-0 pt8 pb8" style="text-align:right"><p class="h4-fs mb-0"><strong>{r}</strong></p></div>
+          <div class="col-12 col-sm-3 px-0 pb8 pt-sm-2 d-grid d-sm-block text-sm-end">{button('Buy now', PORTABLE + '#attribute_values=' + i, 'btn-primary' if k == 1 else 'btn-outline-primary', gap='')}</div>
+        </div>''' for k, (n, t, r, i) in enumerate(CHOICES))
+
+spotlight = section('s_text_image', 'Text - Image', GAPS['hero'] + ' o_cc o_cc1', f'''  <div class="container">
+    <div class="row align-items-center">
+      <div class="col-lg-7 pt16 pb16 o_colored_level">
+        <p class="h4-fs"><strong>{NAME}</strong></p>
+        <h1><span class="display-4-fs"><strong>Print bills from your phone, anywhere</strong></span></h1>
+        <p class="lead">The new portable 2 inch thermal printer. Bluetooth and USB, 58 mm paper, no ink.</p>
+{CHOICE_ROWS}
+        <p class="border-top pt16 mb-0"><small>GST included. We send across India in 3 to 7 working days.</small></p>
+      </div>
+      <div class="col-lg-5 pt16 pb16 o_colored_level">
+        <a href="{PORTABLE}"><img src="{{{{img:portable-hero.webp}}}}" class="img img-fluid mx-auto d-block" alt="ThermoX portable Bluetooth printer printing a bill with a UPI code" loading="eager"/></a>
+      </div>
+    </div>
+  </div>''')
+
+def printer(img, alt, name, price, who, facts, buy, ask, cols='col-lg-4'):
     rows = ''.join(f'<li>{f}</li>' for f in facts)
-    return f'''      <div data-name="Card" class="col-lg-6">
+    return f'''      <div data-name="Card" class="{cols}">
         <div class="s_card card h-100 o_cc o_cc1 my-0" data-vxml="001" data-snippet="s_card" data-name="Card" {BOX}>
           <div class="card-body p-3 p-lg-4">
-            <a href="{buy}"><img src="{{{{img:{img}}}}}" class="img img-fluid mx-auto d-block" style="width:65%" alt="{alt}" loading="lazy"/></a>
+            <a href="{buy}"><img src="{{{{img:{img}}}}}" class="img img-fluid mx-auto d-block" style="width:100%;max-width:300px;aspect-ratio:1/.86;object-fit:contain" alt="{alt}" loading="lazy"/></a>
             <h3 class="mt-3"><strong>{name}</strong></h3>
             <p class="h4-fs mb-2 text-o-color-1"><strong>{price}</strong></p>
             <p class="mb-2">{who}</p>
@@ -102,8 +129,11 @@ def printer(img, alt, name, price, who, facts, buy, ask):
 
 printers = section('s_three_columns', 'Columns', GAPS['printers'] + ' o_cc o_cc1', f'''  <div class="container">
     <h2><strong>Printers and machines</strong></h2>
-    <p class="lead">Both printers work without ink. The only thing you buy again is the paper roll.</p>
+    <p class="lead">All of them print without ink. The only thing you buy again is the paper roll.</p>
     <div class="row g-2 g-lg-4 d-flex align-items-stretch">
+{printer('portable-hero.webp', 'Portable 2 inch Bluetooth printer with a printed bill', 'Portable Bluetooth printer', '₹2,499', 'For delivery, stalls, parking, field work and any counter.',
+         ['Bluetooth and USB', '58 mm paper, 100 mm a second', 'Battery gauge on top, adapter in the box'],
+         PORTABLE, wa('Hello ThermoX, I want the portable Bluetooth printer (₹2,499). Please tell me more.'))}
 {printer('printer-2-inch.webp', '2 inch 58 mm thermal printer', '2 inch printer', '₹2,999', 'For kirana shops, chai stalls, medical stores and any small counter.',
          ['58 mm paper', 'Small enough to sit beside the cash box', 'GST bills, kitchen slips and parking slips'],
          '/shop/thermal-printer-2-inch-58mm-84', wa('Hello ThermoX, I want the 2 inch printer (₹2,999). Please tell me more.'))}
@@ -344,10 +374,7 @@ place = f'''<section class="s_map {GAPS['map']}" data-map-type="m" data-map-zoom
 </section>
 '''
 
-home = (hero('Everything your billing counter needs',
-             'Thermal printers and barcode scanners, the billing software that works with them, and spare parts for old billing machines.',
-             'We send across India in 3 to 7 working days. Returns within 7 days.',
-             button('Visit the shop', '/shop', 'btn-primary btn-lg') + ' ' + button('Try the billing software', '#demo', 'btn-outline-primary btn-lg'))
+home = (spotlight
         + doors + printers + around + demo() + jobs + tabs() + plans + spares + latest + photos + why + brands + faq() + bye + place)
 
 software = (hero('TX360, billing software for shops and restaurants',
