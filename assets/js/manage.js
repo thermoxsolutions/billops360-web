@@ -2245,7 +2245,7 @@ function billDesignDialog() {
   });
 
   draw();
-  modal({
+  const { box } = modal({
     title: tr('Bill designs'), width: '860px',
     body: el('div', {}, [
       tabs, note,
@@ -2254,6 +2254,13 @@ function billDesignDialog() {
       grid, discountRow
     ]),
     actions: [{ label: tr('Close') }]
+  });
+  /* A dialog gives its first box the focus, and here that is the switch at
+     the bottom: it opened scrolled past the paper it is asking about. */
+  requestAnimationFrame(() => {
+    const on = tabs.querySelector('.is-on');
+    if (on) on.focus({ preventScroll: true });
+    box.querySelector('.modal__body').scrollTop = 0;
   });
 }
 
