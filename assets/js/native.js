@@ -156,6 +156,66 @@ export function printClassic(address, base64) {
   });
 }
 
+/**
+ * Something handed to the app that answers later, through __txPrinted.
+ * The wait is long enough for a person to read Android's own question.
+ */
+function later(start, wait) {
+  return new Promise((resolve) => {
+    const id = String(nextJob++);
+    const limit = setTimeout(() => {
+      jobs.delete(id);
+      resolve({ ok: false, code: 'NOT_REACHED', message: 'timeout' });
+    }, wait);
+    jobs.set(id, (answer) => { clearTimeout(limit); resolve(answer); });
+    const said = parse(start(id));
+    if (said.ok === false) { clearTimeout(limit); jobs.delete(id); resolve(said); }
+  });
+}
+
+/* ---- printers on a cable and on the shop's network, from app 1.3 ---- */
+
+export function usbBridge() {
+  const b = typeof window === 'undefined' ? null : window.TX360Usb;
+  return b && typeof b.printAsync === 'function' ? b : null;
+}
+
+export function netBridge() {
+  const b = typeof window === 'undefined' ? null : window.TX360Net;
+  return b && typeof b.printAsync === 'function' ? b : null;
+}
+
+/** What is plugged into this phone that could print: [{ key, name, printer, allowed }]. */
+export function pluggedPrinters() {
+  const b = usbBridge();
+  const got = b ? parse(b.devices()) : {};
+  /* A real printer before a board that only might be one. */
+  return (got.devices || []).slice().sort((x, y) => Number(!!y.printer) - Number(!!x.printer));
+}
+
+export function allowUsb(key) { return later((id) => usbBridge().allow(key, id), 75000); }
+
+export function printUsbCable(key, base64) {
+  return later((id) => usbBridge().printAsync(key, base64, id), 90000);
+}
+
+export function printNetwork(host, port, base64) {
+  return later((id) => netBridge().printAsync(host, port, base64, id), 40000);
+}
+
+/** Printers answering on this Wi-Fi: { ok, printers: ['192.168.1.50:9100'] }. */
+export function findNetworkPrinters() { return later((id) => netBridge().find(id), 30000); }
+
+/** Told 'in' or 'out' when something is plugged in or pulled out. */
+const cableHeard = new Set();
+if (typeof window !== 'undefined') {
+  window.__txUsb = (what) => { for (const fn of [...cableHeard]) fn(what); };
+}
+export function onCable(fn) { cableHeard.add(fn); return () => cableHeard.delete(fn); }
+
+/** An app that is here but has never heard of USB and Wi-Fi printers. */
+export function appLacksCables() { return insideApp() && !usbBridge(); }
+
 /** Said once a week, not every time: the app wants updating. */
 export function shouldAskToUpdate(behind = false) {
   if (!appIsOld() && !behind) return false;

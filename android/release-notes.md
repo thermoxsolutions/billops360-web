@@ -1,3 +1,16 @@
+### 1.3.0
+
+**Install this one over the old app. Nothing is lost, and nobody is signed out.**
+
+- **USB printers.** Connect a thermal printer with an OTG adapter, open
+  Settings, Printers, Add a printer, and pick it under **USB cable**. The phone
+  asks once whether TX360 may use it.
+- **Wi-Fi and LAN printers, without RawBT.** Choose **Wi-Fi or LAN** and tap
+  **Find printers on this Wi-Fi**. It also works when the shop's router has no
+  internet.
+- **Scanners.** Plugging in or pairing a barcode scanner no longer restarts the
+  screen, so a half-made bill stays where it is.
+
 ### 1.2.0
 
 **Install this one over the old app. Nothing is lost, and nobody is signed out.**

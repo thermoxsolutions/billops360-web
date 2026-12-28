@@ -27,6 +27,8 @@
          print to a Bluetooth printer. -->
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- A printer or a scanner on an OTG cable, on a phone that can. -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
     <!-- Asked by name whether they are here, so a report can be sent to
          the right one. Android 11 hides other apps unless they are listed. -->
@@ -44,17 +46,27 @@
         android:usesCleartextTraffic="false"
         android:theme="@style/AppTheme">
 
+        <!-- A scanner is a keyboard to Android, and plugging in a keyboard
+             restarts a screen that does not say it can live with one. That
+             would have reloaded the till with a half-made bill on it, so
+             "keyboard" and its neighbours are listed under configChanges. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:screenOrientation="unspecified"
-            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|touchscreen|uiMode|density|fontScale|layoutDirection|locale"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/usb_printers" />
         </activity>
 
         <!-- Lends a report to WhatsApp. Not open to anybody: an app gets

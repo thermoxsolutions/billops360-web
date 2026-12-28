@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Printers. Plugging one in offers TX360, and choosing "always" there is
+     also what gives it the printer for good, without being asked again. -->
+<resources>
+    <usb-device class="7" />
+</resources>

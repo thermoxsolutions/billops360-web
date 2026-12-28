@@ -21,9 +21,12 @@ import {
 import {
   printerPrefs, bluetoothSupported,
   connectBluetooth, connectedPrinterName, testPrint,
-  usbSupported, connectUsb, rememberUsb, rememberBluetooth,
+  usbSupported, connectUsb, rememberUsb, usbIdentity, rememberBluetooth, printerTrouble,
   androidPrinters
 } from './printer.js';
+import {
+  usbBridge, pluggedPrinters, allowUsb, findNetworkPrinters, onCable, insideApp
+} from './native.js';
 import {
   listPrinters, addPrinter, updatePrinter, removePrinter,
   routing, setRoute, JOB_KINDS, jobKindLabel, routeLabel, deviceCan, bestRoute,
@@ -985,7 +988,9 @@ async function renderSettings(mount, params, ctx) {
        which works is the last one in the list, not discover it by trying
        the first two. */
     const can = deviceCan();
-    const canDo = can.bluetooth && can.usb
+    const canDo = can.network
+        ? tr('This device can print over Bluetooth, over a USB (OTG) cable, over Wi-Fi or LAN, and through any printer it already has.')
+      : can.bluetooth && can.usb
         ? tr('This device can print over Bluetooth, over USB, and through any printer it already has.')
       : can.bluetooth
         ? tr('This device can print over Bluetooth, and through any printer it already has.')
@@ -1104,8 +1109,12 @@ async function renderSettings(mount, params, ctx) {
     }
 
     function printerRow(p) {
-      const status = p.route === 'bluetooth' || p.route === 'usb'
-        ? (p.connected ? tr('Connected') : tr('Connects on the first print'))
+      const cable = p.route === 'usb' && usbBridge() ? pluggedPrinters() : null;
+      const status = cable
+        ? (cable.some((d) => d.key === p.usb_key) || (cable.length === 1) ? tr('Plugged in')
+          : tr('Not plugged in'))
+        : p.route === 'bluetooth' || p.route === 'usb'
+        ? tr('Connects on the first print')
         : routeLabel(p.route);
 
       return el('div', { class: 'set-row' }, [
@@ -1113,7 +1122,7 @@ async function renderSettings(mount, params, ctx) {
           el('div', { class: 'set-row__label', text: p.name }),
           el('div', { class: 'set-row__help',
                       text: [routeLabel(p.route), p.width,
-                             p.address || ''].filter(Boolean).join('  \u00B7  ') }),
+                             p.route === 'usb' ? '' : p.address || ''].filter(Boolean).join('  \u00B7  ') }),
           el('div', { class: 'set-row__help', text: status })
         ]),
         el('div', { class: 'btn-row' }, [
@@ -1130,7 +1139,7 @@ async function renderSettings(mount, params, ctx) {
                                 going to an 80 mm roll. testPrint takes the
                                 printer and reads its own width. */
                              await testPrint(p);
-                           } catch (err) { toastErr(err.message); }
+                           } catch (err) { toastErr(printerTrouble(err, p)); }
                            finally { busy(btn, false); }
                          } }),
           el('button', { class: 'btn', text: tr('Edit'),
@@ -1161,7 +1170,8 @@ async function renderSettings(mount, params, ctx) {
         r === 'btclassic' ? can.btclassic
         : r === 'bluetooth' ? can.bluetooth
         : r === 'usb' ? can.usb
-        : r === 'network' || r === 'builtin' ? can.rawbt
+        : r === 'network' ? can.network || can.rawbt
+        : r === 'builtin' ? can.rawbt
         : true;
       /* The Android route is only ever offered inside the Android app,
          where a native socket can be opened; in a browser it is left out
@@ -1188,6 +1198,21 @@ async function renderSettings(mount, params, ctx) {
          shopkeeper has already seen. This only picks from what is paired. */
       const paired = select([{ value: '', label: tr('Choose a paired printer\u2026') }],
                             { value: p.address || '' });
+      /* On a cable, inside the app: whatever is plugged in, by name. */
+      const cabled = select([], {});
+      const refreshCabled = () => {
+        const here = pluggedPrinters();
+        const was = cabled.value || p.usb_key || '';
+        clear(cabled);
+        if (!here.length) {
+          cabled.appendChild(el('option', { value: was, text: tr('No USB printer is plugged in') }));
+          return;
+        }
+        for (const d of here) cabled.appendChild(el('option', { value: d.key, text: d.name }));
+        cabled.value = here.some((d) => d.key === was) ? was : here[0].key;
+        if (!name.value.trim() && route.value === 'usb') name.value = here.find((d) => d.key === cabled.value).name;
+      };
+
       const refreshPaired = () => {
         let list = [];
         let failure = '';
@@ -1245,9 +1270,44 @@ async function renderSettings(mount, params, ctx) {
       const connectBtn = el('button', { class: 'btn btn--block' });
       let pendingLink = null;
 
-      const addrField = field(tr('Printer address'), address, {
-        hint: tr('The printer\u2019s IP and port, as RawBT shows it. A browser cannot open a network socket itself, so RawBT does it.')
-      });
+      /* The address is on a slip most people have never printed, so the app
+         looks for the printer itself. */
+      const foundBox = el('div', { class: 'btn-row mt-2' });
+      const findBtn = el('button', { class: 'btn btn--block mt-2', type: 'button',
+        text: tr('Find printers on this Wi-Fi'),
+        onClick: async () => {
+          busy(findBtn, true, tr('Looking\u2026'));
+          clear(foundBox);
+          try {
+            const got = await findNetworkPrinters();
+            if (!got.ok) {
+              toastErr(got.code === 'NO_WIFI' ? tr('Join the Wi-Fi the printer is on first.')
+                                              : tr('Could not look for printers. Type the address instead.'));
+              return;
+            }
+            const all = got.printers || [];
+            if (!all.length) {
+              toastWarn(tr('No printer answered. Check that it is on and on the same Wi-Fi, or type its address.'));
+              return;
+            }
+            address.value = all[0];
+            if (all.length > 1) {
+              for (const one of all) {
+                foundBox.appendChild(el('button', { class: 'btn btn--sm', type: 'button', text: one,
+                                                    onClick: () => { address.value = one; } }));
+              }
+            }
+            toastOk(tr('Found {n}: {list}', { n: all.length, list: all.join(', ') }));
+          } finally { busy(findBtn, false); }
+        } });
+      const addrField = el('div', {}, [
+        field(tr('Printer address'), address, {
+          hint: can.network
+            ? tr('The printer prints it on its own slip: hold FEED while switching it on. The part after the colon is nearly always 9100.')
+            : tr('The printer\u2019s IP and port, as RawBT shows it. A browser cannot open a network socket itself, so RawBT does it.')
+        }),
+        can.network ? findBtn : null, foundBox
+      ].filter(Boolean));
       /* The way out when a printer does not advertise anything the
          chooser recognises - which the cheapest ones often do not. It
          drops the filter and lists everything, so the shopkeeper can
@@ -1270,7 +1330,7 @@ async function renderSettings(mount, params, ctx) {
       const appLink = el('p', { class: 'set-row__help' });
       appLink.style.display = 'none';
       appLink.appendChild(document.createTextNode(
-        tr('Many thermal printers speak Bluetooth Classic, which no browser can reach. They pair in Android and never appear here. The TX360 app for Android opens them: ')));
+        tr('The TX360 app for Android prints on more printers than a browser can: Bluetooth Classic, a USB (OTG) cable, and Wi-Fi without RawBT: ')));
       const a = el('a', { href: CONFIG.APK_URL });
       a.textContent = tr('download it');
       a.rel = 'noopener';
@@ -1280,12 +1340,26 @@ async function renderSettings(mount, params, ctx) {
         hint: tr('Printers this phone is already paired with. Pair a new one in Android\u2019s Bluetooth settings - it needs the PIN printed on the printer.')
       });
 
+      const cabledField = el('div', {}, [
+        field(tr('Printer'), cabled, {
+          hint: tr('Connect the printer to the phone with an OTG adapter and switch it on. The phone asks once if TX360 may use it: tap OK.') }),
+        el('button', { class: 'btn btn--sm mt-2', type: 'button', text: tr('Look again'), onClick: () => refreshCabled() })
+      ]);
+      /* Plugging it in while this is open is the usual way round. */
+      const offCable = onCable(() => {
+        if (!cabled.isConnected) { offCable(); return; }
+        if (route.value === 'usb') setTimeout(refreshCabled, 400);
+      });
+
       const sync = () => {
         const r = route.value;
+        const inApp = !!usbBridge();
+        cabledField.style.display = r === 'usb' && inApp ? 'block' : 'none';
+        if (r === 'usb' && inApp) refreshCabled();
         addrField.style.display = r === 'network' ? 'block' : 'none';
         pairedField.style.display = r === 'btclassic' ? 'block' : 'none';
         if (r === 'btclassic') refreshPaired();
-        connectField.style.display = (r === 'bluetooth' || r === 'usb') ? 'block' : 'none';
+        connectField.style.display = r === 'bluetooth' || (r === 'usb' && !inApp) ? 'block' : 'none';
         connectBtn.textContent = r === 'usb' ? tr('Choose a USB printer')
                                              : tr('Pair a Bluetooth printer');
         connectBtn.disabled = (r === 'bluetooth' && !bluetoothSupported())
@@ -1293,17 +1367,21 @@ async function renderSettings(mount, params, ctx) {
         note.textContent =
             r === 'bluetooth' && !bluetoothSupported()
               ? tr('This browser cannot talk to Bluetooth printers. Chrome on Android or a desktop Chrome can.')
-          : r === 'usb' && !usbSupported()
+          : r === 'usb' && !inApp && !usbSupported() && insideApp()
+              ? tr('Update the TX360 app to print over a USB cable.')
+          : r === 'usb' && !inApp && !usbSupported()
               ? tr('This browser cannot talk to USB printers. Chrome can; Safari cannot.')
           : r === 'network'
-              ? tr('Needs the RawBT app on this device.')
+              ? (can.network ? tr('Straight to the printer over the shop\u2019s own Wi-Fi. No other app is needed.')
+                 : insideApp() ? tr('Update the TX360 app and it prints over Wi-Fi by itself. Until then this needs the RawBT app.')
+                 : tr('Needs the RawBT app on this device.'))
           : r === 'btclassic'
               ? tr('Goes straight to the printer through this app, which can open a Bluetooth Classic connection that no browser can. This is the route for a printer that pairs in Android but never appears in the browser.')
           : r === 'browser'
               ? tr('Works with every printer this device already has - USB, Wi-Fi, LAN, AirPrint - because it goes through the operating system\u2019s own driver. The only route an iPhone or iPad has, and the one to use when a USB printer says the driver is already using it. The page is sized to the roll, so a 58 mm or 80 mm receipt comes out at its real width.')
           : '';
         appLink.style.display =
-          needsTheApp && (r === 'bluetooth' || r === 'browser') ? 'block' : 'none';
+          needsTheApp && r !== 'usb' ? 'block' : 'none';
       };
       route.addEventListener('change', sync);
 
@@ -1334,6 +1412,7 @@ async function renderSettings(mount, params, ctx) {
         field(tr('How it connects'), route),
         note,
         connectField,
+        cabledField,
         addrField,
         el('div', { class: 'field-row mt-3' }, [
           pairedField,
@@ -1352,10 +1431,20 @@ async function renderSettings(mount, params, ctx) {
         actions: [
           { label: tr('Cancel'), class: 'btn--ghost' },
           { label: tr('Save'), class: 'btn--primary', onClick: (close) => {
+              if (route.value === 'network' && can.network
+                  && !/^\s*\d{1,3}(\.\d{1,3}){3}\s*(:\s*\d+)?\s*$/.test(address.value)) {
+                toastErr(tr('That printer address is not right. It looks like 192.168.1.50:9100.'));
+                return;
+              }
+              /* Android's question comes now, with the printer in hand, and
+                 not in the middle of the first bill. */
+              if (usbBridge() && route.value === 'usb' && cabled.value) allowUsb(cabled.value);
               const patch = {
                 name: name.value.trim() || tr('Printer'),
                 route: route.value, width: width.value,
                 address: address.value.trim(),
+                usb_key: usbBridge() && route.value === 'usb' ? cabled.value : p.usb_key || '',
+                usb: pendingLink && pendingLink.kind === 'usb' ? usbIdentity(pendingLink.link) : p.usb || null,
                 text_scale: Number(scale.value) || 1,
                 density: density.value,
                 feed: Number(after.value)

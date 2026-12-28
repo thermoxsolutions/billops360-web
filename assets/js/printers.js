@@ -13,7 +13,8 @@
  *   USB        - directly, over WebUSB, same story.
  *   Network    - not directly. JavaScript cannot open a TCP socket, so a
  *                printer on the shop's wifi or LAN cannot be reached from
- *                a web page at all. It goes through RawBT, an Android app
+ *                a web page at all. The TX360 app opens it itself from
+ *                version 1.3; in a browser it goes through RawBT, an Android app
  *                that does have the socket and takes jobs by intent. That
  *                is a real route, not a workaround, and it is the one most
  *                Indian POS setups already use.
@@ -27,6 +28,7 @@
 import { ls } from './core.js';
 import { FEED } from './escpos.js';
 import { t as tr } from './i18n.js';
+import { usbBridge, netBridge, pluggedPrinters } from './native.js';
 
 const KEY = 'bo360.printers';
 
@@ -66,7 +68,10 @@ export function deviceCan() {
     bluetooth: !!nav.bluetooth,
     /* Only inside the Android app, where a native socket can be opened. */
     btclassic: !!androidBridge(),
-    usb: !!nav.usb,
+    /* Chrome opens a cable itself; inside the app the app does. */
+    usb: !!nav.usb || !!usbBridge(),
+    /* A printer on the shop's Wi-Fi, opened directly. Only the app can. */
+    network: !!netBridge(),
     /* RawBT is an Android app; there is no equivalent elsewhere. */
     rawbt: /Android/.test(ua),
     apple,
@@ -89,6 +94,7 @@ export function bestRoute() {
   const can = deviceCan();
   /* Inside the app this reaches every printer a phone is paired with,
      Classic and Low Energy alike, so it comes first. */
+  if (usbBridge() && pluggedPrinters().some((d) => d.printer)) return 'usb';
   if (can.btclassic) return 'btclassic';
   if (can.bluetooth) return 'bluetooth';
   if (can.usb) return 'usb';
@@ -99,8 +105,8 @@ export function routeLabel(route) {
   const map = {
     bluetooth: tr('Bluetooth'),
     btclassic: tr('Bluetooth (paired in Android)'),
-    usb: tr('USB'),
-    network: tr('Network printer, through RawBT'),
+    usb: tr('USB cable'),
+    network: netBridge() ? tr('Wi-Fi or LAN') : tr('Network printer, through RawBT'),
     builtin: tr('The printer in this device'),
     browser: tr('Any printer, through this device')
   };

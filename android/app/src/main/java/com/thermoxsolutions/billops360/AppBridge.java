@@ -43,7 +43,7 @@ public class AppBridge {
 
     @JavascriptInterface
     public String version() {
-        return "{\"ok\":true,\"app\":2}";
+        return "{\"ok\":true,\"app\":3}";
     }
 
     /** The page as it stands, to whatever printers Android knows, or a PDF. */

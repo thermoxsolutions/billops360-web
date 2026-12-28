@@ -31,23 +31,53 @@ import { el, modal, toastErr } from './core.js';
 export function onGun(node, handler) {
   let run = '';
   let last = 0;
+  let began = 0;
+  let box = null;       /* the box it is being typed into, if any */
+  let boxHeld = '';     /* and what that held before */
+  let quiet = 0;
+  const reset = () => { run = ''; box = null; boxHeld = ''; clearTimeout(quiet); };
+
+  /* Quicker than a hand: a gun sends a character every few milliseconds,
+     and over a poor Bluetooth link every thirty or so. */
+  const quick = () => run.length >= 6 && (last - began) / run.length <= 45;
+
+  const scanned = (ev) => {
+    const code = run;
+    if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+    if (box) {
+      /* It landed in a box that was open for something else - a phone
+         number, a quantity. Give the box back what it had. */
+      box.value = boxHeld;
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    reset();
+    handler(code);
+  };
+
   const listen = (ev) => {
-    if (!node.isConnected) { document.removeEventListener('keydown', listen); return; }
+    if (!node.isConnected) { document.removeEventListener('keydown', listen, true); reset(); return; }
+    /* A dialog has boxes of its own that a code may be meant for. */
+    if (document.querySelector('.modal-overlay')) { reset(); return; }
     const at = document.activeElement;
-    if (at && /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName)) return;
+    const typing = !!at && (at.tagName === 'TEXTAREA' || at.tagName === 'SELECT'
+      || (at.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|range|file)$/.test(at.type)));
     if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
     const now = Date.now();
-    if (now - last > 80) run = '';
-    last = now;
-    if (ev.key === 'Enter') {
-      const code = run;
-      run = '';
-      if (code.length >= 4) { ev.preventDefault(); handler(code); }
-    } else if (ev.key.length === 1) {
-      run += ev.key;
+    if (now - last > 200) reset();
+    if (ev.key === 'Enter' || ev.key === 'Tab') {
+      last = now;
+      if (typing ? quick() : run.length >= 4) scanned(ev); else reset();
+      return;
     }
+    if (ev.key.length !== 1) return;
+    if (!run) { began = now; box = typing ? at : null; boxHeld = typing ? String(at.value || '') : ''; }
+    last = now;
+    run += ev.key;
+    /* Some guns are set to send no Enter at all. */
+    clearTimeout(quiet);
+    quiet = setTimeout(() => { if (run.length >= 8 && quick() && node.isConnected) scanned(null); }, 260);
   };
-  document.addEventListener('keydown', listen);
+  document.addEventListener('keydown', listen, true);
 }
 
 /** Formats worth looking for. QR for our own tickets, the rest for goods. */

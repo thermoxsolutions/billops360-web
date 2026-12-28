@@ -17,6 +17,7 @@ import {
   normalizeMobile, prettyMobile, fmtDateTime, todayStr, download
 } from './core.js';
 import { icon } from './icons.js';
+import { onGun } from './scan.js';
 import { printPaymentReceipt, printNode } from './print.js';
 import { STATE_OPTIONS, UNIT_OPTIONS } from './consts.js';
 
@@ -289,6 +290,10 @@ async function renderProducts(mount, params, ctx) {
     tabsRow, body
   ]);
   await draw();
+  onGun(body, (code) => {
+    search.value = code;
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+  });
   if (params.open === 'stock_in' && can('stock_in')) stockInDialog(draw);
 
   /* A write made from this screen changes the device's copy, and the screen

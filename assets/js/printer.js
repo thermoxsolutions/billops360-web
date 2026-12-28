@@ -19,8 +19,10 @@
 import { ls, el, modal, toastOk, toastErr, toastWarn } from './core.js';
 import { t as tr } from './i18n.js';
 import { jobFromCanvas, chunk } from './escpos.js';
-import { routeLabel, androidBridge, feedOf } from './printers.js';
-import { printClassic, printPage } from './native.js';
+import { routeLabel, androidBridge, feedOf, addPrinter, updatePrinter, listPrinters } from './printers.js';
+import {
+  printClassic, printPage, usbBridge, netBridge, pluggedPrinters, printUsbCable, printNetwork
+} from './native.js';
 import { setting, settingBool } from './store.js';
 
 const PREF_KEY = 'bo360.printer';
@@ -96,7 +98,19 @@ export function printerTrouble(err, printer) {
       return tr('Printer not connected: allow “Nearby devices” for TX360 in the phone’s settings.');
     case 'NOT_PAIRED':
       return tr('Printer not connected: pair it in the phone’s Bluetooth settings first.');
+    case 'USB_GONE':
+      return tr('Printer not connected: plug in its USB cable and switch the printer on.');
+    case 'USB_DENIED':
+      return tr('The phone asked to allow the USB printer and it was not allowed. Print again and tap OK.');
+    case 'STOPPED':
+      return tr('The printer stopped halfway. Check the paper and the lid, then print again.');
+    case 'BAD_ADDRESS':
+      return tr('That printer address is not right. It looks like 192.168.1.50:9100.');
     case 'NOT_REACHED':
+      if (printer && printer.route === 'network') {
+        return tr('Printer not connected: {name}. Check that it is on and that this phone is on the same Wi-Fi.',
+                  { name: name || printer.address || '' });
+      }
       return name ? tr('Printer not connected: {name}. Check that it is on and near.', { name })
                   : tr('Printer not connected. Check that it is on and near.');
     default: return (err && err.message) || tr('The printer did not take the job.');
@@ -156,10 +170,22 @@ export function ensurePrinterSetup() {
      the route to offer first. Anything else is most likely a desktop
      where the print dialog is genuinely the right answer. */
   const android = /Android/i.test(navigator.userAgent || '');
+  const near = printersNear();
 
   return new Promise((resolve) => {
     let width = '80mm';
-    let mode = android ? 'builtin' : 'browser';
+    let mode = near.length ? 'near:0' : android ? 'builtin' : 'browser';
+    let made = '';
+    /* The printer that was picked, saved as one of this device's printers
+       the first time it is needed and changed after that. */
+    const keep = () => {
+      const at = /^near:(\d+)$/.exec(mode);
+      if (!at) return savePrinterPrefs({ mode, width });
+      const it = near[Number(at[1])];
+      const row = { name: it.name, route: it.route, address: it.address || '', usb_key: it.usb_key || '', width };
+      made = (made ? updatePrinter(made, row) : addPrinter(row)).id;
+      return savePrinterPrefs({ mode: 'browser', width });
+    };
 
     const pick = (group, value, onPick) => (ev) => {
       for (const b of group.querySelectorAll('button')) b.classList.remove('is-on');
@@ -182,6 +208,7 @@ export function ensurePrinterSetup() {
     }
 
     for (const [value, label, help] of [
+      ...near.map((it, i) => [`near:${i}`, it.name, routeLabel(it.route)]),
       ['builtin', tr('The printer built into this device'),
        tr('For a POS handheld or counter machine. Needs the RawBT app.')],
       ['bluetooth', tr('A Bluetooth thermal printer'),
@@ -214,13 +241,13 @@ export function ensurePrinterSetup() {
            width, look at the paper, and try the other one. */
         { label: tr('Print a test strip'), class: 'btn',
           onClick: async () => {
-            savePrinterPrefs({ mode, width });
-            try { await testPrint(width); }
+            keep();
+            try { await testPrint(made ? listed(made) || width : width); }
             catch (err) { toastErr(err.message); }
           } },
         { label: tr('Save'), class: 'btn btn--primary',
           onClick: (close) => {
-            const next = savePrinterPrefs({ mode, width });
+            const next = keep();
             close(true);
             resolve(next);
           } }
@@ -228,6 +255,16 @@ export function ensurePrinterSetup() {
     });
   });
 }
+
+/** Printers this phone can already reach: on its cable, then paired. */
+function printersNear() {
+  const out = pluggedPrinters().map((d) => ({ name: d.name, route: 'usb', usb_key: d.key }));
+  let paired = [];
+  try { paired = androidPrinters(); } catch (err) { paired = []; }
+  return out.concat(paired.slice(0, 6).map((d) => ({ name: d.name, route: 'btclassic', address: d.address })));
+}
+
+function listed(id) { return listPrinters().find((p) => p.id === id) || null; }
 
 export function printerPrefs() {
   const saved = ls.get(PREF_KEY, null);
@@ -399,6 +436,13 @@ export function usbSupported() {
   return typeof navigator !== 'undefined' && !!navigator.usb;
 }
 
+/* A cable pulled out takes its connection with it. */
+if (typeof navigator !== 'undefined' && navigator.usb && navigator.usb.addEventListener) {
+  navigator.usb.addEventListener('disconnect', (ev) => {
+    for (const [id, link] of usbLinks) if (link.device === ev.device) usbLinks.delete(id);
+  });
+}
+
 export async function connectUsb(opts = {}) {
   if (!usbSupported()) {
     throw new Error(tr('This browser cannot talk to USB printers. Chrome can; Safari cannot.'));
@@ -423,6 +467,10 @@ export async function connectUsb(opts = {}) {
       throw err;
     });
 
+  return openUsb(dev);
+}
+
+async function openUsb(dev) {
   /* The one failure a shopkeeper will actually hit.
    *
    * On Windows a printer with its driver installed is owned by usbprint.sys,
@@ -471,14 +519,81 @@ export function rememberUsb(printerId, link) {
   usbLinks.set(printerId, link);
 }
 
-async function writeUsb(bytes, printerId) {
-  const link = printerId && usbLinks.get(printerId);
-  if (!link) {
-    throw new Error(tr('That printer is not connected. Open Settings \u203A Printers and connect it.'));
+/**
+ * The open connection to a USB printer, made again if it has to be.
+ *
+ * Chrome remembers which printers it was allowed, and forgets every open
+ * connection when the page is loaded again. This only ever used the open
+ * one, so a USB printer worked until the next refresh and then said it was
+ * not connected until somebody went back to Settings and chose it again.
+ */
+async function usbLinkFor(printer) {
+  const id = printer && printer.id;
+  const held = id && usbLinks.get(id);
+  if (held && held.device.opened) return held;
+  const known = usbSupported() && navigator.usb.getDevices ? await navigator.usb.getDevices() : [];
+  const was = (printer && printer.usb) || null;
+  const same = was ? known.filter((d) => d.vendorId === was.vid && d.productId === was.pid) : known;
+  const dev = (was && same.find((d) => d.serialNumber === was.serial)) || same[0];
+  if (!dev) throw new PrinterError(known.length || was ? 'USB_GONE' : '',
+    tr('That printer is not connected. Open Settings \u203A Printers and connect it.'));
+  const link = await openUsb(dev);
+  if (id) usbLinks.set(id, link);
+  return link;
+}
+
+/** What to remember a USB printer by, so it can be found again. */
+export function usbIdentity(link) {
+  return { vid: link.device.vendorId, pid: link.device.productId, serial: link.device.serialNumber || '' };
+}
+
+function base64Of(bytes) {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   }
-  for (const part of chunk(bytes, 4096)) {
-    await link.device.transferOut(link.endpoint, part);
+  return btoa(binary);
+}
+
+function mustBeOk(answer) {
+  if (!answer.ok) {
+    throw new PrinterError(answer.code || codeOf({ message: answer.message }) || 'NOT_REACHED', answer.message);
   }
+}
+
+async function writeUsb(bytes, printer) {
+  if (usbBridge()) {
+    /* The one it was set up with, or the only one there is. */
+    const here = pluggedPrinters();
+    const key = (printer && printer.usb_key) || '';
+    const at = here.find((d) => d.key === key) || (!key || here.length === 1 ? here[0] : null);
+    if (!at) throw new PrinterError('USB_GONE');
+    mustBeOk(await printUsbCable(at.key, base64Of(bytes)));
+    return;
+  }
+  const parts = chunk(bytes, 4096);
+  for (let i = 0; i < parts.length; i++) {
+    const link = await usbLinkFor(printer);
+    try {
+      await link.device.transferOut(link.endpoint, parts[i]);
+    } catch (err) {
+      if (printer && printer.id) usbLinks.delete(printer.id);
+      /* Nothing has been printed yet, so it can be opened afresh and sent
+         again. Later than that the start of the slip would come out twice. */
+      if (i) throw new PrinterError('STOPPED', err && err.message);
+      try { await link.device.close(); } catch (gone) { /* the cable is out */ }
+      const again = await usbLinkFor(printer);
+      await again.device.transferOut(again.endpoint, parts[i]);
+    }
+  }
+}
+
+/** To a printer on the shop's network: by the app itself, or through RawBT. */
+async function writeNetwork(bytes, address) {
+  if (!netBridge()) { sendToBuiltIn(bytes, address); return; }
+  const at = /^\s*([\d.]+)\s*(?::\s*(\d+))?\s*$/.exec(String(address || ''));
+  if (!at) throw new PrinterError('BAD_ADDRESS');
+  mustBeOk(await printNetwork(at[1], Number(at[2]) || 9100, base64Of(bytes)));
 }
 
 async function writeBytes(bytes, printerId) {
@@ -591,13 +706,7 @@ async function writeAndroid(bytes, address) {
   if (!address) {
     throw new Error(tr('That printer has no address. Open Settings \u203A Printers and choose it again.'));
   }
-  let binary = '';
-  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-  const answer = await printClassic(address, btoa(binary));
-  if (!answer.ok) {
-    throw new PrinterError(answer.code || codeOf({ message: answer.message }) || 'NOT_REACHED',
-                           answer.message);
-  }
+  mustBeOk(await printClassic(address, base64Of(bytes)));
 }
 
 /** The printers Android has already been paired with. */
@@ -625,10 +734,13 @@ export async function printBytes(bytes, { printer = null, auto = false } = {}) {
     return 'bluetooth';
   }
   if (route === 'usb') {
-    await tryPrinter(prefs, auto, () => writeUsb(bytes, prefs.id || null));
+    await tryPrinter(prefs, auto, () => writeUsb(bytes, prefs));
     return 'usb';
   }
-  if (route === 'network') { sendToBuiltIn(bytes, prefs.address || ''); return 'network'; }
+  if (route === 'network') {
+    await tryPrinter(prefs, auto, () => writeNetwork(bytes, prefs.address || ''));
+    return 'network';
+  }
   if (route === 'builtin') { sendToBuiltIn(bytes, ''); return 'builtin'; }
   /* The dialog and the device's own printer take a page, not commands,
      so a text job has nowhere to go on those routes. */
@@ -661,13 +773,11 @@ export async function printCanvas(canvas, { drawer = false, cut, onBrowser,
     return 'bluetooth';
   }
   if (route === 'usb') {
-    await tryPrinter(prefs, auto, () => writeUsb(bytes, prefs.id || null));
+    await tryPrinter(prefs, auto, () => writeUsb(bytes, prefs));
     return 'usb';
   }
   if (route === 'network') {
-    /* RawBT holds the socket; a browser cannot. The address tells it
-       which printer on the shop's network to open. */
-    sendToBuiltIn(bytes, prefs.address || '');
+    await tryPrinter(prefs, auto, () => writeNetwork(bytes, prefs.address || ''));
     return 'network';
   }
   if (route === 'builtin') {

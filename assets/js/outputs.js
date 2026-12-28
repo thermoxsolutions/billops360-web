@@ -57,7 +57,7 @@ export function updateDialog() {
   modal({
     title: tr('A new TX360 app is ready'), width: '420px',
     body: el('div', {}, [
-      el('p', { class: 'modal__text', text: tr('With it, printing does not make the screen wait, and reports go to WhatsApp, PDF and Excel.') }),
+      el('p', { class: 'modal__text', text: tr('It prints on USB (OTG) and Wi-Fi printers by itself, and a scanner can be plugged in without losing the bill.') }),
       el('p', { class: 'modal__text', text: tr('Open this address in Chrome on this phone, download the app and install it over the old one. Your account and data stay as they are.') }),
       el('p', { class: 'applink', text: link })
     ]),

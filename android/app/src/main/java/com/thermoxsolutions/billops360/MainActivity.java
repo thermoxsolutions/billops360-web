@@ -34,8 +34,9 @@ import java.util.List;
  * with no new build to make and no two versions to keep in step. The
  * shopkeeper signs into the same account and sees the same bills.
  *
- * What this app adds is the one thing a browser cannot do: talk to a
- * Bluetooth Classic printer. See BtBridge.
+ * What this app adds is what a page cannot do: talk to a Bluetooth Classic
+ * printer (BtBridge), to one on a USB cable (UsbBridge) and to one on the
+ * shop's Wi-Fi (NetBridge).
  */
 public class MainActivity extends Activity {
 
@@ -52,6 +53,8 @@ public class MainActivity extends Activity {
     private static final String MOVED = "moved";
 
     private WebView web;
+    private UsbBridge usb;
+    private NetBridge net;
 
     /* The page is waiting for a picture, and where the camera was told to
        put one. */
@@ -86,6 +89,16 @@ public class MainActivity extends Activity {
            know it is running in here rather than in a browser. */
         web.addJavascriptInterface(new BtBridge(web), "BillOpsBT");
         web.addJavascriptInterface(new AppBridge(this, web), "TX360App");
+        usb = new UsbBridge(this, web);
+        web.addJavascriptInterface(usb, "TX360Usb");
+        net = new NetBridge(this, web);
+        web.addJavascriptInterface(net, "TX360Net");
+
+        /* What a scanner types goes to whatever holds the focus, so the
+           shop holds it from the start and not from the first tap. */
+        web.setFocusable(true);
+        web.setFocusableInTouchMode(true);
+        web.requestFocus();
 
         /* The shop stays in this window. A phone number, a WhatsApp chat,
            a UPI payment and anybody else's website open in the app that is
@@ -140,6 +153,19 @@ public class MainActivity extends Activity {
 
         askForBluetooth();
         web.loadUrl(usedBefore() ? BEFORE : HOME);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (web != null) web.requestFocus();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (usb != null) usb.close();
+        if (net != null) net.close();
+        super.onDestroy();
     }
 
     /** Whether this phone had the app before the move and has not moved yet. */

@@ -6,7 +6,7 @@
  *************************************************************************/
 
 import { CONFIG } from './config.js';
-import { shouldAskToUpdate, insideApp, appCanMove } from './native.js';
+import { shouldAskToUpdate, insideApp, appCanMove, appLacksCables } from './native.js';
 import { onOldAddress, newAddressOpen } from './moving.js';
 import { t as tr, LANGS, getLang, setLang, onLangChange } from './i18n.js';
 import { api, onApi } from './api.js';
@@ -839,7 +839,7 @@ async function warmCache() {
     () => import('./outputs.js').then((m) => m.updateDialog()).catch(() => {}), 2500);
   if (onOldAddress() && insideApp() && !appCanMove()) {
     newAddressOpen().then((open) => { if (shouldAskToUpdate(open)) offerApp(); });
-  } else if (shouldAskToUpdate()) offerApp();
+  } else if (shouldAskToUpdate(appLacksCables())) offerApp();
   configureSync({ apiModule: api, can });
 
   /* A write changes what the server holds; the screens read what this
