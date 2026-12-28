@@ -17,7 +17,7 @@ This app opens that socket natively. That is all it adds.
 ## What it does not do
 
 It does not contain a copy of the shop. It loads
-`https://thermoxsolutions.github.io/billops360-web/` — the same address,
+`https://tx360.thermoxsolutions.in/` — the same address,
 the same account, the same bills. A change pushed to the web is on every
 phone the next time the app is opened, with no new APK to build and no
 two versions to keep in step.

@@ -224,3 +224,23 @@ When somebody prints a bill in the website demo, their number and the bill go to
 3. Once Meta approves it, add `WHATSAPP_CLOUD_TOKEN` and `WHATSAPP_PHONE_ID` as secrets on the Worker.
 
 `WHATSAPP_DEMO_TEMPLATE` and `WHATSAPP_DEMO_LANGUAGE` change the template's name and language if they are different. Whether each message went out is shown in Super Admin, Demo leads.
+
+## Addresses (since 28 Dec 2026)
+
+| Address | What answers | Where it is set |
+|---|---|---|
+| `tx360.thermoxsolutions.in` | the screens: Worker `tx360`, from `site/` | Cloudflare, Worker, Domains |
+| `api.thermoxsolutions.in` | the server: Worker `billops360` | Cloudflare, Worker, Domains |
+| `www.thermoxsolutions.in` | the Odoo website (CNAME, **DNS only**, never proxied) | Cloudflare DNS |
+| `thermoxsolutions.in` | 301 to `www` | Cloudflare, Rules, Redirect Rules |
+| `send`, `rsend`, `resend._domainkey`, `_dmarc` | TX360's email through Resend (**DNS only**) | Cloudflare DNS |
+
+The domain is registered at Hostinger and its nameservers are
+`elisa.ns.cloudflare.com` and `houston.ns.cloudflare.com`. To go back, put
+`lunar.dns-parking.com` and `solar.dns-parking.com` in at Hostinger; its old
+records were not deleted.
+
+The old address on GitHub Pages stays up. `assets/js/moving.js` sends a
+device there on to the new one once its waiting bills are sent, taking the
+sign-in and the printers along. `site/moved.json` switches that: `open: false`
+stops it.

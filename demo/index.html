@@ -226,7 +226,8 @@ a { color: inherit; }
 
 <script>
 (function () {
-  var WHATSAPP = '917070372411', SERVER = 'https://billops360.thermoxsolutions.workers.dev/';
+  var WHATSAPP = '917070372411', SERVER = /(^|\.)thermoxsolutions\.in$/.test(location.hostname)
+    ? 'https://api.thermoxsolutions.in/' : 'https://billops360.thermoxsolutions.workers.dev/';
   var q = new URLSearchParams(location.search), root = document.documentElement;
   var $ = function (id) { return document.getElementById(id); };
   var all = function (css) { return Array.prototype.slice.call(document.querySelectorAll(css)); };

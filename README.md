@@ -3,7 +3,7 @@
 All-in-one billing and operations software for Indian businesses — retail POS, restaurant
 KOT/KDS, smart parking, GST reports and WhatsApp, in one app.
 
-**Live app:** https://thermoxsolutions.github.io/billops360-web/
+**Live app:** https://tx360.thermoxsolutions.in/ (the server: https://api.thermoxsolutions.in/). The old address, on GitHub Pages, sends people here.
 
 | | |
 |---|---|

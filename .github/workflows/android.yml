@@ -161,7 +161,7 @@ jobs:
             || { echo "THE SPP UUID IS NOT IN THE BUILD"; exit 1; }
           echo "transport:      Bluetooth Classic, SPP"
 
-          grep -q "thermoxsolutions.github.io/billops360-web" "$work/syms" \
+          grep -q "tx360.thermoxsolutions.in" "$work/syms" \
             || { echo "THE HOME ADDRESS IS NOT IN THE BUILD"; exit 1; }
           echo "loads:          the live web app"
 

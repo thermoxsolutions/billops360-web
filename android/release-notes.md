@@ -1,3 +1,11 @@
+### 1.2.0
+
+**Install this one over the old app. Nothing is lost, and nobody is signed out.**
+
+- TX360 now opens at its own address, **tx360.thermoxsolutions.in**. The first
+  time, the app opens the old address once: it sends any bill that was still
+  waiting, takes your sign-in and your printers along, and moves by itself.
+
 ### 1.1.0
 
 **Install this one over the old app. Nothing is lost, and nobody is signed out.**
@@ -39,7 +47,7 @@ clears it. Nothing on the phone is lost either way.
 
 ### Download
 
-**[TX360.apk](https://github.com/thermoxsolutions/billops360-web/releases/latest/download/TX360.apk)** — open this on the phone itself.
+**[TX360.apk](https://tx360.thermoxsolutions.in/TX360.apk)** — open this on the phone itself.
 
 Android will ask whether to allow installing from the browser, because this
 does not come from the Play Store. Allow it for that browser once.

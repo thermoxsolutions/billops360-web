@@ -7,8 +7,8 @@ in Odoo's media library when a page is put up. Run: python3 site-blocks/build.py
 import json, os, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))
 wa = lambda text: 'https://wa.me/917070372411?text=' + urllib.parse.quote(text)
-DEMO = 'https://thermoxsolutions.github.io/billops360-web/demo/'
-APP = 'https://thermoxsolutions.github.io/billops360-web/'
+DEMO = 'https://tx360.thermoxsolutions.in/demo/'
+APP = 'https://tx360.thermoxsolutions.in/'
 PLAN = {'m': '/shop/tx360-billing-software-1-month-80', 'y': '/shop/tx360-billing-software-1-year-81',
         '2y': '/shop/tx360-billing-software-2-years-82', 'life': '/shop/tx360-billing-software-lifetime-83'}
 

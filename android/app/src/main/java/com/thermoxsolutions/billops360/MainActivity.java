@@ -40,7 +40,16 @@ import java.util.List;
 public class MainActivity extends Activity {
 
     /** Where the shop lives. */
-    private static final String HOME = "https://thermoxsolutions.github.io/billops360-web/";
+    private static final String HOME = "https://tx360.thermoxsolutions.in/";
+
+    /** Where it lived before. A phone that has been used there still holds
+        its sign-in, its printers and perhaps a bill not yet sent under that
+        address, and no other page may read them. So the first time after the
+        update it opens there once; the page sends what is waiting, takes the
+        rest along and goes to the new address by itself. */
+    private static final String BEFORE = "https://thermoxsolutions.github.io/billops360-web/";
+    private static final String KEPT = "tx360";
+    private static final String MOVED = "moved";
 
     private WebView web;
 
@@ -86,6 +95,13 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return leaves(request.getUrl(), request.isForMainFrame());
             }
+
+            @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
+                if (url != null && url.startsWith(HOME)) {
+                    getSharedPreferences(KEPT, MODE_PRIVATE).edit().putBoolean(MOVED, true).apply();
+                }
+            }
         });
 
         web.setDownloadListener(new DownloadListener() {
@@ -123,7 +139,18 @@ public class MainActivity extends Activity {
         });
 
         askForBluetooth();
-        web.loadUrl(HOME);
+        web.loadUrl(usedBefore() ? BEFORE : HOME);
+    }
+
+    /** Whether this phone had the app before the move and has not moved yet. */
+    private boolean usedBefore() {
+        if (getSharedPreferences(KEPT, MODE_PRIVATE).getBoolean(MOVED, false)) return false;
+        try {
+            android.content.pm.PackageInfo us = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return us.lastUpdateTime > us.firstInstallTime;
+        } catch (Exception err) {
+            return false;
+        }
     }
 
     /** Whether an address belongs to some other app, and if so, opens it there. */
@@ -133,6 +160,7 @@ public class MainActivity extends Activity {
             String host = String.valueOf(uri.getHost()).toLowerCase();
             /* The payment page is part of the shop, and so are its frames. */
             if (!wholePage || host.equals(Uri.parse(HOME).getHost())
+                    || host.equals(Uri.parse(BEFORE).getHost())
                     || host.equals("razorpay.com") || host.endsWith(".razorpay.com")) return false;
             openElsewhere(new Intent(Intent.ACTION_VIEW, uri));
             return true;
