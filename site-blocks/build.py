@@ -126,7 +126,7 @@ SLIDES = [slide(True, 'portable-hero.webp', 'ThermoX portable Bluetooth printer 
                 [('Printer', '2 inch counter printer', '₹2,999', TWO), ('Add TX360, 2 years', 'Billing software, bought separately', '₹3,499', PLAN2),
                  ('Add TX360 for life', 'Bought separately, no renewal', '₹4,999', PLANL)]),
           slide(False, 'printer-3-inch.webp', '3 inch 80 mm printer TX101', 'Fast bills for a busy counter',
-                '3 inch printer TX101. 300 mm a second, cuts the paper by itself, USB and LAN.', THREE,
+                '3 inch printer TX101. 300 mm a second, cuts its own paper.', THREE,
                 [('Printer', '3 inch printer TX101', '₹8,999', THREE), ('Add TX360, 2 years', 'Billing software, bought separately', '₹3,499', PLAN2),
                  ('Add TX360 for life', 'Bought separately, no renewal', '₹4,999', PLANL)])]
 
