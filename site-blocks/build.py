@@ -106,7 +106,7 @@ spotlight = section('s_text_image', 'Text - Image', GAPS['hero'] + ' o_cc o_cc1'
 {CHOICE_ROWS}
         <p class="border-top pt16 mb-0"><small>GST included. We send across India in 3 to 7 working days.</small></p>
       </div>
-      <div class="col-lg-5 pt16 pb16 o_colored_level">
+      <div class="col-lg-5 pt16 pb16 px-5 px-lg-3 order-first order-lg-0 o_colored_level">
         <a href="{PORTABLE}"><img src="{{{{img:portable-hero.webp}}}}" class="img img-fluid mx-auto d-block" alt="ThermoX portable Bluetooth printer printing a bill with a UPI code" loading="eager"/></a>
       </div>
     </div>
