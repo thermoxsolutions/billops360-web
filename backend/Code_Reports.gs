@@ -937,25 +937,20 @@ function api_reportDaybook_(payload, ctx) {
 }
 
 /**
- * A plain profit and loss: sales, cost of goods actually sold, expenses.
- *
- * This is a management view, not a statutory one. It says so, because a
- * number that looks like an audited P&L but is not is worse than no number.
+ * What a set of bills earned: sales without tax, what the goods cost, what
+ * was spent. Worked out once, here, so the profit on the dashboard and the
+ * one in the report can never be two different figures.
  */
-function api_reportProfitLoss_(payload, ctx) {
-  var range = resolveRange_(payload, ctx);
-  var got = billsInRange_(ctx, range, '');
-  var items = itemsOfBills_(ctx, got.ids);
-  var products = ctx.repo.readAll(TT.PRODUCTS);
+function profitFigures_(ctx, range, bills, items, products, returns) {
   var cost = {};
   for (var p = 0; p < products.length; p++) cost[str_(products[p].product_id)] = num_(products[p].purchase_price);
 
   var sales = 0, taxCollected = 0, cogs = 0, unknownCost = 0;
-  for (var i = 0; i < got.bills.length; i++) {
-    sales = round2_(sales + num_(got.bills[i].taxable_amount));
-    taxCollected = round2_(taxCollected + num_(got.bills[i].cgst_amount) +
-      num_(got.bills[i].sgst_amount) + num_(got.bills[i].igst_amount) +
-      num_(got.bills[i].cess_amount));
+  for (var i = 0; i < bills.length; i++) {
+    sales = round2_(sales + num_(bills[i].taxable_amount));
+    taxCollected = round2_(taxCollected + num_(bills[i].cgst_amount) +
+      num_(bills[i].sgst_amount) + num_(bills[i].igst_amount) +
+      num_(bills[i].cess_amount));
   }
   for (var j = 0; j < items.length; j++) {
     var unit = cost[str_(items[j].product_id)];
@@ -965,7 +960,7 @@ function api_reportProfitLoss_(payload, ctx) {
 
   /* Goods that came back: the sale is undone, and the cost with it when
      they went back on the shelf. Thrown away, the cost stays spent. */
-  var back = returnsIn_(ctx, range.from, range.to);
+  var back = returns;
   var returned = 0;
   for (var rb = 0; rb < back.length; rb++) {
     returned = round2_(returned + num_(back[rb].taxable_amount));
@@ -995,31 +990,48 @@ function api_reportProfitLoss_(payload, ctx) {
 
   var grossProfit = round2_(sales - cogs);
   var netProfit = round2_(grossProfit - expenses);
-  var rows = [
-    { line: 'Sales (excluding tax)', amount: soldFor },
-    { line: 'Returns', amount: -returned },
-    { line: 'Cost of goods sold', amount: -cogs },
-    { line: 'Gross profit', amount: grossProfit },
-    { line: 'Expenses', amount: -expenses },
-    { line: 'Net profit', amount: netProfit }
-  ];
-  var expenseList = [];
+
+  var heads = [];
   for (var h in expenseRows) {
-    if (expenseRows.hasOwnProperty(h)) expenseList.push({ head: h, amount: expenseRows[h] });
+    if (expenseRows.hasOwnProperty(h)) heads.push({ head: h, amount: expenseRows[h] });
   }
-  expenseList.sort(function (a, b) { return b.amount - a.amount; });
+  heads.sort(function (a, b) { return b.amount - a.amount; });
+  return { sold_for: soldFor, returned: returned, sales: sales, tax_collected: taxCollected,
+           cogs: cogs, gross_profit: grossProfit, expenses: expenses, net_profit: netProfit,
+           margin_pct: sales ? round2_(grossProfit * 100 / sales) : 0,
+           unknown_cost_lines: unknownCost, expense_heads: heads };
+}
+
+/**
+ * A plain profit and loss: sales, cost of goods actually sold, expenses.
+ *
+ * This is a management view, not a statutory one. It says so, because a
+ * number that looks like an audited P&L but is not is worse than no number.
+ */
+function api_reportProfitLoss_(payload, ctx) {
+  var range = resolveRange_(payload, ctx);
+  var got = billsInRange_(ctx, range, '');
+  var f = profitFigures_(ctx, range, got.bills, itemsOfBills_(ctx, got.ids),
+                         ctx.repo.readAll(TT.PRODUCTS), returnsIn_(ctx, range.from, range.to));
+  var rows = [
+    { line: 'Sales (excluding tax)', amount: f.sold_for },
+    { line: 'Returns', amount: -f.returned },
+    { line: 'Cost of goods sold', amount: -f.cogs },
+    { line: 'Gross profit', amount: f.gross_profit },
+    { line: 'Expenses', amount: -f.expenses },
+    { line: 'Net profit', amount: f.net_profit }
+  ];
 
   return ok_(reportOut_(range, [
     col_('line', 'Line'), col_('amount', 'Amount', 'money')
-  ], rows, { sales: sales, cogs: cogs, gross_profit: grossProfit,
-             expenses: expenses, net_profit: netProfit,
-             tax_collected: taxCollected,
-             margin_pct: sales ? round2_(grossProfit * 100 / sales) : 0 }, {
-    expense_heads: expenseList,
-    unknown_cost_lines: unknownCost,
+  ], rows, { sales: f.sales, cogs: f.cogs, gross_profit: f.gross_profit,
+             expenses: f.expenses, net_profit: f.net_profit,
+             tax_collected: f.tax_collected, margin_pct: f.margin_pct }, {
+    expense_heads: f.expense_heads,
+    unknown_cost_lines: f.unknown_cost_lines,
     disclaimer: 'A management view, not a statutory profit and loss. '
       + 'Cost of goods sold uses each product\'s current purchase price, and '
-      + (unknownCost ? unknownCost + ' sold line(s) have no purchase price recorded at all.'
+      + (f.unknown_cost_lines ? f.unknown_cost_lines + ' sold line(s) have no purchase price recorded at all.'
                      : 'every sold line had a purchase price.')
   }));
 }

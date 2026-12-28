@@ -1079,6 +1079,35 @@ console.log('\n=== 11b. DATE-RANGE READS (Sheets Date coercion) ===');
   check('dashboard counts today\'s sale', d.ok && d.data.totals.bills > 0 && d.data.totals.net > 0,
         d.ok ? (d.data.totals.bills + ' bills / ' + d.data.totals.net) : d.code);
 
+  /* The fuller dashboard. Every figure on it is checked against the report
+     that already answers the same question. */
+  {
+    const m = d.data.more;
+    const pl = post('report_profit_loss', { from: today, to: today }, TOKEN).data.totals;
+    check('the profit on the dashboard is the one in the report',
+          m.books && m.books.profit.net_profit === pl.net_profit && m.books.profit.cogs === pl.cogs,
+          [m.books && m.books.profit.net_profit, pl.net_profit]);
+    const st = post('report_purchase', { from: today, to: today }, TOKEN).data.totals;
+    check('purchases do not run past what the report counts', m.books.purchases.value <= st.value + 0.01,
+          [m.books.purchases.value, st.value]);
+    check('the split of customers covers every bill',
+          m.customers.new_bills + m.customers.repeat_bills + m.customers.walk_in_bills === d.data.totals.bills,
+          m.customers);
+    check('the latest bills are the shop\'s own, newest first',
+          m.recent_bills.length > 0 && m.recent_bills.length <= 8 &&
+          m.recent_bills.every((b, i) => !i || b.bill_time <= m.recent_bills[i - 1].bill_time),
+          m.recent_bills.map((b) => b.bill_time));
+    check('the low list and the low count agree', m.stock.low_count === d.data.alerts.low_stock,
+          [m.stock.low_count, d.data.alerts.low_stock]);
+    const cats = post('report_category_sales', { from: today, to: today }, TOKEN).data.rows;
+    check('and the best category is the report\'s best category',
+          m.categories.length && m.categories[0].name === cats[0].category && m.categories[0].net === cats[0].net,
+          [m.categories[0], cats[0]]);
+    check('the fortnight that led here is there for a single day',
+          d.data.lead_up && d.data.lead_up.length === 14 && d.data.lead_up[13].net === d.data.totals.net,
+          d.data.lead_up && d.data.lead_up[13]);
+  }
+
   /* A figure on its own says nothing; the dashboard shows each one
      against the window before it, counted by the same code. */
   check('dashboard reports the previous window',
@@ -2618,6 +2647,11 @@ check('sanitized value reads back clean', (() => {
 check('password never returned by login', JSON.stringify(cashierLogin).indexOf('pass_hash') === -1);
 check('session token stored only as hash',
   JSON.stringify(Repo_Master().readAll('Master_Sessions')).indexOf(TOKEN) === -1);
+check('a cashier sees the day but not what the shop earns or owes', (() => {
+  const t = post('login',{email:'pooja@test.in',password:'Cash@1234'}).data.session_token;
+  const d = post('dashboard_summary', { range: '30D' }, t);
+  return d.ok && d.data.more && d.data.more.books === null && !/net_profit|supplier_due|stock_value/.test(JSON.stringify(d.data));
+})());
 check('logout revokes session', (() => {
   const t = post('login',{email:'pooja@test.in',password:'Cash@1234'}).data.session_token;
   post('logout',{},t);

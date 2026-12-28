@@ -4671,6 +4671,199 @@ function tallyBills_(bills, range, returns) {
            orderTypes: orderTypes, hourly: hourly, billIds: billIds };
 }
 
+/**
+ * Every day in the window, including the ones that took nothing.
+ *
+ * Listing only the days that had a sale drew a line that skipped the
+ * quiet days, which flatters a bad week and hides a closed Monday. A
+ * span longer than a year is left as the days that traded, since nobody
+ * reads 400 points as a shape.
+ */
+function trendOf_(byDay, range) {
+  var span = daysBetweenStr_(range.from, range.to);
+  if (span < 0 || span > 366) {
+    return Object.keys(byDay).sort().map(function (d) { return { date: d, net: byDay[d] }; });
+  }
+  var out = [];
+  for (var i = 0; i <= span; i++) {
+    var day = shiftDateStr_(range.from, i);
+    out.push({ date: day, net: byDay[day] || 0 });
+  }
+  return out;
+}
+
+/** May this person see what the shop earns, owes and holds? */
+function seesBooks_(session) {
+  var role = str_(session && session.role);
+  if (role !== ROLE.OWNER && role !== ROLE.MANAGER && role !== ROLE.ACCOUNTANT &&
+      role !== ROLE.SUPER_ADMIN) return false;
+  return role === ROLE.SUPER_ADMIN || role === ROLE.OWNER ||
+         !screenDenied_('report_profit_loss', sessionDeniedScreens_(session));
+}
+
+/** The first few of a list, largest first. */
+function topOf_(map, field, n) {
+  return Object.keys(map).map(function (k) { return map[k]; })
+    .filter(function (r) { return num_(r[field]) > 0; })
+    .sort(function (a, b) { return num_(b[field]) - num_(a[field]); }).slice(0, n);
+}
+
+/**
+ * The rest of the picture: who bought, who sold, what is running out, what
+ * is owed both ways, and what was earned.
+ *
+ * It works from rows the dashboard has already read wherever it can, so
+ * the fuller screen costs the shop two or three small reads and not ten.
+ * What a shop earns and owes is for the owner, the manager and the
+ * accountant; anybody else gets the rest without it.
+ */
+function dashboardMore_(ctx, range, bills, billItems, billIds, products, customers, returns) {
+  var repo = ctx.repo;
+  var i;
+
+  /* ---- who bought ---- */
+  var buyers = {}, staff = {}, walkIns = 0, done = [], newBills = 0, repeatBills = 0;
+  for (i = 0; i < bills.length; i++) {
+    var b = bills[i];
+    if (!billIds[str_(b.bill_id)]) continue;
+    done.push(b);
+    var cid = str_(b.customer_id);
+    if (!cid) walkIns++;
+    else {
+      if (!buyers[cid]) buyers[cid] = { customer_id: cid, name: str_(b.customer_name), bills: 0, net: 0 };
+      buyers[cid].bills++;
+      buyers[cid].net = round2_(buyers[cid].net + num_(b.net_amount));
+    }
+    var who = str_(b.user_name) || 'Not recorded';
+    if (!staff[who]) staff[who] = { name: who, bills: 0, net: 0 };
+    staff[who].bills++;
+    staff[who].net = round2_(staff[who].net + num_(b.net_amount));
+  }
+  var fresh = 0, back = 0, debtors = [], khataDue = 0, owing = 0;
+  for (i = 0; i < customers.length; i++) {
+    var c = customers[i];
+    if (buyers[str_(c.customer_id)]) {
+      var theirs = buyers[str_(c.customer_id)].bills;
+      if (str_(c.created_at).substring(0, 10) >= range.from) { fresh++; newBills += theirs; }
+      else { back++; repeatBills += theirs; }
+      if (str_(c.name)) buyers[str_(c.customer_id)].name = str_(c.name);
+    }
+    if (num_(c.balance_due) > 0) {
+      owing++;
+      khataDue = round2_(khataDue + num_(c.balance_due));
+      debtors.push({ customer_id: str_(c.customer_id), name: str_(c.name),
+                     balance: num_(c.balance_due), last_bill_at: str_(c.last_bill_at) });
+    }
+  }
+  debtors.sort(function (a, b2) { return b2.balance - a.balance; });
+
+  /* ---- what kind of thing sold ---- */
+  var catOf = {}, cats = {};
+  for (i = 0; i < products.length; i++) {
+    catOf[str_(products[i].product_id)] = str_(products[i].category) || 'Uncategorised';
+  }
+  for (i = 0; i < billItems.length; i++) {
+    if (!billIds[str_(billItems[i].bill_id)]) continue;
+    var cat = catOf[str_(billItems[i].product_id)] || 'Uncategorised';
+    if (!cats[cat]) cats[cat] = { name: cat, qty: 0, net: 0 };
+    cats[cat].qty = round2_(cats[cat].qty + num_(billItems[i].qty));
+    cats[cat].net = round2_(cats[cat].net + num_(billItems[i].line_total));
+  }
+
+  /* ---- the shelf ---- */
+  var today = todayStr_(ctx.now);
+  var soon = todayStr_(addDays_(ctx.now, 30));
+  var low = [], out = 0, expiring = [], stockValue = 0, active = 0;
+  for (i = 0; i < products.length; i++) {
+    var p = products[i];
+    if (!bool_(p.is_active)) continue;
+    active++;
+    var have = num_(p.current_stock);
+    var at = num_(p.low_stock_alert);
+    if (have > 0) stockValue = round2_(stockValue + have * num_(p.purchase_price));
+    if (at > 0 && have <= at) {
+      if (have <= 0) out++;
+      low.push({ product_id: str_(p.product_id), name: str_(p.name), unit: str_(p.unit),
+                 stock: have, alert_at: at });
+    }
+    var ends = str_(p.expiry_date).substring(0, 10);
+    if (ends && have > 0 && ends <= soon) {
+      expiring.push({ product_id: str_(p.product_id), name: str_(p.name), unit: str_(p.unit),
+                      stock: have, expiry_date: ends, expired: ends < today });
+    }
+  }
+  low.sort(function (a, b2) { return (a.stock / a.alert_at) - (b2.stock / b2.alert_at); });
+  expiring.sort(function (a, b2) { return a.expiry_date < b2.expiry_date ? -1 : 1; });
+
+  /* ---- the last few bills, whatever became of them ---- */
+  var latest = bills.filter(function (x) { return str_(x.bill_status) !== 'HELD'; });
+  latest.sort(function (a, b2) {
+    var x = str_(a.bill_date) + ' ' + str_(a.bill_time), y = str_(b2.bill_date) + ' ' + str_(b2.bill_time);
+    return x === y ? (str_(b2.invoice_no) < str_(a.invoice_no) ? -1 : 1) : (y < x ? -1 : 1);
+  });
+  latest = latest.slice(0, 8).map(function (x) {
+    var ways = [['CASH', x.paid_cash], ['UPI', x.paid_upi], ['CARD', x.paid_card], ['KHATA', x.paid_credit]]
+      .filter(function (w) { return num_(w[1]) > 0; }).map(function (w) { return w[0]; });
+    return { bill_id: str_(x.bill_id), invoice_no: str_(x.invoice_no), bill_date: str_(x.bill_date),
+             bill_time: str_(x.bill_time), customer_name: str_(x.customer_name),
+             table_name: str_(x.table_name), source: str_(x.source), order_type: str_(x.order_type),
+             net_amount: num_(x.net_amount), paid_by: ways, bill_status: str_(x.bill_status) };
+  });
+
+  var more = {
+    customers: { new_count: fresh, repeat_count: back, new_bills: newBills,
+                 repeat_bills: repeatBills, walk_in_bills: walkIns,
+                 total: customers.length, top: topOf_(buyers, 'net', 5) },
+    categories: topOf_(cats, 'net', 6),
+    stock: { items: active, low_count: low.length, out_count: out, low: low.slice(0, 6),
+             expiring_count: expiring.length, expiring: expiring.slice(0, 6) },
+    recent_bills: latest,
+    books: null
+  };
+  if (!seesBooks_(ctx.session)) return more;
+
+  /* ---- what it earned, and what is owed either way ---- */
+  var profit = profitFigures_(ctx, range, done, billItems.filter(function (x) {
+    return billIds[str_(x.bill_id)];
+  }), products, returns);
+
+  var bought = 0, entries = 0;
+  var ledger = repo.between(TT.STOCK, 'at', range.from, range.to + ' 23:59:59');
+  for (i = 0; i < ledger.length; i++) {
+    if (str_(ledger[i].ref_type) !== 'PURCHASE' && str_(ledger[i].type) !== 'PURCHASE') continue;
+    if (num_(ledger[i].qty_in) <= 0) continue;
+    entries++;
+    bought = round2_(bought + num_(ledger[i].qty_in) * num_(ledger[i].rate));
+  }
+  var suppliers = repo.readAll(TT.SUPPLIERS);
+  var supplierDue = 0, creditors = [];
+  for (i = 0; i < suppliers.length; i++) {
+    var due = num_(suppliers[i].current_balance);
+    if (due <= 0) continue;
+    supplierDue = round2_(supplierDue + due);
+    creditors.push({ supplier_id: str_(suppliers[i].supplier_id), name: str_(suppliers[i].name), balance: due });
+  }
+  creditors.sort(function (a, b2) { return b2.balance - a.balance; });
+
+  var shiftId = currentShiftId_(ctx);
+  var drawer = null;
+  if (shiftId) {
+    var shift = repo.findOne(TT.SHIFT, 'shift_id', shiftId);
+    drawer = { opened_at: str_(shift.opened_at), opening_cash: num_(shift.opening_cash),
+               expected_cash: drawerShould_(num_(shift.opening_cash),
+                                            computeShiftTotals_(ctx, shiftId, today)) };
+  }
+
+  more.books = {
+    profit: profit,
+    purchases: { value: bought, entries: entries },
+    khata_due: khataDue, khata_customers: owing, debtors: debtors.slice(0, 5),
+    supplier_due: supplierDue, creditors: creditors.slice(0, 5),
+    stock_value: stockValue, drawer: drawer, staff: topOf_(staff, 'net', 6)
+  };
+  return more;
+}
+
 function api_dashboardSummary_(payload, ctx) {
   var range = resolveRange_(payload, ctx);
   var repo = ctx.repo;
@@ -4681,7 +4874,8 @@ function api_dashboardSummary_(payload, ctx) {
   for (var __b = 0; __b < bills.length; __b++) __billIds.push(bills[__b].bill_id);
   var billItems = repo.whereIn(TT.BILL_ITEMS, 'bill_id', __billIds);
 
-  var tally = tallyBills_(bills, range, returnsIn_(ctx, range.from, range.to));
+  var returned = returnsIn_(ctx, range.from, range.to);
+  var tally = tallyBills_(bills, range, returned);
   var totals = tally.totals, trend = tally.trend, bySource = tally.bySource;
   var payMix = tally.payMix, billIds = tally.billIds;
 
@@ -4745,24 +4939,12 @@ function api_dashboardSummary_(payload, ctx) {
   var khataDue = 0;
   for (var o = 0; o < customers.length; o++) khataDue = round2_(khataDue + num_(customers[o].balance_due));
 
-  /* Every day in the window, including the ones that took nothing.
-     Listing only the days that had a sale drew a line that skipped the
-     quiet days, which flatters a bad week and hides a closed Monday -
-     and a shop whose first day it is got a single point, which is not a
-     trend and cannot be drawn. A span longer than a year is left as the
-     days that traded, since nobody reads 400 points as a shape. */
-  var trendSeries = [];
-  var trendSpan = daysBetweenStr_(range.from, range.to);
-  if (trendSpan >= 0 && trendSpan <= 366) {
-    for (var td = 0; td <= trendSpan; td++) {
-      var tday = shiftDateStr_(range.from, td);
-      trendSeries.push({ date: tday, net: trend[tday] || 0 });
-    }
-  } else {
-    trendSeries = Object.keys(trend).sort().map(function (d) {
-      return { date: d, net: trend[d] };
-    });
-  }
+  /* The week that led here, whatever window is on screen: a single day
+     on its own is a point, and a point has no direction. */
+  var week = { from: shiftDateStr_(range.to, -13), to: range.to };
+  var weekTrend = daysBetweenStr_(range.from, range.to) >= 6 ? null
+    : trendOf_(tallyBills_(repo.between(TT.BILLS, 'bill_date', week.from, week.to), week,
+                           returnsIn_(ctx, week.from, week.to)).trend, week);
 
   return ok_({
     range: range,
@@ -4772,7 +4954,8 @@ function api_dashboardSummary_(payload, ctx) {
       gst: formatInr_(totals.gst_liability), discount: formatInr_(totals.discount),
       average: formatInr_(totals.average), khata_due: formatInr_(khataDue)
     },
-    revenue_trend: trendSeries,
+    revenue_trend: trendOf_(trend, range),
+    lead_up: weekTrend,
     by_source: bySource,
     payment_mix: payMix,
     hourly_sales: tally.hourly,
@@ -4787,7 +4970,10 @@ function api_dashboardSummary_(payload, ctx) {
       average: prevTally.totals.average,
       gst_liability: prevTally.totals.gst_liability,
       discount: prevTally.totals.discount,
-      voids: prevTally.totals.voids
+      voids: prevTally.totals.voids,
+      returns: prevTally.totals.returns,
+      hourly: prevTally.hourly,
+      trend: trendOf_(prevTally.trend, prevRange)
     },
     top_items: topItems.slice(0, 10),
     gst: { cgst: totals.cgst, sgst: totals.sgst, igst: totals.igst,
@@ -4795,6 +4981,7 @@ function api_dashboardSummary_(payload, ctx) {
     parking: { hourly_entries: hourly, parked_now: parkedNow, overstay: overstay },
     dining: { table_counts: tableCounts },
     alerts: { low_stock: lowStock, khata_due: khataDue, voids: totals.voids },
+    more: dashboardMore_(ctx, range, bills, billItems, billIds, products, customers, returned),
     access: ctx.access,
     server_time: nowIso_(ctx.now)
   });

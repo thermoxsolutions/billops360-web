@@ -28,13 +28,14 @@ function makeShop() {
   const goods = {};
   for (const [name, price, gst, category, stock] of [
     ['Atta 5 kg', 245, 5, 'Grocery', 40], ['Basmati rice 5 kg', 480, 5, 'Grocery', 25], ['Toor dal 1 kg', 165, 5, 'Grocery', 36],
-    ['Sugar 1 kg', 48, 5, 'Grocery', 80], ['Mustard oil 1 L', 172, 5, 'Grocery', 30], ['Tea 250 g', 135, 5, 'Grocery', 22],
-    ['Milk 500 ml', 30, 0, 'Dairy & bakery', 60], ['Bread', 45, 0, 'Dairy & bakery', 18], ['Butter 100 g', 62, 5, 'Dairy & bakery', 24],
+    ['Sugar 1 kg', 48, 5, 'Grocery', 80], ['Mustard oil 1 L', 172, 5, 'Grocery', 30], ['Tea 250 g', 135, 5, 'Grocery', 9],
+    ['Milk 500 ml', 30, 0, 'Dairy & bakery', 60], ['Bread', 45, 0, 'Dairy & bakery', 6], ['Butter 100 g', 62, 5, 'Dairy & bakery', 0],
     ['Biscuit pack', 20, 5, 'Snacks', 120], ['Namkeen 200 g', 55, 5, 'Snacks', 48], ['Cold drink 750 ml', 40, 18, 'Snacks', 72],
     ['Bath soap', 38, 5, 'Home', 90], ['Detergent 1 kg', 110, 18, 'Home', 34], ['Toothpaste 150 g', 98, 5, 'Home', 40],
     ['Notebook', 50, 0, 'Stationery', 150], ['Ball pen', 10, 5, 'Stationery', 300]]) {
     const r = must('product_save', { name, selling_price: price, mrp: price, purchase_price: Math.round(price * 0.82), gst_rate: gst,
-      category, opening_stock: 900, low_stock_level: 10, unit: 'pcs' }, t);
+      category, opening_stock: 900, low_stock_alert: 20,
+      expiry_date: /Bread|Milk/.test(name) ? new RealDate(RealDate.parse(today) + 6 * 864e5).toISOString().slice(0, 10) : '', unit: 'pcs' }, t);
     goods[name] = { id: (r.product || r).product_id, price, stock };
   }
   const menu = {};
@@ -57,10 +58,15 @@ function makeShop() {
   must('settings_update', { settings: { 'dining.ask_waiter': true, 'dining.table_parts': true } }, t);
 
   const people = [['Priya', '9000000021'], ['Vikram', '9000000022'], ['Farhan', '9000000023'], ['Lakshmi', '9000000024'], ['Gopal', '9000000025']];
+  /* Two wholesalers, one of them not paid in full. */
+  const mills = must('supplier_save', { name: 'Gupta Traders', mobile: '9000000041' }, t);
+  const dairy = must('supplier_save', { name: 'Fresh Dairy Agency', mobile: '9000000042' }, t);
+  const from = [mills, dairy].map((r) => (r.supplier || r).supplier_id);
   const names = Object.keys(goods), dishes = Object.keys(menu);
   for (let day = 30; day >= 1; day--) {
     at(day, 8, 0);
     t = must('login', { email: DEMO.email, password: DEMO.password }).session_token;
+    must('shift_open', { opening_cash: 1000 }, t);
     const weekday = new RealDate(RealDate.parse(today) - day * 864e5).getUTCDay();
     const count = 5 + Math.floor(rnd() * 4) + (weekday === 0 || weekday === 6 ? 4 : 0);
     for (let n = 0; n < count; n++) {
@@ -69,7 +75,7 @@ function makeShop() {
       for (let k = 1 + Math.floor(rnd() * 4); k > 0; k--) items[pick(names)] = 1 + Math.floor(rnd() * 3);
       const total = Object.keys(items).reduce((s, x) => s + goods[x].price * items[x], 0);
       const c = rnd() < 0.3 ? pick(people) : null;
-      const how = rnd() < 0.55 ? 'upi' : rnd() < 0.8 ? 'cash' : 'card';
+      const how = c && total < 700 && rnd() < 0.14 ? 'credit' : rnd() < 0.55 ? 'upi' : rnd() < 0.8 ? 'cash' : 'card';
       must('bill_create', { items: Object.keys(items).map((x) => ({ product_id: goods[x].id, qty: items[x] })),
         customer: c ? { name: c[0], mobile: c[1] } : undefined, payments: { [how]: total } }, t);
     }
@@ -80,7 +86,19 @@ function makeShop() {
         items: Object.keys(plates).map((x) => ({ item_id: menu[x].id, qty: plates[x] })) }, t);
       must('dining_settle', { order_id: o.order_id, split_mode: 'FULL', payments: { cash: 5000 } }, t);
     }
+    at(day, 21, 50);
+    if (day % 3 === 0) must('shift_expense', { expense_head: pick(['Tea and snacks', 'Cleaning', 'Transport', 'Gas cylinder']), expense_amount: 60 + Math.floor(rnd() * 12) * 20 }, t);
+    if (day === 28) must('shift_expense', { expense_head: 'Electricity', expense_amount: 1850 }, t);
+    must('shift_close', { physical_cash: must('shift_current', {}, t).expected_cash }, t);
   }
+  at(6, 11, 0);
+  t = must('login', { email: DEMO.email, password: DEMO.password }).session_token;
+  must('stock_in', { supplier_id: from[0], amount_paid: 6000, items: [['Atta 5 kg', 20], ['Basmati rice 5 kg', 10], ['Toor dal 1 kg', 20]]
+    .map(([x, qty]) => ({ product_id: goods[x].id, qty, rate: Math.round(goods[x].price * 0.82) })) }, t);
+  at(2, 9, 0);
+  must('stock_in', { supplier_id: from[1], amount_paid: 1000, items: [['Milk 500 ml', 60], ['Butter 100 g', 20]]
+    .map(([x, qty]) => ({ product_id: goods[x].id, qty, rate: Math.round(goods[x].price * 0.82) })) }, t);
+  at(1, 23, 0);
   for (const x of names) must('stock_adjust', { product_id: goods[x].id, new_stock: goods[x].stock, reason: 'Counted by hand' }, t);
   clockSkew = 0;
   console.log = say;

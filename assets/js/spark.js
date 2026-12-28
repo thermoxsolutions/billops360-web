@@ -148,7 +148,9 @@ export function propBars(rows, opts = {}) {
   return el('div', { class: 'props' }, list.map((r, i) => {
     const pct = total ? (Number(r.value) / total) * 100 : 0;
     return el('div', { class: 'props__row' }, [
-      el('span', { class: 'props__label', text: r.label }),
+      el('span', { class: 'props__label', title: r.label }, [
+        r.label, r.sub ? el('span', { class: 'props__sub', text: ' ' + r.sub }) : null
+      ].filter(Boolean)),
       el('span', { class: 'props__track' }, [
         el('span', { class: `props__fill props__fill--${(i % 6) + 1}`,
                      style: `width:${pct.toFixed(1)}%` })
@@ -157,6 +159,157 @@ export function propBars(rows, opts = {}) {
       el('span', { class: 'props__pct', text: Math.round(pct) + '%' })
     ]);
   }));
+}
+
+/** A round step for an axis: 1, 2, 2.5 or 5 times a power of ten. */
+function stepFor(top, ticks) {
+  const raw = top / ticks;
+  const unit = Math.pow(10, Math.floor(Math.log10(raw)));
+  const lead = raw / unit;
+  return (lead <= 1 ? 1 : lead <= 2 ? 2 : lead <= 2.5 ? 2.5 : lead <= 5 ? 5 : 10) * unit;
+}
+
+/**
+ * Day by day, with the days before it behind in grey.
+ *
+ * `rows` is [{ label, tip, value, before }]. Point at a day, touch it or
+ * walk along with the arrow keys and it says what that day took. It is
+ * drawn at the size of the box it lands in, and drawn again when that
+ * changes, so nothing is stretched on a phone held sideways.
+ */
+export function trendChart(rows, opts = {}) {
+  const data = (rows || []).map((r) => ({
+    label: String(r.label || ''), tip: String(r.tip || r.label || ''),
+    value: Number(r.value) || 0,
+    before: r.before === undefined || r.before === null ? null : Number(r.before) || 0
+  }));
+  const both = data.some((r) => r.before !== null);
+  if (data.length < 2 || !data.some((r) => r.value || r.before)) {
+    return el('p', { class: 'muted ta-c pad-y', text: opts.empty || tr('Nothing to show yet.') });
+  }
+
+  const H = 210, TOP = 12, FOOT = 24, LEFT = 44, RIGHT = 10;
+  const floor = Math.min(0, ...data.map((r) => Math.min(r.value, r.before || 0)));
+  const peak = Math.max(1, ...data.map((r) => Math.max(r.value, r.before || 0)));
+  const step = stepFor(peak - floor, 3);
+  const hi = Math.ceil(peak / step) * step;
+  const lo = Math.floor(floor / step) * step;
+
+  const tip = el('div', { class: 'trend__tip', style: 'display:none' });
+  const plot = el('div', { class: 'trend__plot', tabindex: '0', role: 'img',
+                           'aria-label': opts.label || tr('Trend') });
+  let at = -1;
+  let geo = null;
+
+  function draw(W) {
+    const x = (i) => LEFT + (i / (data.length - 1)) * (W - LEFT - RIGHT);
+    const y = (v) => TOP + (1 - (v - lo) / (hi - lo)) * (H - TOP - FOOT);
+    geo = { W, x, y };
+    const box = svg('svg', { class: 'trend__svg', width: W, height: H, viewBox: `0 0 ${W} ${H}`,
+                             'aria-hidden': 'true' });
+    for (let v = lo; v <= hi + step / 2; v += step) {
+      box.appendChild(svg('line', { class: v === 0 ? 'trend__base' : 'trend__grid',
+                                    x1: LEFT, x2: W - RIGHT, y1: y(v), y2: y(v) }));
+      const t = svg('text', { class: 'trend__tick', x: LEFT - 8, y: y(v) + 4, 'text-anchor': 'end' });
+      t.textContent = short(v);
+      box.appendChild(t);
+    }
+    const every = Math.max(1, Math.ceil(data.length / Math.max(2, Math.floor((W - LEFT) / 62))));
+    data.forEach((r, i) => {
+      if ((data.length - 1 - i) % every) return;
+      const t = svg('text', { class: 'trend__tick', x: x(i), y: H - 6,
+                              'text-anchor': i === data.length - 1 ? 'end' : 'middle' });
+      t.textContent = r.label;
+      box.appendChild(t);
+    });
+    const line = (pick) => data.map((r, i) => `${x(i).toFixed(1)},${y(pick(r)).toFixed(1)}`).join(' L');
+    if (both) box.appendChild(svg('path', { class: 'trend__before', d: 'M' + line((r) => r.before || 0) }));
+    const mine = line((r) => r.value);
+    box.appendChild(svg('path', { class: 'trend__area',
+                                  d: `M${x(0)},${y(Math.max(0, lo))} L${mine} L${x(data.length - 1)},${y(Math.max(0, lo))} Z` }));
+    box.appendChild(svg('path', { class: 'trend__line', d: 'M' + mine }));
+    const cross = svg('line', { class: 'trend__cross', y1: TOP, y2: H - FOOT, x1: 0, x2: 0 });
+    const dot = svg('circle', { class: 'trend__dot', r: 5, cx: x(data.length - 1), cy: y(data[data.length - 1].value) });
+    box.append(cross, dot);
+    geo.cross = cross; geo.dot = dot;
+    plot.querySelector('svg')?.remove();
+    plot.prepend(box);
+    show(at);
+  }
+
+  function show(i) {
+    at = i;
+    if (!geo) return;
+    const on = i >= 0;
+    const k = on ? i : data.length - 1;
+    geo.dot.setAttribute('cx', geo.x(k));
+    geo.dot.setAttribute('cy', geo.y(data[k].value));
+    geo.cross.style.display = on ? '' : 'none';
+    tip.style.display = on ? '' : 'none';
+    if (!on) return;
+    geo.cross.setAttribute('x1', geo.x(k));
+    geo.cross.setAttribute('x2', geo.x(k));
+    tip.replaceChildren(...[
+      el('b', { text: data[k].tip }),
+      el('span', { text: money(data[k].value) }),
+      data[k].before === null ? null
+        : el('span', { class: 'trend__was', text: `${opts.before || tr('Before')}: ${money(data[k].before)}` })
+    ].filter(Boolean));
+    const half = tip.offsetWidth / 2;
+    tip.style.left = Math.max(half, Math.min(geo.W - half, geo.x(k))) + 'px';
+  }
+
+  const nearest = (ev) => {
+    if (!geo) return;
+    const px = ev.clientX - plot.getBoundingClientRect().left;
+    const i = Math.round(((px - LEFT) / (geo.W - LEFT - RIGHT)) * (data.length - 1));
+    show(Math.max(0, Math.min(data.length - 1, i)));
+  };
+  plot.addEventListener('pointermove', nearest);
+  plot.addEventListener('pointerdown', nearest);
+  plot.addEventListener('pointerleave', () => show(-1));
+  plot.addEventListener('blur', () => show(-1));
+  plot.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
+    ev.preventDefault();
+    const from = at < 0 ? data.length : at;
+    show(Math.max(0, Math.min(data.length - 1, from + (ev.key === 'ArrowLeft' ? -1 : 1))));
+  });
+  plot.appendChild(tip);
+
+  if (typeof ResizeObserver === 'function') {
+    let last = 0;
+    new ResizeObserver((entries) => {
+      const W = Math.round(entries[0].contentRect.width);
+      if (W > 80 && W !== last) { last = W; draw(W); }
+    }).observe(plot);
+  } else setTimeout(() => draw(plot.clientWidth || 600), 0);
+
+  return el('div', { class: 'trend' }, [
+    both ? el('div', { class: 'trend__key' }, [
+      el('span', {}, [el('i', { class: 'trend__swatch' }), opts.now || tr('This period')]),
+      el('span', {}, [el('i', { class: 'trend__swatch trend__swatch--was' }), opts.before || tr('Before')])
+    ]) : null,
+    plot
+  ].filter(Boolean));
+}
+
+/**
+ * One whole in its parts, as a single thin bar with the parts named under it.
+ */
+export function splitBar(parts) {
+  const list = (parts || []).filter((r) => Number(r.value) > 0);
+  if (!list.length) return null;
+  const total = list.reduce((a, r) => a + Number(r.value), 0);
+  return el('div', { class: 'split' }, [
+    el('div', { class: 'split__bar' }, list.map((r, i) => el('span', {
+      class: `props__fill--${i * 2 + 1}`, style: `flex:${Number(r.value) / total} 1 0`, title: `${r.label}: ${r.value}`
+    }))),
+    el('div', { class: 'split__key' }, list.map((r, i) => el('span', {}, [
+      el('i', { class: `split__dot props__fill--${i * 2 + 1}` }),
+      el('b', { text: String(r.value) }), ' ' + r.label
+    ])))
+  ]);
 }
 
 /**
@@ -187,7 +340,9 @@ export function deltaChip(d, againstLabel, goodDown = false) {
   const good = d.kind === 'up' ? !goodDown : goodDown;
   return el('span', { class: `delta delta--${good ? 'good' : 'bad'}` }, [
     el('span', { class: 'delta__arrow', text: d.kind === 'up' ? '\u25B2' : '\u25BC' }),
-    el('span', { text: `${d.pct < 10 ? d.pct.toFixed(1) : Math.round(d.pct)}%` }),
+    /* Past ten times over, a percentage is a row of digits nobody reads. */
+    el('span', { text: d.kind === 'up' && d.pct >= 900 ? `${Math.round(d.pct / 100) + 1}\u00D7`
+      : `${d.pct < 10 ? d.pct.toFixed(1) : Math.round(d.pct)}%` }),
     againstLabel ? el('span', { class: 'delta__vs',
                                 text: tr('vs {p}', { p: againstLabel }) }) : null
   ]);

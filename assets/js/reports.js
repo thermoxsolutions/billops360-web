@@ -21,7 +21,7 @@ import {
 } from './core.js';
 import { icon } from './icons.js';
 import { drawChart } from './charts.js';
-import { sparkline, hourBars, columnChart, propBars, deltaOf, deltaChip } from './spark.js';
+import { sparkline, hourBars, columnChart, propBars, trendChart, splitBar, deltaOf, deltaChip } from './spark.js';
 import { outputButtons, offerOutputs } from './outputs.js';
 import { fromNode, leadColumn } from './papers.js';
 
@@ -89,8 +89,8 @@ function periodChips(onChange, initial = 'TODAY', dates = false) {
  * ==================================================================== */
 
 async function renderDashboard(mount, params, ctx) {
-  const cleanups = [];
   const body = el('div', { class: 'dash' });
+  const stamp = el('span', { class: 'dash__stamp faint' });
 
   /* The comparison is only honest if it is named: "+18%" means nothing
      until the reader knows what it is +18% against, which is why the
@@ -114,31 +114,57 @@ async function renderDashboard(mount, params, ctx) {
   }
 
   function paint(data, live) {
-    for (const fn of cleanups.splice(0)) fn();
     const t = data.totals || {};
     const cmp = data.compare || {};
     const alerts = data.alerts || {};
+    const more = data.more || {};
+    /* Null for anybody who is not to see what the shop earns and owes; the
+       server leaves it out, this only follows. */
+    const books = more.books || null;
+    const stock = more.stock || {};
     const against = controls.against();
 
     clear(body);
+    stamp.textContent = data.server_time
+      ? tr('Updated {t}', { t: String(data.server_time).slice(11, 16) }) : '';
 
     /* ---- what needs attention, before anything else ---- */
     const notes = [];
-    if (Number(alerts.low_stock)) {
-      notes.push(noteRow('box', 'warn',
-        tr('{n} products are low on stock', { n: alerts.low_stock }),
+    const stockLow = Number(alerts.low_stock) || 0;
+    if (stockLow) {
+      notes.push(noteRow('box', 'warn', Number(stock.out_count)
+        ? tr('{n} products are low, {o} of them finished', { n: stockLow, o: stock.out_count })
+        : tr('{n} products are low on stock', { n: stockLow }),
+        tr('View'), () => go('PRODUCTS', { tab: 'lowstock' })));
+    }
+    if (Number(stock.expiring_count)) {
+      notes.push(noteRow('clock', 'warn',
+        tr('{n} products expire within 30 days', { n: stock.expiring_count }),
         tr('View'), () => go('PRODUCTS', { tab: 'lowstock' })));
     }
     if (Number(alerts.khata_due)) {
       notes.push(noteRow('people', 'info',
         tr('{amt} is owed on khata', { amt: money(alerts.khata_due) }),
-        tr('Collect'), () => go('CUSTOMERS')));
+        tr('Collect'), () => go('CUSTOMERS', { dues: '1' })));
     }
     if (notes.length) body.appendChild(el('div', { class: 'notes' }, notes));
 
     /* ---- the headline, and the figures that qualify it ---- */
-    const trend = (data.revenue_trend || []).map((p) => Number(p.net || p.value) || 0);
-    const hero = el('div', { class: 'hero' }, [
+    const days = data.revenue_trend || [];
+    const trend = (days.length > 1 ? days : (data.lead_up || []).slice(-7)).map((p) => Number(p.net) || 0);
+    const minis = [
+      miniStat(tr('Bills'), String(t.bills || 0), deltaOf(t.bills, cmp.bills), against),
+      miniStat(tr('Average bill'), money(t.average), deltaOf(t.average, cmp.average), against),
+      books ? miniStat(tr('Profit'), money(books.profit.net_profit), null, against, false,
+                       tr('after expenses')) : null,
+      books ? miniStat(tr('Expenses'), money(books.profit.expenses), null, against) : null,
+      books ? miniStat(tr('Purchases'), money(books.purchases.value), null, against) : null,
+      miniStat(tr('GST payable'), money(t.gst_liability), deltaOf(t.gst_liability, cmp.gst_liability), against),
+      miniStat(tr('Discount given'), money(t.discount), deltaOf(t.discount, cmp.discount), against, true),
+      miniStat(tr('Returns'), money(t.returns), deltaOf(t.returns, cmp.returns), against, true),
+      miniStat(tr('Void bills'), String(t.voids || 0), deltaOf(t.voids, cmp.voids), against, true)
+    ].filter(Boolean);
+    body.appendChild(el('div', { class: 'hero' }, [
       el('div', { class: 'hero__main' }, [
         el('p', { class: 'hero__label', text: tr('Net sale') }),
         el('p', { class: 'hero__value', text: money(t.net) }),
@@ -150,73 +176,213 @@ async function renderDashboard(mount, params, ctx) {
                   text: tr('{n} bills · average {a}',
                            { n: t.bills || 0, a: money(t.average) }) })
       ]),
-      el('div', { class: 'hero__side' }, [
-        miniStat(tr('Bills'), String(t.bills || 0), deltaOf(t.bills, cmp.bills), against),
-        miniStat(tr('Average bill'), money(t.average), deltaOf(t.average, cmp.average), against),
-        miniStat(tr('GST payable'), money(t.gst_liability),
-                 deltaOf(t.gst_liability, cmp.gst_liability), against),
-        miniStat(tr('Discount given'), money(t.discount),
-                 deltaOf(t.discount, cmp.discount), against, true),
-        miniStat(tr('On khata'), money(alerts.khata_due), null, against),
-        miniStat(tr('Void bills'), String(t.voids || 0),
-                 deltaOf(t.voids, cmp.voids), against, true)
-      ])
-    ]);
-    body.appendChild(hero);
+      el('div', { class: 'hero__side' }, minis)
+    ]));
 
     /* ---- what is happening on the floor this minute ---- */
-    const strip = liveStrip(data, live);
+    const strip = liveStrip(data, live, books);
     if (strip) body.appendChild(strip);
 
+    /* ---- day by day ---- */
+    const short = (d) => fmtDate(d).replace(/[\s-]\d{4}$/, '');
+    const was = (cmp.trend || []).some((d) => Number(d.net) > 0) ? cmp.trend : [];
+    const wide = days.length >= 6;
+    const series = wide
+      ? days.map((d, i) => ({ label: short(d.date), tip: fmtDate(d.date), value: d.net,
+                              before: was[i] ? was[i].net : null }))
+      : (data.lead_up || []).map((d) => ({ label: short(d.date), tip: fmtDate(d.date), value: d.net }));
+    if (series.length > 1) {
+      body.appendChild(panel(wide ? tr('Sales day by day') : tr('Last 14 days'),
+        trendChart(series, { label: tr('Sales day by day'), now: tr('This period'),
+                             before: tr('The period before'), empty: tr('No bills in this period yet.') }),
+        more_(tr('Every day'), () => go('REPORTS', { report: 'report_sales_by_day' }))));
+    }
+
     /* ---- how the day was shaped, and how it was paid for ---- */
-    const row1 = el('div', { class: 'dash__row' });
-    row1.appendChild(panel(tr('Sales by hour'),
-      hourBars(data.hourly_sales, { empty: tr('No bills in this period yet.') })));
-
     const mix = data.payment_mix || {};
-    row1.appendChild(panel(tr('How it was paid'), propBars([
-      { label: tr('Cash'), value: mix.cash },
-      { label: tr('UPI'), value: mix.upi },
-      { label: tr('Card'), value: mix.card },
-      { label: tr('Khata'), value: mix.credit }
-    ], { empty: tr('No payments in this period yet.') })));
-    body.appendChild(row1);
+    row([
+      panel(tr('Sales by hour'), hourBars(data.hourly_sales, { empty: tr('No bills in this period yet.') })),
+      panel(tr('How it was paid'), propBars([
+        { label: tr('Cash'), value: mix.cash },
+        { label: tr('UPI'), value: mix.upi },
+        { label: tr('Card'), value: mix.card },
+        { label: tr('Khata'), value: mix.credit }
+      ], { empty: tr('No payments in this period yet.') }))
+    ]);
 
-    /* ---- where it came from, and what sold ---- */
-    const row2 = el('div', { class: 'dash__row' });
+    /* ---- earned, and owed ---- */
+    if (books) {
+      const p = books.profit;
+      row([
+        panel(tr('Profit and loss'), el('div', {}, [
+          sums([
+            [tr('Sales without tax'), p.sales],
+            [tr('Cost of goods sold'), -p.cogs],
+            [tr('Gross profit'), p.gross_profit, 'sub'],
+            [tr('Expenses'), -p.expenses],
+            [tr('Net profit'), p.net_profit, 'total']
+          ]),
+          Number(p.unknown_cost_lines) ? el('p', { class: 'faint dash__hint',
+            text: tr('{n} sold items have no purchase price, so the real profit is lower. Add it in Products.',
+                     { n: p.unknown_cost_lines }) }) : null
+        ].filter(Boolean)), more_(tr('Full report'), () => go('REPORTS', { report: 'report_profit_loss' }))),
+        panel(tr('Money owed'), el('div', { class: 'owedpair' }, [
+          owed(tr('To collect'), money(books.khata_due),
+            tr('{n} customers on khata', { n: books.khata_customers || 0 }), books.debtors,
+            tr('Nobody owes you anything.'), () => go('CUSTOMERS', { dues: '1' })),
+          owed(tr('To pay'), money(books.supplier_due), tr('to suppliers'), books.creditors,
+            tr('Nothing is owed to a supplier.'),
+            can('suppliers_list') ? () => go('PRODUCTS', { tab: 'suppliers' }) : null)
+        ]))
+      ]);
+    }
 
+    /* ---- what sold ---- */
     const src = data.by_source || {};
     const ot = data.order_types || {};
     const otRows = Object.keys(ot).map((k) => ({
       label: tr(k.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase())),
       value: ot[k]
     }));
-    /* Order type is the finer cut and the one a restaurant actually
-       runs on; the counter split is shown when there is no order type
-       to show, so the panel is never empty for a shop with one counter. */
-    row2.appendChild(panel(otRows.length ? tr('Dine-in, takeaway, delivery') : tr('Where it came from'),
-      propBars(otRows.length ? otRows : [
-        { label: tr('Counter'), value: src.RETAIL },
-        { label: tr('Restaurant'), value: src.DINING },
-        { label: tr('Parking'), value: src.PARKING }
-      ], { empty: tr('No sales in this period yet.') })));
+    /* What was rung up at the counter carries no order type. Left out, a
+       grocery with three parcels read "takeaway 100%". */
+    const typed = otRows.reduce((a, r) => a + (Number(r.value) || 0), 0);
+    const plain = round2((Number(t.billed) || 0) - typed - (Number(src.PARKING) || 0));
+    if (otRows.length && plain > 0) otRows.unshift({ label: tr('Counter'), value: plain });
+    if (otRows.length && Number(src.PARKING) > 0) otRows.push({ label: tr('Parking'), value: src.PARKING });
+    const top = (data.top_items || []).slice(0, 8);
+    const cats = more.categories || [];
+    row([
+      panel(tr('Best sellers'), top.length
+        ? propBars(top.map((i) => ({ label: i.name, sub: '× ' + fmtQty(i.qty), value: Number(i.revenue) || 0 })))
+        : nothing(tr('Nothing sold in this period yet.')),
+        top.length ? more_(tr('All items'), () => go('REPORTS', { report: 'report_item_sales' })) : null),
+      panel(tr('By category'), cats.length
+        ? propBars(cats.map((c) => ({ label: tr(c.name), value: c.net })))
+        : nothing(tr('Nothing sold in this period yet.'))),
+      /* Order type is the finer cut and the one a restaurant actually
+         runs on; the counter split is shown when there is no order type
+         to show, so the panel is never empty for a shop with one counter. */
+      panel(otRows.length ? tr('Dine-in, takeaway, delivery') : tr('Where it came from'),
+        propBars(otRows.length ? otRows : [
+          { label: tr('Counter'), value: src.RETAIL },
+          { label: tr('Restaurant'), value: src.DINING },
+          { label: tr('Parking'), value: src.PARKING }
+        ], { empty: tr('No sales in this period yet.') }))
+    ]);
 
-    const top = (data.top_items || []).slice(0, 6);
-    row2.appendChild(panel(tr('Best sellers'), top.length
-      ? propBars(top.map((i) => ({ label: i.name, value: Number(i.revenue || i.amount || i.net) || 0 })))
-      : el('p', { class: 'muted ta-c pad-y', text: tr('Nothing sold in this period yet.') }),
-      top.length ? el('button', { class: 'btn btn--ghost btn--sm', text: tr('All reports'),
-                                  onClick: () => go('REPORTS') }) : null));
-    body.appendChild(row2);
+    /* ---- the last few bills, and the people behind them ---- */
+    const cust = more.customers || {};
+    const best = cust.top || [];
+    const staff = (books && books.staff) || [];
+    const low = stock.low || [];
+    const ending = stock.expiring || [];
+    const recent = more.recent_bills || [];
+    row([
+      panel(tr('Latest bills'), recent.length
+        ? el('div', { class: 'lines' }, recent.map((b) => line(
+            b.customer_name || (b.table_name ? tr('Table {t}', { t: b.table_name }) : tr('Walk-in')),
+            [b.invoice_no, String(b.bill_time).slice(0, 5),
+             b.bill_status === 'VOID' ? tr('Void')
+               : (b.paid_by || []).map((w) => tr(PAID_BY[w])).join(' + ')].filter(Boolean).join(' · '),
+            money(b.net_amount), b.bill_status === 'VOID' ? 'is-off' : '',
+            can('bill_get') ? () => import('./retail.js').then((m) => m.openBill(b.bill_id)) : null)))
+        : nothing(tr('No bills in this period yet.')),
+        can('bills_list') ? more_(tr('All bills'), () => go('BILLS')) : null),
+      panel(tr('Customers'), el('div', {}, [
+        splitBar([
+          { label: tr('bills from new customers'), value: cust.new_bills },
+          { label: tr('from regulars'), value: cust.repeat_bills },
+          { label: tr('without a name'), value: cust.walk_in_bills }
+        ]) || nothing(tr('No bills in this period yet.')),
+        best.length ? el('div', { class: 'lines' }, best.map((c) => line(c.name || tr('No name'),
+          tr('{n} bills', { n: c.bills }), money(c.net)))) : null
+      ].filter(Boolean)), can('customers_list') ? more_(tr('All customers'), () => go('CUSTOMERS')) : null)
+    ]);
+
+    /* ---- who sold, and what is running out ---- */
+    row([
+      staff.length > 1 ? panel(tr('Staff'), propBars(staff.map((x) => ({
+        label: x.name, sub: tr('{n} bills', { n: x.bills }), value: x.net })))) : null,
+      low.length ? panel(tr('Running out'), el('div', { class: 'lines' }, low.map((x) => line(x.name,
+        tr('Alert at {n}', { n: fmtQty(x.alert_at) }),
+        `${fmtQty(x.stock)} ${x.unit || ''}`.trim(), Number(x.stock) <= 0 ? 'is-bad' : ''))),
+        more_(tr('All low stock'), () => go('PRODUCTS', { tab: 'lowstock' }))) : null,
+      ending.length ? panel(tr('Expiry'), el('div', { class: 'lines' }, ending.map((x) => line(x.name,
+        x.expired ? tr('Expired {d}', { d: fmtDate(x.expiry_date) }) : tr('Expires {d}', { d: fmtDate(x.expiry_date) }),
+        `${fmtQty(x.stock)} ${x.unit || ''}`.trim(), x.expired ? 'is-bad' : '')))) : null
+    ]);
+  }
+
+  const PAID_BY = { CASH: 'Cash', UPI: 'UPI', CARD: 'Card', KHATA: 'Khata' };
+
+  function row(panels) {
+    const on = panels.filter(Boolean);
+    if (on.length) body.appendChild(el('div', { class: `dash__row dash__row--${on.length}` }, on));
+  }
+
+  function more_(label, onClick) {
+    return el('button', { class: 'panel__more', type: 'button', text: label, onClick });
+  }
+
+  function nothing(text) { return el('p', { class: 'muted ta-c pad-y', text }); }
+
+  /** One row of a short list: a name, a word about it, a figure. */
+  function line(name, detail, value, tone = '', onClick = null) {
+    return el(onClick ? 'button' : 'div', {
+      class: `line ${tone}`.trim(), type: onClick ? 'button' : null, onClick
+    }, [
+      el('span', { class: 'line__text' }, [
+        el('span', { class: 'line__name', text: name }),
+        detail ? el('span', { class: 'line__detail', text: detail }) : null
+      ].filter(Boolean)),
+      el('b', { class: 'line__value', text: value })
+    ]);
+  }
+
+  function sums(rows) {
+    return el('div', { class: 'sums' }, rows.map(([label, value, kind]) => el('div', {
+      class: `sums__row${kind ? ` is-${kind}` : ''}${Number(value) < 0 && kind ? ' is-loss' : ''}`
+    }, [el('span', { text: label }), el('b', { text: Number(value) < 0
+      ? '\u2212 ' + money(Math.abs(Number(value))) : money(Math.abs(Number(value) || 0)) })])));
+  }
+
+  function owed(title, amount, words, people, empty, onClick) {
+    const any = people && people.length;
+    return el('div', { class: 'owed' }, [
+      el('div', { class: 'owed__head' }, [
+        el('span', { text: title }), any && onClick ? more_(tr('See all'), onClick) : null
+      ]),
+      el('p', { class: 'owed__sum' }, [el('b', { text: amount }),
+        el('span', { class: 'faint', text: ' ' + (any ? words : '') })]),
+      any ? el('div', { class: 'lines' }, people.map((x) => line(x.name || tr('No name'), '', money(x.balance))))
+        : el('p', { class: 'faint', text: empty })
+    ]);
+  }
+
+  /** The things done all day, one tap from the first screen. */
+  function quickActions() {
+    const all = [
+      hasModule('retail') && can('bill_create') ? ['cart', tr('New bill'), () => go('RETAIL')] : null,
+      hasModule('dining') && can('tables_list') ? ['dining', tr('Tables'), () => go('DINING')] : null,
+      hasModule('parking') && can('parking_entry') ? ['parking', tr('Vehicle in'), () => go('PARKING')] : null,
+      can('stock_in') ? ['box', tr('Add stock'), () => go('PRODUCTS', { open: 'stock_in' })] : null,
+      can('khata_payment') ? ['people', tr('Take khata payment'), () => go('CUSTOMERS', { dues: '1' })] : null,
+      can('shift_current') ? ['clock', tr('Day close'), () => go('SHIFT')] : null
+    ].filter(Boolean);
+    return all.length ? el('div', { class: 'quick' }, all.map(([ico, label, onClick], i) => el('button', {
+      class: 'quick__one' + (i === 0 ? ' is-first' : ''), type: 'button', onClick
+    }, [icon(ico, 18), el('span', { text: label })]))) : null;
   }
 
   /* ---- small pieces ---- */
 
-  function miniStat(label, value, d, against, goodDown = false) {
+  function miniStat(label, value, d, against, goodDown = false, foot = '') {
     return el('div', { class: 'mini' }, [
       el('p', { class: 'mini__label', text: label }),
       el('p', { class: 'mini__value', text: value }),
-      el('div', { class: 'mini__delta' }, [deltaChip(d, '', goodDown)].filter(Boolean))
+      el('div', { class: 'mini__delta' }, [deltaChip(d, '', goodDown),
+        foot ? el('span', { class: 'faint', text: foot }) : null].filter(Boolean))
     ]);
   }
 
@@ -246,7 +412,7 @@ async function renderDashboard(mount, params, ctx) {
    * the owner is standing in, which is why it sits directly under the
    * headline rather than at the bottom with the charts.
    */
-  function liveStrip(data, live) {
+  function liveStrip(data, live, books) {
     const cells = [];
     const tables = (live && live.tables) || [];
     if (tables.length) {
@@ -266,6 +432,13 @@ async function renderDashboard(mount, params, ctx) {
     const overstay = Number((data.parking || {}).overstay) || 0;
     if (parkedNow) cells.push(liveCell(tr('Vehicles inside'), String(parkedNow), ''));
     if (overstay) cells.push(liveCell(tr('Overstaying'), String(overstay), 'warn'));
+
+    if (books && books.drawer) {
+      cells.push(liveCell(tr('Cash in your drawer'), money(books.drawer.expected_cash), ''));
+    }
+    if (books && Number(books.stock_value)) {
+      cells.push(liveCell(tr('Stock at cost'), money(books.stock_value), ''));
+    }
 
     if (!cells.length) return null;
     return el('section', { class: 'live' }, [
@@ -289,10 +462,13 @@ async function renderDashboard(mount, params, ctx) {
        [icon('refresh', 15)])
   ]);
 
-  appendAll(clear(mount), [controls.node, body]);
+  appendAll(clear(mount), [quickActions(), el('div', { class: 'dash__bar' }, [controls.node, stamp]), body]);
   await load();
 
-  return () => { for (const fn of cleanups.splice(0)) fn(); };
+  /* Left open on the counter all day, so it keeps itself up to date while
+     somebody can see it. */
+  const tick = setInterval(() => { if (!document.hidden) load(); }, 90000);
+  return () => clearInterval(tick);
 }
 
 /* ======================================================================

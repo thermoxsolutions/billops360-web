@@ -245,6 +245,21 @@ const RESPONSES = {
     top_items: [{ name: 'Parle-G 100g', qty: 40, amount: 400 }],
     alerts: { low_stock: 1, khata_due: 2300, voids: 1 },
     parking: { parked_now: 4, hourly_entries: [{ hour: 9, count: 3 }] },
+    lead_up: Array.from({ length: 14 }, (_, i) => ({ date: '2026-12-' + String(9 + i).padStart(2, '0'), net: 400 * i })),
+    more: { customers: { new_count: 1, repeat_count: 2, new_bills: 2, repeat_bills: 4, walk_in_bills: 6, total: 9,
+                         top: [{ customer_id: 'C1', name: 'Gopal Verma', bills: 3, net: 900 }] },
+            categories: [{ name: 'Snacks', qty: 40, net: 400 }],
+            stock: { items: 5, low_count: 1, out_count: 1, expiring_count: 1,
+                     low: [{ product_id: 'P1', name: 'Butter 100 g', unit: 'pcs', stock: 0, alert_at: 5 }],
+                     expiring: [{ product_id: 'P2', name: 'Bread', unit: 'pcs', stock: 4, expiry_date: '2026-12-24', expired: false }] },
+            recent_bills: [{ bill_id: 'B1', invoice_no: 'INV/1', bill_date: '2026-12-22', bill_time: '18:20:00',
+                             customer_name: 'Gopal Verma', net_amount: 120, paid_by: ['CASH'], bill_status: 'COMPLETED' }],
+            books: { profit: { sales: 7200, cogs: 5000, gross_profit: 2200, expenses: 300, net_profit: 1900,
+                               margin_pct: 30, unknown_cost_lines: 2, expense_heads: [] },
+                     purchases: { value: 1500, entries: 2 }, khata_due: 2300, khata_customers: 2,
+                     debtors: [{ customer_id: 'C1', name: 'Gopal Verma', balance: 2300 }],
+                     supplier_due: 700, creditors: [{ supplier_id: 'S1', name: 'Gupta Traders', balance: 700 }],
+                     stock_value: 9000, drawer: { expected_cash: 5100, opening_cash: 100 }, staff: [] } },
     access: ACCESS },
   bills_list: { bills: [], totals: { net: 0 } },
   tables_list: { tables: [{ table_id: 'T1', table_name: 'T1', section_name: 'AC',
@@ -521,6 +536,22 @@ console.log('\n=== 3b. signup starts with module selection ===');
         !!doc.querySelector('.app .nav')
           && doc.querySelectorAll('.nav__item').length > 0,
         'nav items: ' + doc.querySelectorAll('.nav__item').length);
+}
+
+console.log('\n=== 4a1. the dashboard ===');
+{
+  window.location.hash = '#/dashboard';
+  window.dispatchEvent(new window.Event('hashchange'));
+  await new Promise((r) => setTimeout(r, 500));
+  const said = (doc.querySelector('.dash') || {}).textContent || '';
+  const heads = Array.from(doc.querySelectorAll('.panel__title')).map((h) => h.textContent).join('|');
+  for (const want of ['Last 14 days', 'Sales by hour', 'How it was paid', 'Profit and loss', 'Money owed', 'Best sellers',
+                      'By category', 'Latest bills', 'Customers', 'Running out', 'Expiry']) {
+    check('the dashboard has ' + want, heads.includes(want), heads);
+  }
+  check('with the figures on it', /1,900/.test(said) && /5,100/.test(said) && /Gupta Traders/.test(said) && /Butter 100 g/.test(said));
+  check('and nothing on it reads undefined or NaN', !/undefined|NaN|null/.test(said), (said.match(/.{20}(undefined|NaN|null).{20}/) || [])[0]);
+  check('the things done all day are one tap away', doc.querySelectorAll('.quick__one').length >= 3);
 }
 
 console.log('\n=== 4a2. signing out and back in ===');

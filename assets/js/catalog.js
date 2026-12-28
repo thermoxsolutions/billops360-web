@@ -289,6 +289,7 @@ async function renderProducts(mount, params, ctx) {
     tabsRow, body
   ]);
   await draw();
+  if (params.open === 'stock_in' && can('stock_in')) stockInDialog(draw);
 
   /* A write made from this screen changes the device's copy, and the screen
      has to be told. Disabling a product used to leave it sitting in the
