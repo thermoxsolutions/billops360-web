@@ -88,7 +88,13 @@ def demo():
 # The portable printer is one product in the shop with three choices. The
 # ids after the # open its page with that choice already made.
 PORTABLE = '/shop/portable-bluetooth-printer-2-inch-58mm-85'
-PLAN2, PLANL = '/shop/tx360-billing-software-2-years-82', '/shop/tx360-billing-software-lifetime-83'
+
+def ways(page, alone, two, life):
+    """Every printer is sold the same three ways: alone, or with TX360 at
+    3,500 more for two years and 5,500 more for life."""
+    return [('Printer only', 'Use it with the billing app you have', alone, page + '#attribute_values=1'),
+            ('With TX360 for 2 years', 'Printer and billing software', two, page + '#attribute_values=2'),
+            ('With TX360 for life', 'Pay once, no renewal', life, page + '#attribute_values=3')]
 
 def prices(rows):
     """What it costs, one line for each way to buy it. The first is the printer."""
@@ -118,17 +124,13 @@ def slide(first, img, alt, title, lead, href, rows):
 TWO, THREE = '/shop/thermal-printer-2-inch-58mm-84', '/shop/thermal-printer-2'
 SLIDES = [slide(True, 'portable-hero.webp', 'ThermoX portable Bluetooth printer printing a bill with a UPI code',
                 'Print bills from your phone, anywhere', 'Portable 2 inch printer. Bluetooth and USB, 58 mm paper, no ink.', PORTABLE,
-                [('Printer only', 'Use it with the billing app you have', '₹2,499', PORTABLE + '#attribute_values=1'),
-                 ('With TX360 for 2 years', 'Printer and billing software', '₹5,999', PORTABLE + '#attribute_values=2'),
-                 ('With TX360 for life', 'Pay once, no renewal', '₹7,999', PORTABLE + '#attribute_values=3')]),
+                ways(PORTABLE, '₹2,499', '₹5,999', '₹7,999')),
           slide(False, 'printer-2-inch.webp', '2 inch 58 mm counter printer', 'A small printer for a small counter',
                 '2 inch counter printer. 58 mm paper, no ink, sits beside the cash box.', TWO,
-                [('Printer', '2 inch counter printer', '₹2,999', TWO), ('Add TX360, 2 years', 'Billing software, bought separately', '₹3,499', PLAN2),
-                 ('Add TX360 for life', 'Bought separately, no renewal', '₹4,999', PLANL)]),
+                ways(TWO, '₹2,999', '₹6,499', '₹8,499')),
           slide(False, 'printer-3-inch.webp', '3 inch 80 mm printer TX101', 'Fast bills for a busy counter',
                 '3 inch printer TX101. 300 mm a second, cuts its own paper.', THREE,
-                [('Printer', '3 inch printer TX101', '₹8,999', THREE), ('Add TX360, 2 years', 'Billing software, bought separately', '₹3,499', PLAN2),
-                 ('Add TX360 for life', 'Bought separately, no renewal', '₹4,999', PLANL)])]
+                ways(THREE, '₹6,999', '₹10,499', '₹12,499'))]
 
 # Odoo's own slideshow. The arrows stand in the margin, clear of the buttons,
 # and leave a phone alone, where a finger does the same.
@@ -167,9 +169,9 @@ printers = section('s_three_columns', 'Columns', GAPS['printers'] + ' o_cc o_cc1
 {printer('printer-2-inch.webp', '2 inch 58 mm thermal printer', '2 inch printer', '₹2,999', 'For kirana shops, chai stalls, medical stores and any small counter.',
          ['58 mm paper', 'Small enough to sit beside the cash box', 'GST bills, kitchen slips and parking slips'],
          '/shop/thermal-printer-2-inch-58mm-84', wa('Hello ThermoX, I want the 2 inch printer (₹2,999). Please tell me more.'))}
-{printer('printer-3-inch.webp', '3 inch 80 mm thermal printer TX101', '3 inch printer TX101', '₹8,999', 'For restaurants, supermarkets and counters with a queue.',
+{printer('printer-3-inch.webp', '3 inch 80 mm thermal printer TX101', '3 inch printer TX101', '₹6,999', 'For restaurants, supermarkets and counters with a queue.',
          ['80 mm paper, 300 mm a second', 'Cuts the paper by itself', 'USB and LAN, and a port that opens the cash drawer'],
-         '/shop/thermal-printer-2', wa('Hello ThermoX, I want the 3 inch printer (₹8,999). Please tell me more.'))}
+         '/shop/thermal-printer-2', wa('Hello ThermoX, I want the 3 inch printer (₹6,999). Please tell me more.'))}
     </div>
   </div>''', anchor('hardware'))
 
