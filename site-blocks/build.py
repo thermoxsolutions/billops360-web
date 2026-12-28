@@ -123,10 +123,10 @@ def slide(first, img, alt, title, lead, href, rows):
 
 TWO, THREE = '/shop/thermal-printer-2-inch-58mm-84', '/shop/thermal-printer-2'
 SLIDES = [slide(True, 'portable-hero.webp', 'ThermoX portable Bluetooth printer printing a bill with a UPI code',
-                'Print bills from your phone, anywhere', 'Portable 2 inch printer. Bluetooth and USB, 58 mm paper, no ink.', PORTABLE,
+                'Print bills from your phone, anywhere', 'Portable 2 inch printer TX103. Bluetooth and USB, 58 mm paper, no ink.', PORTABLE,
                 ways(PORTABLE, '₹2,499', '₹5,999', '₹7,999')),
           slide(False, 'printer-2-inch.webp', '2 inch 58 mm counter printer', 'A small printer for a small counter',
-                '2 inch counter printer. 58 mm paper, no ink, sits beside the cash box.', TWO,
+                '2 inch counter printer TX102. 58 mm paper, no ink, sits beside the cash box.', TWO,
                 ways(TWO, '₹2,999', '₹6,499', '₹8,499')),
           slide(False, 'printer-3-inch.webp', '3 inch 80 mm printer TX101', 'Fast bills for a busy counter',
                 '3 inch printer TX101. 300 mm a second, cuts its own paper.', THREE,
@@ -163,10 +163,10 @@ printers = section('s_three_columns', 'Columns', GAPS['printers'] + ' o_cc o_cc1
     <h2><strong>Printers and machines</strong></h2>
     <p class="lead">All of them print without ink. The only thing you buy again is the paper roll.</p>
     <div class="row g-2 g-lg-4 d-flex align-items-stretch">
-{printer('portable-hero.webp', 'Portable 2 inch Bluetooth printer with a printed bill', 'Portable Bluetooth printer', '₹2,499', 'For delivery, stalls, parking, field work and any counter.',
+{printer('portable-hero.webp', 'Portable 2 inch Bluetooth printer with a printed bill', 'Portable Bluetooth printer TX103', '₹2,499', 'For delivery, stalls, parking, field work and any counter.',
          ['Bluetooth and USB', '58 mm paper, 100 mm a second', 'Battery gauge on top, adapter in the box'],
          PORTABLE, wa('Hello ThermoX, I want the portable Bluetooth printer (₹2,499). Please tell me more.'))}
-{printer('printer-2-inch.webp', '2 inch 58 mm thermal printer', '2 inch printer', '₹2,999', 'For kirana shops, chai stalls, medical stores and any small counter.',
+{printer('printer-2-inch.webp', '2 inch 58 mm thermal printer', '2 inch printer TX102', '₹2,999', 'For kirana shops, chai stalls, medical stores and any small counter.',
          ['58 mm paper', 'Small enough to sit beside the cash box', 'GST bills, kitchen slips and parking slips'],
          '/shop/thermal-printer-2-inch-58mm-84', wa('Hello ThermoX, I want the 2 inch printer (₹2,999). Please tell me more.'))}
 {printer('printer-3-inch.webp', '3 inch 80 mm thermal printer TX101', '3 inch printer TX101', '₹6,999', 'For restaurants, supermarkets and counters with a queue.',

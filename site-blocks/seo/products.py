@@ -113,18 +113,21 @@ item(35, 'Thermal Paper Roll 2 Inch (58mm), Pack of 10', 'Thermal Paper Roll 2 I
   d('2 inch thermal receipt paper rolls for portable printers, handheld POS and billing machines.', ['Pack of 10 rolls', 'Width: 2 inch, for 58mm printers', 'Thermal paper: no ink or ribbon needed']))
 item(2, 'Thermal Printer 3 Inch (80mm) TX101', None, None)
 P[2] = {'name': 'Thermal Printer 3 Inch (80mm) TX101', 'title': 'Thermal Printer 80mm TX101 with Auto Cutter | ThermoX', 'meta': 'ThermoX TX101 80mm thermal printer: 300mm/s, auto cutter, USB, LAN and cash drawer port. Printer only ₹6,999, or with TX360 billing software from ₹10,499.'}
-item(84, None, 'Thermal Printer 58mm 2 Inch for Billing | ThermoX',
-  '2 inch (58mm) thermal printer for shop counters. No ink, only paper rolls. Printer only ₹2,999, or with TX360 billing software for 2 years ₹6,499.')
-item(3, 'Handheld Barcode Scanner', 'Barcode Scanner for Billing, Handheld | ThermoX Solutions',
-  'Handheld barcode scanner for billing counters, ₹2,000. For retail billing, stock and inventory work. Delivered across India by ThermoX Solutions.')
-item(7, 'HC-300 2D Barcode Scanner, USB Wired', 'HC-300 2D Barcode Scanner USB Wired | QR and Barcode', 
-  'ThermoX HC-300 2D wired USB barcode scanner, ₹2,000. Plug and play for shops and supermarkets, over 100 scans per second. Delivered across India.')
-item(4, 'Barcode Label Printer GS2208D (2 Inch)', 'Barcode Label Printer GS2208D 2 Inch | Sticker Printer',
-  'GS2208D 2 inch barcode label printer, ₹8,500. Prints price labels and barcode stickers on label and sticker paper. Delivered across India.')
-item(5, 'Cash Drawer CD-TX Basic, Flip Top', 'Cash Drawer CD-TX Basic, Flip Top Metal | ThermoX',
-  'CD-TX Basic flip top metal cash drawer for billing counters, ₹3,500. Works with thermal printers or opens by hand. Delivered across India.')
-item(6, 'Cash Drawer CD-TX101 with Coin Tray', 'Cash Drawer CD-TX101, 5 Notes 8 Coins | POS Drawer',
-  'CD-TX101 metal cash drawer with 5 note and 8 coin slots, ₹4,000. Opens by itself when the thermal printer prints a bill. Delivered across India.')
+# Model names given by ThermoX: 1xx printers, 2xx scanners, 3xx cash drawers, 4xx label printers.
+item(84, 'Thermal Printer 2 Inch (58mm) TX102', 'Thermal Printer 58mm 2 Inch TX102 | ThermoX',
+  'ThermoX TX102 2 inch (58mm) thermal printer for shop counters. No ink, only paper rolls. Printer only ₹2,999, or with TX360 billing software for 2 years ₹6,499.')
+item(85, 'Portable Bluetooth Printer 2 Inch (58mm) TX103', 'Portable Bluetooth Thermal Printer 58mm TX103 | ThermoX',
+  'ThermoX TX103 portable 2 inch (58mm) Bluetooth printer. Print bills from your phone, no ink. Printer only ₹2,499, or with TX360 billing software from ₹5,999.')
+item(3, 'Handheld Barcode Scanner TX201', 'Barcode Scanner for Billing, Handheld TX201 | ThermoX',
+  'TX201 handheld barcode scanner for billing counters, ₹2,000. For retail billing, stock and inventory work. Delivered across India by ThermoX Solutions.')
+item(7, '2D Barcode Scanner TX202, USB Wired (HC-300)', '2D Barcode Scanner TX202 USB Wired | QR and Barcode',
+  'ThermoX TX202 (HC-300) 2D wired USB barcode scanner, ₹2,000. Plug and play for shops and supermarkets, over 100 scans per second. Delivered across India.')
+item(4, 'Barcode Label Printer 2 Inch TX401 (GS2208D)', 'Barcode Label Printer 2 Inch TX401 | Sticker Printer',
+  'TX401 (GS2208D) 2 inch barcode label printer, ₹8,500. Prints price labels and barcode stickers on label and sticker paper. Delivered across India.')
+item(5, 'Cash Drawer TX301, Flip Top', 'Cash Drawer TX301, Flip Top Metal | ThermoX',
+  'ThermoX TX301 flip top metal cash drawer for billing counters, ₹3,500. Works with thermal printers or opens by hand. Delivered across India.')
+item(6, 'Cash Drawer TX302 with Coin Tray', 'Cash Drawer TX302, 5 Notes 8 Coins | POS Drawer',
+  'ThermoX TX302 metal cash drawer with 5 note and 8 coin slots, ₹4,000. Opens by itself when the thermal printer prints a bill. Delivered across India.')
 for i, t, pr, m in ((80, '1 Month', '499', 'Try it on your own shop for a month.'), (81, '1 Year', '1,999', 'One payment for a full year.'), (82, '2 Years', '3,499', 'One payment for two years.'), (83, 'Lifetime', '4,999', 'Pay once, no yearly fee.')):
     item(i, None, 'TX360 Billing Software %s ₹%s | GST Billing App' % (t, pr),
       'TX360 billing software for shops, restaurants and parking, ₹%s. %s GST bills, stock, reports, works on phone and computer.' % (pr, m))

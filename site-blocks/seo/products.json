@@ -203,33 +203,39 @@
   "meta": "ThermoX TX101 80mm thermal printer: 300mm/s, auto cutter, USB, LAN and cash drawer port. Printer only ₹6,999, or with TX360 billing software from ₹10,499."
  },
  "84": {
-  "title": "Thermal Printer 58mm 2 Inch for Billing | ThermoX",
-  "meta": "2 inch (58mm) thermal printer for shop counters. No ink, only paper rolls. Printer only ₹2,999, or with TX360 billing software for 2 years ₹6,499."
+  "title": "Thermal Printer 58mm 2 Inch TX102 | ThermoX",
+  "meta": "ThermoX TX102 2 inch (58mm) thermal printer for shop counters. No ink, only paper rolls. Printer only ₹2,999, or with TX360 billing software for 2 years ₹6,499.",
+  "name": "Thermal Printer 2 Inch (58mm) TX102"
+ },
+ "85": {
+  "title": "Portable Bluetooth Thermal Printer 58mm TX103 | ThermoX",
+  "meta": "ThermoX TX103 portable 2 inch (58mm) Bluetooth printer. Print bills from your phone, no ink. Printer only ₹2,499, or with TX360 billing software from ₹5,999.",
+  "name": "Portable Bluetooth Printer 2 Inch (58mm) TX103"
  },
  "3": {
-  "title": "Barcode Scanner for Billing, Handheld | ThermoX Solutions",
-  "meta": "Handheld barcode scanner for billing counters, ₹2,000. For retail billing, stock and inventory work. Delivered across India by ThermoX Solutions.",
-  "name": "Handheld Barcode Scanner"
+  "title": "Barcode Scanner for Billing, Handheld TX201 | ThermoX",
+  "meta": "TX201 handheld barcode scanner for billing counters, ₹2,000. For retail billing, stock and inventory work. Delivered across India by ThermoX Solutions.",
+  "name": "Handheld Barcode Scanner TX201"
  },
  "7": {
-  "title": "HC-300 2D Barcode Scanner USB Wired | QR and Barcode",
-  "meta": "ThermoX HC-300 2D wired USB barcode scanner, ₹2,000. Plug and play for shops and supermarkets, over 100 scans per second. Delivered across India.",
-  "name": "HC-300 2D Barcode Scanner, USB Wired"
+  "title": "2D Barcode Scanner TX202 USB Wired | QR and Barcode",
+  "meta": "ThermoX TX202 (HC-300) 2D wired USB barcode scanner, ₹2,000. Plug and play for shops and supermarkets, over 100 scans per second. Delivered across India.",
+  "name": "2D Barcode Scanner TX202, USB Wired (HC-300)"
  },
  "4": {
-  "title": "Barcode Label Printer GS2208D 2 Inch | Sticker Printer",
-  "meta": "GS2208D 2 inch barcode label printer, ₹8,500. Prints price labels and barcode stickers on label and sticker paper. Delivered across India.",
-  "name": "Barcode Label Printer GS2208D (2 Inch)"
+  "title": "Barcode Label Printer 2 Inch TX401 | Sticker Printer",
+  "meta": "TX401 (GS2208D) 2 inch barcode label printer, ₹8,500. Prints price labels and barcode stickers on label and sticker paper. Delivered across India.",
+  "name": "Barcode Label Printer 2 Inch TX401 (GS2208D)"
  },
  "5": {
-  "title": "Cash Drawer CD-TX Basic, Flip Top Metal | ThermoX",
-  "meta": "CD-TX Basic flip top metal cash drawer for billing counters, ₹3,500. Works with thermal printers or opens by hand. Delivered across India.",
-  "name": "Cash Drawer CD-TX Basic, Flip Top"
+  "title": "Cash Drawer TX301, Flip Top Metal | ThermoX",
+  "meta": "ThermoX TX301 flip top metal cash drawer for billing counters, ₹3,500. Works with thermal printers or opens by hand. Delivered across India.",
+  "name": "Cash Drawer TX301, Flip Top"
  },
  "6": {
-  "title": "Cash Drawer CD-TX101, 5 Notes 8 Coins | POS Drawer",
-  "meta": "CD-TX101 metal cash drawer with 5 note and 8 coin slots, ₹4,000. Opens by itself when the thermal printer prints a bill. Delivered across India.",
-  "name": "Cash Drawer CD-TX101 with Coin Tray"
+  "title": "Cash Drawer TX302, 5 Notes 8 Coins | POS Drawer",
+  "meta": "ThermoX TX302 metal cash drawer with 5 note and 8 coin slots, ₹4,000. Opens by itself when the thermal printer prints a bill. Delivered across India.",
+  "name": "Cash Drawer TX302 with Coin Tray"
  },
  "80": {
   "title": "TX360 Billing Software 1 Month ₹499 | GST Billing App",
