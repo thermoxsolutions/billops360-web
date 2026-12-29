@@ -10,7 +10,7 @@ import { t as tr } from './i18n.js';
 import * as localdb from './localdb.js';
 import { refresh as syncRefresh } from './sync.js';
 import { registerView, shortcut } from './app.js';
-import { can, setting } from './store.js';
+import { can, settingBool } from './store.js';
 import {
   appendAll, el, clear, input, select, textarea, field, table, money, qty as fmtQty,
   badge, toastOk, toastErr, modal, emptyState, spinner, debounce, round2,
@@ -377,12 +377,15 @@ function productDialog(existing, onSave) {
                        value: p.cess_rate || '' });
   const inclusive = el('input', { type: 'checkbox' });
   inclusive.checked = p.tax_inclusive === true || p.tax_inclusive === 'true'
-    || (!existing && String(setting('tax.price_includes_tax', 'false')) === 'true');
+    || (!existing && settingBool('tax.inclusive_default', false));
   const opening = input({ type: 'number', step: '0.001', class: 'input input--num',
                           value: existing ? '' : '0' });
   const lowAlert = input({ type: 'number', step: '0.001', class: 'input input--num',
                            value: p.low_stock_alert || '' });
   const notes = textarea({ value: p.notes || '' });
+  const tracks = settingBool('stock.track_batches', false);
+  const batchNo = input({ value: p.batch_no || '', maxlength: 40 });
+  const expiry = input({ type: 'date', value: String(p.expiry_date || '').slice(0, 10) });
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
 
   const body = el('div', {}, [
@@ -409,6 +412,10 @@ function productDialog(existing, onSave) {
       existing ? el('span') : field(tr('Opening stock'), opening),
       field(tr('Low stock alert'), lowAlert, { hint: tr('Warn at this level or below') })
     ]),
+    tracks ? el('div', { class: 'field-row' }, [
+      field(tr('Batch number'), batchNo),
+      field(tr('Expiry date'), expiry, { hint: tr('Both print on the bill. Stock in changes them to the new batch.') })
+    ]) : null,
     field(tr('Notes'), notes)
   ]);
 
@@ -457,6 +464,10 @@ function productDialog(existing, onSave) {
         notes: notes.value.trim(),
         is_active: true
       };
+      if (tracks) {
+        payload.batch_no = batchNo.value.trim();
+        payload.expiry_date = expiry.value;
+      }
       if (!existing) payload.opening_stock = Number(opening.value) || 0;
       try {
         const res = await api.request('product_save', payload);
@@ -552,6 +563,7 @@ function showErr(node, message) {
 
 function stockInDialog(onSave) {
   const rows = [];
+  const tracks = settingBool('stock.track_batches', false);
   const rowsBox = el('div', { class: 'stack--tight' });
   const supplier = select([{ value: '', label: tr('Supplier (optional)') }]);
   const paid = input({ type: 'number', step: '0.01', class: 'input input--num', value: '' });
@@ -592,12 +604,17 @@ function stockInDialog(onSave) {
     });
     [qtyIn, rateIn].forEach((n) => n.addEventListener('input', recalc));
 
-    const entry = { product: productSel, qty: qtyIn, rate: rateIn };
+    const batchIn = input({ placeholder: tr('Batch number'), maxlength: 40 });
+    const expiryIn = input({ type: 'date', title: tr('Expiry date'), 'aria-label': tr('Expiry date') });
+
+    const entry = { product: productSel, qty: qtyIn, rate: rateIn, batch: batchIn, expiry: expiryIn };
     rows.push(entry);
     const node = el('div', { class: 'row row--tight' }, [
       el('div', { style: 'flex:2 1 200px' }, [productSel]),
       el('div', { style: 'flex:0 0 90px' }, [qtyIn]),
       el('div', { style: 'flex:0 0 110px' }, [rateIn]),
+      tracks ? el('div', { style: 'flex:1 1 120px' }, [batchIn]) : null,
+      tracks ? el('label', { class: 'faint', style: 'flex:1 1 150px' }, [tr('Expiry date'), expiryIn]) : null,
       el('button', { class: 'btn btn--quiet btn--sm', text: '\u00D7', type: 'button',
                      onClick: () => {
                        const i = rows.indexOf(entry);
@@ -632,7 +649,9 @@ function stockInDialog(onSave) {
             .map((r) => ({
               product_id: r.product.value,
               qty: Number(r.qty.value),
-              rate: Number(r.rate.value) || 0
+              rate: Number(r.rate.value) || 0,
+              batch_no: tracks ? r.batch.value.trim() : '',
+              expiry_date: tracks ? r.expiry.value : ''
             }));
           if (!items.length) { showErr(error, tr('Add at least one item.')); return; }
           try {

@@ -22,12 +22,13 @@ import {
 } from './store.js';
 import {
   appendAll, el, clear, input, select, field, table, money, qty as fmtQty, round2,
-  badge, toastOk, toastErr, toastWarn, modal, confirmBox, pinBox,
+  badge, toast, toastOk, toastErr, toastWarn, modal, confirmBox, pinBox,
   emptyState, spinner, debounce, normalizeMobile, prettyMobile,
-  fmtDateTime, todayStr, takeFocus, isTouch, download
+  fmtDate, fmtDateTime, todayStr, takeFocus, isTouch, download
 } from './core.js';
 import { icon } from './icons.js';
-import { openPrint } from './print.js';
+import { openPrint, DUPLICATE } from './print.js';
+import { shareBill } from './share-bill.js';
 import { onGun, scanOnce, scanSupported } from './scan.js';
 import { billLines, returnDialog } from './returns.js';
 import { stepper, itemTile, applyTillView, viewToggle, cartSheet } from './till.js';
@@ -274,6 +275,25 @@ async function renderPos(mount) {
     }
     addToCart(p);
     drawCart();
+    warnOnce(p, stock);
+  }
+
+  /* Said once for an item, not at every tap of it. */
+  const warned = new Set();
+  function warnOnce(p, stock) {
+    if (warned.has(p.product_id)) return;
+    const ends = String(p.expiry_date || '').slice(0, 10);
+    if (settingBool('stock.track_batches', false) && ends && ends < todayStr()) {
+      warned.add(p.product_id);
+      toastErr(tr('{name} expired on {date}.', { name: p.name, date: fmtDate(ends) }));
+      return;
+    }
+    const low = Number(p.low_stock_alert) || 0;
+    const left = round2(stock - onBill(p.product_id));
+    if (settingBool('pos.low_stock_warn', true) && Number.isFinite(stock) && low > 0 && left <= low && left > 0) {
+      warned.add(p.product_id);
+      toastWarn(tr('Only {n} of {name} left.', { n: fmtQty(left), name: p.name }));
+    }
   }
 
   function takeOne(p) {
@@ -1018,7 +1038,8 @@ function paymentDialog(totals, onDone, onRestore) {
             onDone({});                       /* clears the cart right away */
             const result = await pending;
             saving();
-            toastOk(tr('Bill created: {no}', { no: (result.bill && (result.bill.invoice_no || result.bill.bill_no)) || '' }));
+            toast(tr('Bill created: {no}', { no: (result.bill && (result.bill.invoice_no || result.bill.bill_no)) || '' }),
+                  'ok', 8000, result.print ? { label: 'WhatsApp', onClick: () => shareBill(result) } : null);
             onDone(result);                   /* prints once it has landed */
             return;
           } catch (err) {
@@ -1057,6 +1078,9 @@ function paymentDialog(totals, onDone, onRestore) {
     ]
   });
 
+  /* The way this shop is usually paid, already chosen. */
+  const usual = setting('pos.default_payment', 'CASH');
+  if (usual === 'UPI' || usual === 'CARD') setMode(usual);
   paintQuick();
   recalc();
   /* The keyboard no longer opens by itself. On a phone it used to
@@ -1252,7 +1276,10 @@ async function openBill(billId, onChange) {
     body.appendChild(el('div', { class: 'chips mt-3' },
       [['58mm', tr('58 mm')], ['80mm', tr('80 mm')], ['A4', tr('A4 sheet')]].map(([size, label]) =>
         el('button', { class: 'chip', type: 'button', text: label,
-                       onClick: () => openPrint(data, { size, drawer: false }) }))));
+                       onClick: () => openPrint(data, { size, copies: 1, drawer: false }) }))
+        .concat(el('button', { class: 'chip', type: 'button', text: tr('Duplicate copy'),
+                               onClick: () => openPrint(data, { copy: DUPLICATE, drawer: false }) }))));
+    actions.unshift({ label: 'WhatsApp', class: 'btn--ghost', onClick: () => shareBill(data) });
   }
 
   if (bill.bill_status === 'COMPLETED' && can('sales_return_create')

@@ -479,6 +479,40 @@ console.log('\n=== the preview, the printer and the page say the same ===');
   check('and it is, where the bill is drawn', inHindi.some((l) => l.includes(HI.TOTAL)));
 }
 
+console.log('\n=== copies, who made it, batch and expiry ===');
+{
+  const lay = await import(`${jsDir}/bill-layout.js`);
+  const b = JSON.parse(JSON.stringify(BILL));
+  b.bill.user_name = 'Calmzone Owner';
+  Object.assign(b.items[0], { batch_no: 'PX-12', expiry_date: '2027-06-30' });
+  const lines = (r, size) => lay.linesOf(lay.layoutBill(r, size)).join('\n');
+  check('the name of who made the bill stays off it', ['58mm', '80mm'].every((z) => !lines(b, z).includes('Calmzone Owner'))
+    && !print.invoiceA4Html(b).includes('Calmzone Owner'));
+  b.print.show_biller = true;
+  check('and says what it is where it is asked for', ['58mm', '80mm'].every((z) => lines(b, z).includes('Billed by Calmzone Owner')));
+  check('no batch until the shop tracks it', !lines(b, '58mm').includes('PX-12'));
+  b.print.columns = Object.assign({}, b.print.columns, { batch: true });
+  for (const d of ['CLASSIC', 'COMPACT', 'DETAILED', 'ELEGANT']) {
+    check(`${d}: batch and expiry are on both rolls`, ['58mm', '80mm'].every((z) => {
+      const t = lay.linesOf(lay.layoutBill(b, z, { design: d }));
+      return /Batch PX-12/.test(t.join('\n')) && /30 Jun 2027/.test(t.join('\n').replace(/\s+/g, ' ')) && t.every((l) => l.length <= (z === '58mm' ? 32 : 48));
+    }));
+  }
+  check('and on the A4 sheet', /Batch PX-12/.test(print.invoiceA4Html(b)));
+  check('one copy unless asked', print.copiesOf(b).length === 1 && print.copiesOf(b)[0] === b);
+  b.print.copies = 2;
+  const two = print.copiesOf(b);
+  check('two when asked, each with its name', two.length === 2 && lines(two[0], '58mm').includes('ORIGINAL') && lines(two[1], '58mm').includes('DUPLICATE COPY'));
+  check('never more than three', print.copiesOf(b, 99).length === 3);
+  const kept = JSON.stringify(b);
+  print.copiesOf(b, 3);
+  check('the bill itself is left alone', JSON.stringify(b) === kept);
+  const share = await import(`${jsDir}/share-bill.js`);
+  const said = share.billMessage(b);
+  check('the WhatsApp message carries the shop, the number and the total', said.includes(b.print.business.name)
+    && said.includes(b.bill.invoice_no) && /1,234\.50/.test(said) && !/undefined|NaN/.test(said), said);
+}
+
 console.log('');
 console.log('==========================================');
 console.log(`  PRINT: PASSED ${pass}  FAILED ${fail}`);

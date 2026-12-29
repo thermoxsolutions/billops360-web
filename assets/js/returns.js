@@ -15,7 +15,7 @@ import { can, canWrite, settingBool, store, whyNot } from './store.js';
 import {
   appendAll, el, clear, input, field, table, money, qty as fmtQty, round2, badge,
   toastOk, toastErr, toastWarn, modal, pinBox, emptyState, spinner, debounce,
-  prettyMobile, fmtDateTime, todayStr
+  prettyMobile, fmtDate, fmtDateTime, todayStr
 } from './core.js';
 import { icon } from './icons.js';
 import { openPrint } from './print.js';
@@ -123,6 +123,8 @@ export function billLines(items, taxed) {
       el('span', { class: 'faint', text: [
         `${fmtQty(i.qty)} ${i.unit || ''} \u00D7 ${money(i.rate)}`.replace(/\s+/g, ' '),
         taxed && Number(i.gst_rate) ? `${tr('GST')} ${Number(i.gst_rate)}%` : '',
+        settingBool('stock.track_batches', false) && i.batch_no ? `${tr('Batch')} ${i.batch_no}` : '',
+        settingBool('stock.track_batches', false) && i.expiry_date ? `${tr('Exp')} ${fmtDate(i.expiry_date)}` : '',
         Number(i.returned_qty) ? tr('{n} returned', { n: fmtQty(i.returned_qty) }) : ''
       ].filter(Boolean).join(' \u00B7 ') })
     ]),

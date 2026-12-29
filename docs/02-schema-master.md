@@ -32,7 +32,7 @@ clock only. `JSON` = stringified JSON object. Empty cell = not set.
 | 16 | `plan_code` | TEXT | FK → `Plan_Config.plan_code`, `FREE_TRIAL` at signup |
 | 17 | `modules_json` | JSON | `{"retail":true,"dining":true,"parking":true,"whatsapp_api":false,"claude_reports":true}` |
 | 18 | `trial_start_at` | ISO | Server clock at provisioning |
-| 19 | `trial_end_at` | ISO | `trial_start_at + 30 days` |
+| 19 | `trial_end_at` | ISO | `trial_start_at + 7 days` |
 | 20 | `paid_until_at` | ISO | Set by token redemption / payment adapter |
 | 21 | `bill_credits` | NUMBER | Remaining billable documents; `-1` = unlimited |
 | 22 | `wa_credits` | NUMBER | Remaining Cloud API messages |

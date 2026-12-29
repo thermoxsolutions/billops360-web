@@ -11,7 +11,7 @@ import { onOldAddress, newAddressOpen } from './moving.js';
 import { t as tr, LANGS, getLang, setLang, onLangChange } from './i18n.js';
 import { api, onApi } from './api.js';
 import {
-  store, loadSession, setSession, clearSession, isLoggedIn, setSettings,
+  store, takeConsole, hasConsole, loadSession, setSession, clearSession, isLoggedIn, setSettings,
   setAccess, setFlag, can, whyNot, hasModule, prefs, setPref, subscribe, worksOn
 } from './store.js';
 import {
@@ -330,7 +330,7 @@ function navDefs() {
   add('STAFF', tr('Staff'), 'people', can('staff_list'), '', true);
   add('WHATSAPP', tr('WhatsApp'), 'chat', can('wa_logs_list'), '', true);
 
-  add('ADMIN', tr('Super Admin'), 'shield', store.state.is_super_admin, 'Platform');
+  add('ADMIN', tr('Super Admin'), 'shield', store.state.is_super_admin && !store.tenant, 'Platform');
   return list;
 }
 
@@ -411,6 +411,14 @@ function updateNavChrome() {
 
 function accessBanner() {
   const access = store.access;
+  if (store.state.is_super_admin && store.tenant) {
+    return el('div', { class: 'banner banner--warn' }, [
+      el('span', { class: 'banner__text', text: tr('Support View of {name}. You can look at everything and change nothing.',
+                                                   { name: store.tenant.business_name || '' }) }),
+      hasConsole() ? el('button', { class: 'btn btn--sm btn--primary', text: tr('Back to admin'),
+                                    onClick: () => backToConsole() }) : null
+    ]);
+  }
   if (!access || store.state.is_super_admin) return null;
 
   if (access.code === 'SUSPENDED') {
@@ -770,6 +778,26 @@ async function sameShopOnly() {
     if (came && came.tenant && came.tenant.tenant_id === now) await localdb.put('settings', came);
   }
   if (now && before !== now) ls.set(LOCAL_FOR, now);
+}
+
+/** Into a shop from the console, or back out: nothing of one is left for the other. */
+export async function changeShop(session, landing) {
+  setSession(session);
+  setSettings({});
+  await Promise.all([localdb.clearAll(), api.cache.clearAll(), photos.clearLocal()]
+    .map((p) => p.catch(() => {})));
+  ls.set(LOCAL_FOR, (session.tenant && session.tenant.tenant_id) || '');
+  if (session.tenant) await loadSettings();
+  shell = null;
+  window.history.replaceState(null, '', `${location.pathname}${location.search}#/${landing.toLowerCase()}`);
+  await showApp();
+  if (session.tenant) warmCache();
+}
+
+async function backToConsole() {
+  const was = takeConsole();
+  if (!was) return;
+  await changeShop(was, 'ADMIN');
 }
 
 function startFresh() {

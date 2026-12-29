@@ -9,7 +9,7 @@
  *************************************************************************/
 
 import {
-  qty as fmtQty, fmtDateTime, escapeHtml, prettyMobile, toast, toastErr, toastOk, isTouch, hsnRows
+  qty as fmtQty, fmtDate, fmtDateTime, escapeHtml, prettyMobile, toast, toastErr, toastOk, isTouch, hsnRows
 } from './core.js';
 import { t as tr } from './i18n.js';
 import { prefs, setPref, setting } from './store.js';
@@ -215,6 +215,13 @@ export function invoiceA4Html(result, themeName) {
 
   const money2 = (v) => Number(v || 0).toFixed(2);
 
+  const batchOf = (it) => {
+    if (!(meta.columns && meta.columns.batch === true)) return '';
+    const bits = [it.batch_no ? `${tr('Batch')} ${it.batch_no}` : '',
+                  it.expiry_date ? `${tr('Exp')} ${fmtDate(it.expiry_date)}` : ''].filter(Boolean).join(', ');
+    return bits ? `<div class="muted small">${escapeHtml(bits)}</div>` : '';
+  };
+
   const rows = items.map((it, i) => {
     const amt = Number(it.line_total !== undefined ? it.line_total
                  : (it.net_amount !== undefined ? it.net_amount : 0));
@@ -223,7 +230,7 @@ export function invoiceA4Html(result, themeName) {
     const half = rate / 2;
     return `<tr>
       <td class="n">${i + 1}</td>
-      <td>${escapeHtml(it.name || '')}</td>
+      <td>${escapeHtml(it.name || '')}${batchOf(it)}</td>
       <td class="n">${escapeHtml(it.hsn_code || '')}</td>
       <td class="n">${fmtQty(it.qty)} ${escapeHtml(it.unit || '')}</td>
       <td class="n">${money2(it.rate)}</td>
@@ -249,10 +256,12 @@ export function invoiceA4Html(result, themeName) {
   }).join('');
 
   const payments = [];
-  if (Number(bill.cash_amount)) payments.push(`${tr('Cash')} ${money2(bill.cash_amount)}`);
-  if (Number(bill.upi_amount)) payments.push(`${tr('UPI')} ${money2(bill.upi_amount)}`);
-  if (Number(bill.card_amount)) payments.push(`${tr('Card')} ${money2(bill.card_amount)}`);
-  if (Number(bill.credit_amount)) payments.push(`${tr('Credit')} ${money2(bill.credit_amount)}`);
+  /* Named as the bill keeps them. The sheet asked for names no bill has,
+     so it never said how it was paid. */
+  for (const [label, value] of [['Cash', bill.paid_cash], ['UPI', bill.paid_upi],
+                                ['Card', bill.paid_card], ['Credit', bill.paid_credit]]) {
+    if (Number(value)) payments.push(`${tr(label)} ${money2(value)}`);
+  }
 
   const cols = inter ? 9 : 11;
 
@@ -318,6 +327,8 @@ export function invoiceA4Html(result, themeName) {
       <div><span class="muted">${escapeHtml(tr('Date'))}</span>
            ${escapeHtml(fmtDateTime(bill.created_at))}</div>
       ${bill.table_name ? `<div><span class="muted">${escapeHtml(tr('Table'))}</span> ${escapeHtml(bill.table_name)}</div>` : ''}
+      ${meta.show_biller && bill.user_name ? `<div><span class="muted">${escapeHtml(tr('Billed by'))}</span> ${escapeHtml(bill.user_name)}</div>` : ''}
+      ${meta.copy_label ? `<div class="b">${escapeHtml(tr(meta.copy_label))}</div>` : ''}
     </div>
   </div>
 
@@ -730,10 +741,77 @@ export function sendSheet(doc, size) {
 
 export function printPagesA4(canvases, title) { return printPages(canvases, title); }
 
+/* ---- more than one paper for one bill ---- */
+
+const COPY_NAMES = ['ORIGINAL', 'DUPLICATE COPY', 'TRIPLICATE COPY'];
+export const DUPLICATE = COPY_NAMES[1];
+
+function named(result, label) {
+  return Object.assign({}, result, { print: Object.assign({}, result.print, { copy_label: label }) });
+}
+
+/** The papers this bill goes out on, each with its own name at the top. */
+export function copiesOf(result, copies) {
+  const asked = copies === undefined ? (result.print && result.print.copies) : copies;
+  const n = Math.min(COPY_NAMES.length, Math.max(1, Math.floor(Number(asked) || 1)));
+  return n === 1 ? [result] : COPY_NAMES.slice(0, n).map((label) => named(result, label));
+}
+
+/* One picture with the copies one under the other and a line to tear at:
+   a print dialog, or a printer built into the device, takes one job. */
+function under(canvases) {
+  if (canvases.length === 1) return canvases[0];
+  const gap = 56;
+  const sheet = document.createElement('canvas');
+  sheet.width = canvases[0].width;
+  sheet.height = canvases.reduce((h, c) => h + c.height, gap * (canvases.length - 1));
+  const g = sheet.getContext('2d');
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, sheet.width, sheet.height);
+  g.fillStyle = '#000';
+  let at = 0;
+  canvases.forEach((c, i) => {
+    if (i) {
+      for (let x = 0; x < sheet.width; x += 16) g.fillRect(x, at + gap / 2, 8, 2);
+      at += gap;
+    }
+    g.drawImage(c, 0, at);
+    at += c.height;
+  });
+  return sheet;
+}
+
+/* As characters each copy is cut off by itself. All or nothing: half a
+   bill as letters and half as a picture is two jobs again. */
+function oneAfterAnother(texts) {
+  if (texts.some((t) => t === null || t === undefined)) return null;
+  const out = new Uint8Array(texts.reduce((n, t) => n + t.length, 0));
+  let at = 0;
+  for (const t of texts) { out.set(t, at); at += t.length; }
+  return out;
+}
+
+/* Several pages of the same kind as one, each starting on its own sheet. */
+function asOnePage(pages) {
+  if (pages.length === 1) return pages[0];
+  const inside = (html) => html.slice(html.indexOf('>', html.indexOf('<body')) + 1, html.lastIndexOf('</body>'));
+  const rest = pages.slice(1).map((p) => `<div style="break-before:page;page-break-before:always">${inside(p)}</div>`);
+  const end = pages[0].lastIndexOf('</body>');
+  return pages[0].slice(0, end) + rest.join('') + pages[0].slice(end);
+}
+
+/** The bill as a picture, for sending rather than printing. */
+export function billPicture(result) {
+  const canvas = billCanvas(result, '80mm', { design: pickDesign('', result, '80mm'), say: tr });
+  return new Promise((resolve, reject) => canvas.toBlob(
+    (blob) => (blob ? resolve(blob) : reject(new Error(tr('The file could not be made.')))), 'image/png'));
+}
+
 /** Prints a customer bill. result = { bill, items, print } */
-export async function openPrint(result, { size, drawer, theme, auto = false,
+export async function openPrint(result, { size, drawer, theme, auto = false, copies, copy = '',
                                           printer: asked = null } = {}) {
   if (!result || !result.bill) return 'none';
+  const papers = copy ? [named(result, copy)] : copiesOf(result, copies);
   /* A bill that prints by itself, on a phone nobody has given a printer:
      say so and carry on, rather than stopping the counter with a form to
      fill in while the next customer waits. */
@@ -762,24 +840,25 @@ export async function openPrint(result, { size, drawer, theme, auto = false,
      the setting has offered it all along while every bill still came
      out as a roll - the only template there was. */
   const want = String(size || paperSize(size, result)).toUpperCase();
-  if (want === 'A4' && !asked) return printHtml(invoiceA4Html(result, theme));
+  if (want === 'A4' && !asked) return printHtml(asOnePage(papers.map((p) => invoiceA4Html(p, theme))));
 
   const printer = asked || (hasPrinters() ? printerFor('BILL') : null);
   const plan = billPlan(result, {
     size: printer && printer.width ? printer.width : paperSize(size, result), theme, printer });
   return sendCanvas(
-    () => billCanvas(result, plan.paper, plan),
-    () => printHtml(receiptHtml(result, plan.paper, plan.design, plan.say)),
+    () => under(papers.map((p) => billCanvas(p, plan.paper, plan))),
+    () => printHtml(asOnePage(papers.map((p) => receiptHtml(p, plan.paper, plan.design, plan.say)))),
     { drawer: drawer === undefined ? Number(result.bill.paid_cash) > 0 : drawer,
       printer, auto, bill: result,
-      makeText: () => billText(result, plan.paper, {
+      makeText: () => oneAfterAnother(papers.map((p, i) => billText(p, plan.paper, {
         design: plan.design,
         scale: plan.scale,
         cut: (printer || printerPrefs()).cut !== false,
         feedLines: feedOf(printer || printerPrefs()),
         density: (printer || printerPrefs()).density,
-        drawer: drawer === undefined ? Number(result.bill.paid_cash) > 0 : drawer
-      }) }
+        /* The drawer opens once, with the first of them. */
+        drawer: i === 0 && (drawer === undefined ? Number(result.bill.paid_cash) > 0 : drawer)
+      }))) }
   );
 }
 

@@ -36,7 +36,7 @@ var APP = {
   LOCALE: 'en-IN',
   CURRENCY: '\u20B9',
 
-  TRIAL_DAYS: 30,
+  TRIAL_DAYS: 7,
   /* A shop counter is signed in once and used all day, every day. At
      twelve hours it asked for a password again every single evening,
      usually mid-rush. The session also moves forward while it is being
@@ -2406,6 +2406,8 @@ function ROUTES_() {
     'admin_leads_list':       { auth: 'super', fn: api_adminLeadsList_ },
     'admin_lead_update':      { auth: 'super', fn: api_adminLeadUpdate_ },
     'admin_audit_logs':       { auth: 'super', fn: api_adminAuditLogs_ },
+    'admin_shop_open':        { auth: 'super', fn: api_adminShopOpen_ },
+    'admin_shop_data':        { auth: 'super', fn: api_adminShopData_ },
     'admin_support_view':     { auth: 'super', fn: api_adminSupportView_ },
     'admin_backup':           { auth: 'super', fn: api_adminBackup_ }
   };

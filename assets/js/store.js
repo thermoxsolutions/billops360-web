@@ -96,6 +96,16 @@ export function clearSession() {
   notify('logout');
 }
 
+/* The console a support view was opened from, so its owner can go back to
+   it. In memory only: after a reload the way back is to sign in again. */
+let console_ = null;
+export function holdConsole() {
+  console_ = { session_token: state.session_token, user: state.user, tenant: null,
+               access: null, is_super_admin: true, landing: 'ADMIN' };
+}
+export function takeConsole() { const was = console_; console_ = null; return was; }
+export function hasConsole() { return !!console_; }
+
 export function isLoggedIn() {
   return !!state.session_token;
 }
@@ -223,13 +233,19 @@ export function can(action, { whileLocked = false } = {}) {
   if (route.auth === 'none') return true;
   if (!isLoggedIn()) return false;
 
-  if (route.auth === 'super') return state.is_super_admin;
+  /* Inside a shop the session is that shop's, and the console's own work
+     is refused by the server until its owner goes back. */
+  if (route.auth === 'super') return state.is_super_admin && !state.tenant;
 
   /* Super Admin bina tenant scope ke tenant actions nahi chala sakta */
   if (state.is_super_admin && !state.tenant) return false;
 
   if (route.module && !hasModule(route.module)) return false;
-  if (route.roles && route.roles.indexOf(store.role) === -1 && !grantedTo(action)) return false;
+  /* A support view reads what any role reads, as the server lets it. It was
+     turned away here for having none of the shop's roles, so every screen
+     behind it stayed shut. */
+  if (route.roles && !state.is_super_admin && route.roles.indexOf(store.role) === -1
+      && !grantedTo(action)) return false;
   if (route.write && !whileLocked && !canWrite()) return false;
 
   /* Read-only Support View: Super Admin tenant ke andar likh nahi sakta */
@@ -253,7 +269,7 @@ export function whyNot(action) {
   if (route.module && !hasModule(route.module)) {
     return tr('This module ({module}) is not enabled on your plan.', { module: route.module });
   }
-  if (route.roles && route.roles.indexOf(store.role) === -1 && !grantedTo(action)) {
+  if (route.roles && !state.is_super_admin && route.roles.indexOf(store.role) === -1 && !grantedTo(action)) {
     return tr('You are not set up for this. The owner can tick it for you in Settings, Staff.');
   }
   if (state.is_super_admin && route.write) {

@@ -13,7 +13,7 @@ import { api } from './api.js';
 import { t as tr } from './i18n.js';
 import * as localdb from './localdb.js';
 import { registerView, go } from './app.js';
-import { can, hasModule } from './store.js';
+import { can, hasModule, settingBool, settingNum } from './store.js';
 import {
   appendAll, el, clear, input, select, textarea, field, table, money, qty as fmtQty,
   badge, toastOk, toastErr, modal, emptyState, spinner, round2, download,
@@ -1343,12 +1343,15 @@ async function renderShift(mount, params, ctx) {
   function closeShiftDialog(shift, x, onDone) {
     const expected = Number((x && x.expected_cash) || 0);
     const physical = input({ type: 'number', step: '0.01',
-                             class: 'input input--num input--big', value: String(expected) });
+                             class: 'input input--num input--big',
+                             /* Counted, not agreed to: a shop that insists gets an empty box. */
+                             value: settingBool('shift.require_physical_count', true) ? '' : String(expected) });
     const reason = input({ placeholder: tr('Reason for the difference (required if there is one)') });
     const notes = input({ placeholder: tr('Note') });
     const varianceBox = el('p', { class: 'faint' });
 
     function recalc() {
+      if (physical.value === '') { varianceBox.textContent = tr('Count the drawer and write what is in it.'); return; }
       const v = round2((Number(physical.value) || 0) - expected);
       varianceBox.textContent = v === 0
         ? tr('The cash matches exactly.')
@@ -1370,8 +1373,11 @@ async function renderShift(mount, params, ctx) {
       actions: [
         { label: tr('Cancel'), class: 'btn--ghost' },
         { label: tr('Close and make Z report'), class: 'btn--danger', onClick: async (close) => {
+            if (physical.value === '') {
+              toastErr(tr('Count the drawer and write what is in it.')); physical.focus(); return;
+            }
             const v = round2((Number(physical.value) || 0) - expected);
-            if (v !== 0 && !reason.value.trim()) {
+            if (Math.abs(v) > settingNum('shift.variance_reason_above', 0) && !reason.value.trim()) {
               toastErr(tr('If there is a difference, a reason is required.')); return;
             }
             try {

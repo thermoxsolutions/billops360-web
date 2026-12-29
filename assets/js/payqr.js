@@ -28,7 +28,7 @@ export function upiReady() {
 
 function shopName() {
   const t = store.tenant || {};
-  return String(setting('invoice.legal_name', '') || t.business_name || '').trim();
+  return String(setting('biz.legal_name', '') || t.business_name || '').trim();
 }
 
 /**

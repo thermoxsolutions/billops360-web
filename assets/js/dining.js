@@ -15,16 +15,17 @@ import { menuForType } from './order-types.js';
 import * as localdb from './localdb.js';
 import * as photos from './photos.js';
 import { registerView, go } from './app.js';
-import { can, whyNot, settingBool, settingNum, chargesGst, store } from './store.js';
+import { can, whyNot, setting, settingBool, settingNum, chargesGst, store } from './store.js';
 import {
   appendAll, el, clear, input, select, field, table, money, qty as fmtQty, badge,
-  toastOk, toastErr, toastWarn, modal, pinBox, emptyState, spinner, registerPanel,
+  toast, toastOk, toastErr, toastWarn, modal, pinBox, emptyState, spinner, registerPanel,
   debounce, round2, humanDuration, fmtTime, normalizeMobile, prettyMobile, takeFocus,
   todayStr, addDays, asDate
 } from './core.js';
 import { staffNames, riderPicker } from './people.js';
 import { icon } from './icons.js';
 import { openPrint, printKot } from './print.js';
+import { shareBill } from './share-bill.js';
 import { afterSend, afterCancel } from './kotprint.js';
 import { STATION_OPTIONS } from './consts.js';
 import { stepper, itemTile, applyTillView, viewToggle, cartSheet } from './till.js';
@@ -1389,7 +1390,8 @@ function settleDialog(orderId, t, openLines, onDone, known) {
 
   /* One tap for the usual table: the whole of it, one way. The boxes are
      there for the table that splits. */
-  let pays = 'CASH';
+  let pays = ['UPI', 'CARD'].includes(setting('pos.default_payment', 'CASH'))
+    ? setting('pos.default_payment', 'CASH') : 'CASH';
   const amount = el('p', { class: 'pay__amount' });
   const modes = el('div', { class: 'pay__modes' });
   function drawPay() {
@@ -1579,7 +1581,8 @@ function settleDialog(orderId, t, openLines, onDone, known) {
             onDone();
             const result = await pending;
             saving();
-            toastOk(tr('Bill created: {no}', { no: (result.bill && result.bill.invoice_no) || '' }));
+            toast(tr('Bill created: {no}', { no: (result.bill && result.bill.invoice_no) || '' }), 'ok', 8000,
+                  { label: 'WhatsApp', onClick: () => shareBill(result) });
             if (settingBool('pos.auto_print', true)) openPrint(result, { auto: true });
             onDone();
             return;

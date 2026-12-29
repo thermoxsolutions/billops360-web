@@ -1448,6 +1448,12 @@ export const ROUTES = {
   "admin_audit_logs": {
     "auth": "super"
   },
+  "admin_shop_open": {
+    "auth": "super"
+  },
+  "admin_shop_data": {
+    "auth": "super"
+  },
   "admin_support_view": {
     "auth": "super"
   },

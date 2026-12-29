@@ -160,7 +160,7 @@ const TOKEN = r.data.session_token;
 const TID = r.data.tenant.tenant_id;
 const OWNER_ID = r.data.user.user_id;
 check('tenant id format TNT-10001', TID === 'TNT-10001', TID);
-check('trial 30 days', r.data.access.days_left === 30, r.data.access.days_left);
+check('trial 7 days', r.data.access.days_left === 7, r.data.access.days_left);
 check('dedicated sheet created', Object.keys(mock.BOOKS).length === 2, Object.keys(mock.BOOKS).length);
 const tenantSheet = Repo_Master().findOne('Master_Tenants','tenant_id',TID).tenant_sheet_id;
 /* Counted from the schema, not written down: a new table should not
@@ -2751,7 +2751,8 @@ console.log('\n=== 14. A PLAN THAT IS ENDING ===');
   check('but a new item cannot be saved', !post('product_save', { name: 'Late', selling_price: 1 }, TOKEN).ok);
   check('the plans are still shown, so it can renew', post('billing_status', {}, TOKEN).ok);
   put(-40); check('a shop long gone is left alone', night().mine.length === 0);
-  put(5, true); n = night();
+  put(5, true); check('a week long trial is not chased on its first day', night().mine.length === 0);
+  put(3, true); n = night();
   check('a trial is called a trial', n.mine.length === 1 && /free trial/.test(n.mine[0].subject));
 
   put(-3);
@@ -2761,6 +2762,83 @@ console.log('\n=== 14. A PLAN THAT IS ENDING ===');
   check('with everything still in it', post('bills_list', {}, TOKEN).data.count > 0 || post('bills_list', {}, TOKEN).data.bills.length > 0);
   const { _row, ...back } = was;
   M.updateWhere(MT.TENANTS, 'tenant_id', TID, back);
+}
+
+
+freshRateWindow();
+console.log('\n=== SETTINGS THAT DO WHAT THEY SAY: copies, biller, batch and expiry ===');
+{
+  const O = TOKEN;
+  const made = post('product_save', { name: 'Paracetamol Strip', selling_price: 30, gst_rate: 0,
+    opening_stock: 50, batch_no: 'PX-11', expiry_date: '2027-03-31', notes: 'Shelf 4' }, O);
+  check('a product keeps its batch and expiry', made.ok && made.data.product.batch_no === 'PX-11'
+    && made.data.product.expiry_date === '2027-03-31', made.message);
+  const pid = made.data.product.product_id;
+  const again = post('product_save', { product_id: pid, name: 'Paracetamol Strip', selling_price: 32 }, O).data.product;
+  check('changing a price does not wipe them', again.batch_no === 'PX-11' && again.expiry_date === '2027-03-31'
+    && again.notes === 'Shelf 4', again);
+  check('an expiry that is not a date is refused',
+    post('product_save', { product_id: pid, name: 'P', selling_price: 1, expiry_date: 'March' }, O).code === 'VALIDATION_ERROR');
+  post('stock_in', { items: [{ product_id: pid, qty: 10, rate: 20, batch_no: 'PX-12', expiry_date: '2027-06-30' }] }, O);
+  const sell = () => post('bill_create', { items: [{ product_id: pid, qty: 1 }], payments: { cash: 32 } }, O);
+  let b = sell().data;
+  check('before anything is switched on: one copy, no name, no batch',
+    b.print.copies === 1 && b.print.show_biller === false && b.print.columns.batch === false, b.print.columns);
+  const saved = post('settings_update', { settings: { 'invoice.copies': '2', 'invoice.show_biller': true, 'stock.track_batches': true } }, O);
+  check('the three settings save', saved.ok, saved.message);
+  b = sell().data;
+  check('two copies are asked for', b.print.copies === 2, b.print.copies);
+  check('and who made it', b.print.show_biller === true && !!b.bill.user_name);
+  check('and the new batch is on the line', b.print.columns.batch === true && b.items[0].batch_no === 'PX-12'
+    && b.items[0].expiry_date === '2027-06-30', b.items[0]);
+  const got = post('bill_get', { bill_id: b.bill.bill_id }, O).data;
+  check('a reprint knows it all too', got.print.copies === 2 && got.items[0].batch_no === 'PX-12');
+  const groups = post('settings_get', {}, O).data.schema;
+  const keys = [].concat(...groups.map((g) => g.settings.map((x) => x.key)));
+  check('no setting that nothing reads is offered', !['notify.daily_summary', 'notify.low_stock', 'notify.email',
+    'security.staff_pin_required', 'credit.remind_after_days'].some((k) => keys.includes(k)));
+  check('and no empty heading', groups.every((g) => g.settings.length > 0));
+  post('settings_update', { settings: { 'invoice.copies': '1', 'invoice.show_biller': false, 'stock.track_batches': false } }, O);
+
+  console.log('\n=== ONE SHOP\'S DATA IN THE CONSOLE ===');
+  const SU = post('login', { email:'admin@billops.test', password:'Admin@12345' }).data.session_token;
+  const why = 'Customer reported a report problem';
+  check('a shop cannot open it', post('admin_shop_open', { tenant_id: TID, reason: why }, O).ok === false);
+  check('nobody opens it without a reason', post('admin_shop_open', { tenant_id: TID }, SU).code === 'VALIDATION_ERROR');
+  const day = todayStr_(new Date());
+  const open = post('admin_shop_open', { tenant_id: TID, reason: why, from: '2000-01-01', to: day }, SU);
+  check('it opens with one', open.ok, open.message);
+  const rep = post('report_sales_by_day', { from: '2000-01-01', to: day }, O).data;
+  check('its sale is the report\'s own figure', Math.abs(open.data.sale.after_returns - rep.totals.net) < 0.01,
+    [open.data.sale.after_returns, rep.totals.net]);
+  check('and so are cash and the count of bills', open.data.sale.completed === rep.totals.bills);
+  let seen = '';
+  for (const t of open.data.tables) {
+    const d = post('admin_shop_data', { tenant_id: TID, reason: why, table: t.key, from: '2000-01-01', to: day, limit: 200 }, SU);
+    if (!d.ok) check('table ' + t.key + ' opens', false, d.message);
+    seen += JSON.stringify(d.data || {});
+  }
+  check('every table opens', open.data.tables.length >= 20, open.data.tables.length);
+  check('no password, PIN or token in any of them', !/(pass_hash|pass_salt|pin_hash|pin_salt|token_hash|otp_hash)/.test(seen));
+  const bills = post('admin_shop_data', { tenant_id: TID, reason: why, table: 'bills', search: b.bill.invoice_no }, SU).data;
+  check('a bill is found by its number', bills.count === 1 && bills.rows[0].invoice_no === b.bill.invoice_no, bills.count);
+  const lines = post('admin_shop_data', { tenant_id: TID, reason: why, table: 'bill_items', bill_id: b.bill.bill_id }, SU).data;
+  check('with what was on it', lines.rows.length === 1 && lines.rows[0].name === 'Paracetamol Strip');
+  const page = post('admin_shop_data', { tenant_id: TID, reason: why, table: 'products', limit: 1 }, SU).data;
+  check('one page at a time', page.rows.length === 1 && page.more === true && page.count > 1);
+  check('nothing but the listed tables', ['Master_Sessions', '__proto__', 'constructor', ''].every((t) =>
+    post('admin_shop_data', { tenant_id: TID, reason: why, table: t }, SU).ok === false));
+  const notes = Repo_Tenant(Repo_Master().findOne(MT.TENANTS, 'tenant_id', TID).tenant_sheet_id)
+    .findAll(TT.AUDIT, 'action', 'SUPPORT_DATA_VIEW');
+  check('the shop can see that support looked, and why', notes.some((n) => n.entity_id === 'BILLS' && n.reason === why));
+  check('written once, not at every page', notes.filter((n) => n.entity_id === 'BILLS' && n.reason === why).length === 1,
+    notes.filter((n) => n.entity_id === 'BILLS').length);
+  const R = Repo_Tenant(Repo_Master().findOne(MT.TENANTS, 'tenant_id', TID).tenant_sheet_id);
+  R.updateWhere(TT.BILLS, 'bill_id', b.bill.bill_id, { paid_cash: 5 });
+  const odd = post('admin_shop_open', { tenant_id: TID, reason: why, from: day, to: day }, SU).data;
+  check('a payment that is not the bill is pointed out',
+    odd.checks.find((c) => c.key === 'PAID').examples.some((x) => x.indexOf(b.bill.invoice_no) === 0));
+  R.updateWhere(TT.BILLS, 'bill_id', b.bill.bill_id, { paid_cash: 32 });
 }
 
 console.log('\n==========================================');

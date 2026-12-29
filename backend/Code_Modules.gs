@@ -691,8 +691,24 @@ function publicProduct_(p) {
     tax_inclusive: bool_(p.tax_inclusive), current_stock: num_(p.current_stock),
     low_stock_alert: num_(p.low_stock_alert), batch_no: str_(p.batch_no),
     expiry_date: str_(p.expiry_date), supplier_id: str_(p.supplier_id),
-    is_active: bool_(p.is_active)
+    is_active: bool_(p.is_active), notes: str_(p.notes)
   };
+}
+
+/** A date as the reports compare it, or nothing. */
+function expiryDate_(value) {
+  var d = str_(value).substring(0, 10);
+  if (!d) return '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+    throw appError_(CODE.VALIDATION_ERROR, 'The expiry date is not right. Choose it from the calendar.');
+  }
+  return d;
+}
+
+/** How far ahead this shop wants to hear about stock that expires. */
+function expiryLimit_(ctx) {
+  var days = num_(setting_(settingsMap_(ctx), 'stock.expiry_warn_days'), 30);
+  return todayStr_(addDays_(ctx.now, Math.max(0, days)));
 }
 
 function api_productSave_(payload, ctx) {
@@ -732,11 +748,18 @@ function api_productSave_(payload, ctx) {
     tax_inclusive: bool_(payload.tax_inclusive),
     low_stock_alert: num_(payload.low_stock_alert,
                           num_(setting_(settingsMap_(ctx), 'stock.low_alert_default'))),
-    batch_no: str_(payload.batch_no), expiry_date: str_(payload.expiry_date),
+    batch_no: str_(payload.batch_no), expiry_date: expiryDate_(payload.expiry_date),
     supplier_id: str_(payload.supplier_id),
     is_active: payload.is_active === undefined ? true : bool_(payload.is_active),
     updated_at: now, notes: str_(payload.notes)
   };
+  /* What the form did not ask about is not wiped by saving it. Changing a
+     price used to take the batch, the expiry and the supplier with it. */
+  if (existingRow) {
+    ['batch_no', 'expiry_date', 'supplier_id', 'notes'].forEach(function (k) {
+      if (payload[k] === undefined) delete record[k];
+    });
+  }
 
   var saved, action;
   if (existingRow) {
@@ -883,7 +906,7 @@ function api_stockIn_(payload, ctx) {
     var patch = { current_stock: balance, updated_at: now };
     if (rate > 0) patch.purchase_price = rate;
     if (str_(it.batch_no)) patch.batch_no = str_(it.batch_no);
-    if (str_(it.expiry_date)) patch.expiry_date = str_(it.expiry_date);
+    if (str_(it.expiry_date)) patch.expiry_date = expiryDate_(it.expiry_date);
     if (num_(it.selling_price) > 0) patch.selling_price = round2_(it.selling_price);
     if (num_(it.mrp) > 0) patch.mrp = round2_(it.mrp);
     if (str_(payload.supplier_id)) patch.supplier_id = str_(payload.supplier_id);
@@ -894,7 +917,7 @@ function api_stockIn_(payload, ctx) {
       sku: str_(product.sku), type: 'PURCHASE', qty_in: qty, qty_out: 0,
       balance_after: balance, rate: rate, ref_type: 'PURCHASE', ref_id: purchaseId,
       supplier_id: str_(payload.supplier_id), batch_no: str_(it.batch_no),
-      expiry_date: str_(it.expiry_date), reason: str_(payload.notes),
+      expiry_date: expiryDate_(it.expiry_date), reason: str_(payload.notes),
       user_id: ctx.session.user_id
     });
   }
@@ -999,8 +1022,8 @@ function api_lowStockList_(payload, ctx) {
   }
   out.sort(function (a, b) { return a.current_stock - b.current_stock; });
 
-  /* Expiry watch: anything expiring within 30 days. */
-  var soon = todayStr_(addDays_(ctx.now, 30));
+  /* Expiry watch, as many days ahead as the shop asked for. */
+  var soon = expiryLimit_(ctx);
   var today = todayStr_(ctx.now);
   var expiring = all.filter(function (p) {
     var e = str_(p.expiry_date);
@@ -1679,13 +1702,16 @@ function printPayload_(ctx, settings, bill, items) {
     upi_id: str_(setting_(settings, 'invoice.upi_id', '')),
     show_upi_qr: bool_(setting_(settings, 'invoice.show_upi_qr', false)),
     copy_label: copyLabelText_(str_(setting_(settings, 'invoice.copy_label'))),
+    copies: Math.min(3, Math.max(1, Math.floor(num_(setting_(settings, 'invoice.copies'), 1)))),
+    show_biller: bool_(setting_(settings, 'invoice.show_biller')),
     /* Which columns the bill prints. The shop decides; the renderer only
        obeys, so a 58 mm roll and an A4 sheet stay consistent. */
     columns: {
       sno: bool_(setting_(settings, 'invoice.show_sno')),
       mrp: bool_(setting_(settings, 'invoice.show_mrp')),
       discount: bool_(setting_(settings, 'invoice.show_discount_col')),
-      hsn: bool_(setting_(settings, 'invoice.show_hsn'))
+      hsn: bool_(setting_(settings, 'invoice.show_hsn')),
+      batch: bool_(setting_(settings, 'stock.track_batches'))
     },
     savings: bool_(setting_(settings, 'invoice.show_savings'))
       ? round2_(num_(bill.item_discount_total) + num_(bill.bill_discount_amount)) : 0,
@@ -4192,7 +4218,7 @@ function api_shiftClose_(payload, ctx) {
      Above the threshold the owner set, somebody has to say why. */
   var shiftSettings = settingsMap_(ctx);
   var reasonAbove = num_(setting_(shiftSettings, 'shift.variance_reason_above'));
-  if (Math.abs(variance) > reasonAbove && !str_(payload.notes)) {
+  if (Math.abs(variance) > reasonAbove && !str_(payload.notes) && !str_(payload.variance_reason)) {
     throw appError_(CODE.VALIDATION_ERROR,
       'The drawer is off by ' + formatInr_(Math.abs(variance)) +
       '. Write a short reason before closing.');
@@ -4780,7 +4806,7 @@ function dashboardMore_(ctx, range, bills, billItems, billIds, products, custome
 
   /* ---- the shelf ---- */
   var today = todayStr_(ctx.now);
-  var soon = todayStr_(addDays_(ctx.now, 30));
+  var soon = expiryLimit_(ctx);
   var low = [], out = 0, expiring = [], stockValue = 0, active = 0;
   for (i = 0; i < products.length; i++) {
     var p = products[i];

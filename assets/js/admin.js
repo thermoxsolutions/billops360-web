@@ -11,8 +11,9 @@
 
 import { api } from './api.js';
 import { t as tr } from './i18n.js';
-import { registerView, go } from './app.js';
-import { store, setSession } from './store.js';
+import { registerView, go, changeShop } from './app.js';
+import { drawShopData } from './shopdata.js';
+import { store, holdConsole } from './store.js';
 import {
   appendAll, el, clear, input, select, textarea, field, table, money, badge, toastOk,
   toastErr, toastWarn, modal, confirmBox, emptyState, spinner, copyText,
@@ -59,6 +60,7 @@ async function renderAdmin(mount, params, ctx) {
     ['overview', 'Overview'],
     ['leads', tr('Demo leads')],
     ['tenants', 'Businesses'],
+    ['shop', tr('Shop data')],
     ['tokens', 'Tokens'],
     ['plans', tr('Plans')],
     ['modules', tr('Modules & pricing')],
@@ -84,6 +86,7 @@ async function renderAdmin(mount, params, ctx) {
       if (tab === 'overview') await drawOverview();
       else if (tab === 'leads') await drawLeads();
       else if (tab === 'tenants') await drawTenants();
+      else if (tab === 'shop') await drawShopData(body, { tenantId: params.tenant || '', enterShop });
       else if (tab === 'tokens') await drawTokens();
       else if (tab === 'plans') await drawPlans();
       else if (tab === 'modules') await drawModules();
@@ -221,7 +224,7 @@ async function renderAdmin(mount, params, ctx) {
           el('div', { style: 'flex:1 1 280px' }, [field(tr('Search'), search)]),
           el('div', { style: 'flex:0 1 200px' }, [field(tr('Status'), filter)]),
           el('button', { class: 'btn btn--primary', onClick: () => tenantCreateDialog(run) },
-             [icon('plus', 15), 'Naya business'])
+             [icon('plus', 15), tr('New business')])
         ])
       ]), out]);
     await run();
@@ -551,7 +554,9 @@ async function tenantSheet(tenantId, onChange) {
                      onClick: () => statusDialog(t, refresh) }),
       el('button', { class: 'btn btn--sm', text: tr('Take backup'),
                      onClick: () => backupTenant(t) }),
-      el('button', { class: 'btn btn--sm btn--primary', text: tr('Open Support View'),
+      el('button', { class: 'btn btn--sm btn--primary', text: tr('See all its data'),
+                     onClick: () => { dialog.close(true); go('ADMIN', { tab: 'shop', tenant: t.tenant_id }); } }),
+      el('button', { class: 'btn btn--sm', text: tr('Open Support View'),
                      onClick: () => supportView(t, dialog) })
     ]),
     el('p', { class: 'faint mt-3',
@@ -689,6 +694,20 @@ async function backupTenant(t) {
   } catch (err) { toastErr(err.message); }
 }
 
+async function enterShop(t, reason) {
+  const data = await api.request('admin_support_view', { tenant_id: t.tenant_id, reason });
+  holdConsole();
+  await changeShop({
+    session_token: data.session_token || store.state.session_token,
+    user: data.user || store.user,
+    tenant: data.tenant || t,
+    access: data.access || null,
+    is_super_admin: true,
+    landing: 'DASHBOARD'
+  }, 'DASHBOARD');
+  toastWarn(`Support View: ${t.business_name} (read-only)`);
+}
+
 function supportView(t, parentDialog) {
   const reason = textarea({ rows: '3',
     placeholder: tr('For example: the owner reported a GST mismatch in ticket #12') });
@@ -711,21 +730,9 @@ function supportView(t, parentDialog) {
             showErr(error, tr('Please give the reason in a little detail.')); return;
           }
           try {
-            const data = await api.request('admin_support_view', {
-              tenant_id: t.tenant_id, reason: reason.value.trim()
-            });
-            setSession({
-              session_token: data.session_token || store.state.session_token,
-              user: data.user || store.user,
-              tenant: data.tenant || t,
-              access: data.access || null,
-              is_super_admin: true,
-              landing: 'DASHBOARD'
-            });
-            toastWarn(`Support View: ${t.business_name} (read-only)`);
+            await enterShop(t, reason.value.trim());
             close(true);
             if (parentDialog) parentDialog.close(true);
-            go('DASHBOARD');
           } catch (err) { showErr(error, err.message); }
         } }
     ]

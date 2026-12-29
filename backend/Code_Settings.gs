@@ -54,6 +54,15 @@ function SETTINGS_GROUPS_() {
           help: 'Numbers run as PREFIX/FY/0001.' },
         { key: 'invoice.fy_reset', label: 'Restart numbering each financial year',
           type: 'BOOL', def: true },
+        { key: 'invoice.copies', label: 'Copies printed for each bill', type: 'SELECT', def: '1',
+          options: [['1', 'One copy'], ['2', 'Two copies'], ['3', 'Three copies']],
+          help: 'With two, the first says ORIGINAL and the second DUPLICATE COPY.' },
+        { key: 'invoice.copy_label', label: 'Heading when one copy is printed', type: 'SELECT', def: 'NONE',
+          options: [['NONE', 'None'], ['ORIGINAL', 'Original for recipient'],
+                    ['DUPLICATE', 'Duplicate for supplier'], ['TRIPLICATE', 'Triplicate']],
+          help: 'Only the words at the top. To get a second paper, choose Two copies above.' },
+        { key: 'invoice.show_biller', label: 'Print who made the bill', type: 'BOOL', def: false,
+          help: 'The name of the person signed in, as Billed by, under the date.' },
         /* Which design each width of paper prints in. Chosen by looking at
            them, in Settings, Printers, Bill designs - a list of names here
            would only be a second place to get it wrong. */
@@ -83,9 +92,6 @@ function SETTINGS_GROUPS_() {
           help: 'Example: yourshop@okaxis' },
         { key: 'invoice.show_upi_qr', label: 'Print a UPI QR on the bill', type: 'BOOL', def: false,
           help: 'Needs a UPI ID above.' },
-        { key: 'invoice.copy_label', label: 'Copy label', type: 'SELECT', def: 'NONE',
-          options: [['NONE', 'None'], ['ORIGINAL', 'Original for recipient'],
-                    ['DUPLICATE', 'Duplicate for supplier'], ['TRIPLICATE', 'Triplicate']] },
         { key: 'invoice.footer_note', label: 'Footer line', type: 'TEXT', def: '', max: 120,
           help: 'Example: Thank you, please visit again.' },
         { key: 'invoice.terms', label: 'Terms printed on the bill', type: 'TEXTAREA', def: '', max: 400 }
@@ -140,7 +146,7 @@ function SETTINGS_GROUPS_() {
         { key: 'stock.low_alert_default', label: 'Low stock alert for new products',
           type: 'NUMBER', def: 5, min: 0, max: 100000 },
         { key: 'stock.track_batches', label: 'Track batch and expiry', type: 'BOOL', def: false,
-          help: 'Useful for medicines, dairy and anything that expires.' },
+          help: 'Adds batch and expiry to products and stock in, and prints them on the bill.' },
         { key: 'stock.expiry_warn_days', label: 'Warn this many days before expiry',
           type: 'NUMBER', def: 30, min: 0, max: 365, unit: 'days' }
       ]
@@ -155,7 +161,7 @@ function SETTINGS_GROUPS_() {
         { key: 'credit.block_over_limit', label: 'Block a bill that crosses the limit',
           type: 'BOOL', def: true,
           help: 'Off lets the bill through and simply records the higher balance.' },
-        { key: 'credit.remind_after_days', label: 'Treat credit as overdue after', type: 'NUMBER',
+        { key: 'credit.remind_after_days', hidden: true, label: 'Treat credit as overdue after', type: 'NUMBER',
           def: 30, min: 1, max: 365, unit: 'days' }
       ]
     },
@@ -234,7 +240,7 @@ function SETTINGS_GROUPS_() {
         { key: 'security.return_needs_pin', label: 'A return at the counter needs a manager PIN',
           type: 'BOOL', def: true,
           help: 'The owner and a manager are never asked.' },
-        { key: 'security.staff_pin_required', label: 'Every staff member must set a PIN',
+        { key: 'security.staff_pin_required', hidden: true, label: 'Every staff member must set a PIN',
           type: 'BOOL', def: false }
       ]
     },
@@ -254,10 +260,10 @@ function SETTINGS_GROUPS_() {
       key: 'notify', name: 'Alerts', icon: 'bell',
       blurb: 'What the owner hears about without opening the app.',
       settings: [
-        { key: 'notify.daily_summary', label: 'Email a daily sales summary', type: 'BOOL', def: false },
-        { key: 'notify.low_stock', label: 'Email when stock falls below its alert level',
+        { key: 'notify.daily_summary', hidden: true, label: 'Email a daily sales summary', type: 'BOOL', def: false },
+        { key: 'notify.low_stock', hidden: true, label: 'Email when stock falls below its alert level',
           type: 'BOOL', def: false },
-        { key: 'notify.email', label: 'Send alerts to', type: 'EMAIL', def: '',
+        { key: 'notify.email', hidden: true, label: 'Send alerts to', type: 'EMAIL', def: '',
           help: 'Leave blank to use the owner sign-in email.' }
       ]
     }
@@ -443,6 +449,8 @@ function settingsSchemaFor_(ctx, values) {
       if (def.required) item.required = true;
       list.push(item);
     }
+    /* A heading with nothing under it is a door onto an empty room. */
+    if (!list.length) continue;
     out.push({ key: grp.key, name: grp.name, icon: grp.icon, blurb: grp.blurb, settings: list });
   }
   return out;

@@ -1762,8 +1762,7 @@ async function renderSettings(mount, params, ctx) {
   }
 
   function drawAccount() {
-    const langNode = select(LANGS.map((l) => ({ value: l.code, label: l.name })), {});
-    langNode.value = getLang();
+    const langNode = select(LANGS.map((l) => ({ value: l.code, label: l.native })), { value: getLang() });
     langNode.addEventListener('change', () => setLang(langNode.value));
 
     return el('div', {}, [
@@ -2402,7 +2401,7 @@ function sampleBill() {
     bill: {
       invoice_no: 'INV/0001', bill_date: `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`,
       bill_time: `${two(now.getHours())}:${two(now.getMinutes())}`, created_at: now.toISOString(),
-      customer_name: 'Walk-in', gross_amount: 174, item_discount_total: off, bill_discount_amount: 0,
+      customer_name: 'Walk-in', user_name: (store.user && store.user.full_name) || '', gross_amount: 174, item_discount_total: off, bill_discount_amount: 0,
       taxable_amount: sum('taxable_value'), cgst_amount: sum('cgst_amount'), sgst_amount: sum('sgst_amount'),
       net_amount: net, paid_cash: net, round_off: 0
     },
@@ -2416,7 +2415,9 @@ function sampleBill() {
       amount_in_words: off ? 'Rupees One Hundred Seventy Only' : 'Rupees One Hundred Seventy Four Only',
       hsn_summary: taxed ? items.map((it) => Object.assign({}, it)) : [],
       columns: { sno: settingBool('invoice.show_sno', true), mrp: settingBool('invoice.show_mrp', false),
-                 discount: off > 0, hsn: settingBool('invoice.show_hsn', true) }
+                 discount: off > 0, hsn: settingBool('invoice.show_hsn', true),
+                 batch: settingBool('stock.track_batches', false) },
+      show_biller: settingBool('invoice.show_biller', false)
     }
   };
 }
@@ -2578,7 +2579,7 @@ async function renderWhatsapp(mount, params, ctx) {
       ]),
       actions: [
         { label: tr('Cancel'), class: 'btn--ghost' },
-        { label: mode === 'CLOUD' ? tr('Send') : 'WhatsApp kholiye',
+        { label: mode === 'CLOUD' ? tr('Send') : tr('Open WhatsApp'),
           class: 'btn--primary', onClick: async (close) => {
             const mob = normalizeMobile(mobile.value);
             if (!mob) { showErr(error, tr('That mobile number does not look right.')); return; }

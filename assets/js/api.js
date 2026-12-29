@@ -42,7 +42,10 @@ function readOne(action, payload, opts, key) {
      the whole sync, and left the device showing yesterday's copy.
      A request with a token of its own cannot share an envelope either:
      there is one token on the outside, and it would not be this one. */
-  if (action === 'batch' || (opts && (opts.noBatch || opts.token))) {
+  /* Nor does anything the console asks about one shop: which shop answers
+     is decided from the request itself, and a batch goes to one place. */
+  if (action === 'batch' || String(action).startsWith('admin_')
+      || (opts && (opts.noBatch || opts.token))) {
     return api._send(action, payload, opts);
   }
   return new Promise((resolve, reject) => {

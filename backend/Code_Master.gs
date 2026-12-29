@@ -187,10 +187,10 @@ function installDailyTriggers_() {
 
 function seedPlans_(repo) {
   var defaults = [
-    { plan_code: 'FREE_TRIAL', plan_name: '30-Day Free Trial', price_inr: 0,
-      duration_days: 30, bill_credits: -1, wa_credits: 50,
+    { plan_code: 'FREE_TRIAL', plan_name: APP.TRIAL_DAYS + '-Day Free Trial', price_inr: 0,
+      duration_days: APP.TRIAL_DAYS, bill_credits: -1, wa_credits: 50,
       modules: { retail: true, dining: true, parking: true, bus: true, whatsapp_api: false, claude_reports: true },
-      features: ['Every module', 'Unlimited bills for 30 days', 'GST reports', 'Free WhatsApp links'] },
+      features: ['Every module', 'Unlimited bills for ' + APP.TRIAL_DAYS + ' days', 'GST reports', 'Free WhatsApp links'] },
     { plan_code: 'STARTER_M', plan_name: 'Starter — Monthly', price_inr: 499,
       duration_days: 30, bill_credits: -1, wa_credits: 250,
       modules: { retail: true, dining: true, parking: true, bus: true, whatsapp_api: true, claude_reports: true },
@@ -206,7 +206,16 @@ function seedPlans_(repo) {
   ];
   for (var i = 0; i < defaults.length; i++) {
     var p = defaults[i];
-    if (repo.exists(MT.PLANS, 'plan_code', p.plan_code)) continue;
+    var at = repo.findRow(MT.PLANS, 'plan_code', p.plan_code);
+    if (at) {
+      /* The trial is not a price anybody edits. Its row says what the
+         software really gives, also in a shop opened before that changed. */
+      if (p.plan_code === 'FREE_TRIAL' && num_(repo.getRow(MT.PLANS, at).duration_days) !== p.duration_days) {
+        repo.updateRow(MT.PLANS, at, { plan_name: p.plan_name, duration_days: p.duration_days,
+                                       features_json: jsonString_(p.features), updated_at: nowIso_() });
+      }
+      continue;
+    }
     repo.append(MT.PLANS, {
       plan_code: p.plan_code, plan_name: p.plan_name, price_inr: p.price_inr,
       duration_days: p.duration_days, bill_credits: p.bill_credits,
@@ -872,7 +881,7 @@ function api_signupResendOtp_(payload, ctx) {
  * ACTION signup_verify_otp
  * Verifies the code and, inside a script lock, provisions the whole tenant:
  * a brand-new private Google Sheet, 17 seeded tabs, the owner account and a
- * 30-day trial measured from the server clock.
+ * Free trial (APP.TRIAL_DAYS) measured from the server clock.
  */
 function api_signupVerifyOtp_(payload, ctx) {
   requireFields_(payload, ['otp_id', 'otp']);
@@ -910,14 +919,14 @@ function api_signupVerifyOtp_(payload, ctx) {
     user: publicUser_(result.owner),
     tenant: publicTenant_(result.tenant),
     access: evaluateTenantAccess_(result.tenant)
-  }, {}, 'Welcome aboard! Your 30-day free trial has started.');
+  }, {}, 'Welcome aboard! Your ' + APP.TRIAL_DAYS + '-day free trial has started.');
 }
 
 function welcomeEmailHtml_(tenant, owner) {
   return '<div style="font-family:Segoe UI,Roboto,Arial,sans-serif;max-width:560px;margin:0 auto">' +
     '<h2 style="color:#111827">Welcome to ' + APP.NAME + ', ' + str_(owner.full_name) + '</h2>' +
     '<p style="color:#374151;font-size:14px">Your business <b>' + str_(tenant.business_name) +
-    '</b> is set up with a private database and a 30-day free trial.</p>' +
+    '</b> is set up with a private database and a ' + APP.TRIAL_DAYS + '-day free trial.</p>' +
     '<ul style="color:#374151;font-size:14px;line-height:1.7">' +
     '<li>Business ID: <b>' + tenant.tenant_id + '</b></li>' +
     '<li>Trial valid until: <b>' + tenant.trial_end_at + ' IST</b></li>' +
@@ -2533,7 +2542,7 @@ function api_adminTenantCreate_(payload, ctx) {
                      new_value: result.tenant.business_name,
                      reason: str_(payload.reason) || 'Manual onboarding' });
   return ok_({ tenant: tenantRowSummary_(result.tenant) }, {},
-             result.tenant.business_name + ' created with a 30-day trial.');
+             result.tenant.business_name + ' created with a ' + APP.TRIAL_DAYS + '-day trial.');
 }
 
 /** ACTION admin_tenant_status — SUSPEND / REACTIVATE. Reason mandatory. */
@@ -3192,6 +3201,239 @@ function api_adminSupportView_(payload, ctx) {
   }, {}, 'Read-only support session opened for ' + APP.SUPPORT_SESSION_MINUTES + ' minutes.');
 }
 
+/* =============================================================================
+ * A SHOP'S OWN DATA, FOR SUPPORT
+ *
+ * A shopkeeper rings to say a report is wrong, and the answer is in rows.
+ * Looking used to mean opening the shop's database and writing SQL. These
+ * two read the same rows for the console: read-only, with a reason, written
+ * in the platform's audit log and in the shop's own.
+ * ========================================================================== */
+
+/** What can be looked at: the tab, the column its days are counted on, and
+    the columns that matter first. Photos are left out; they are pictures. */
+function ADMIN_SHOP_TABLES_() {
+  return {
+    bills: { label: 'Bills', tab: TT.BILLS, date: 'bill_date' },
+    bill_items: { label: 'Bill items', tab: TT.BILL_ITEMS },
+    returns: { label: 'Returns', tab: TT.RETURNS, date: 'return_date' },
+    products: { label: 'Products and stock', tab: TT.PRODUCTS },
+    stock: { label: 'Stock movements', tab: TT.STOCK, date: 'at' },
+    customers: { label: 'Customers and khata', tab: TT.CUSTOMERS },
+    suppliers: { label: 'Suppliers', tab: TT.SUPPLIERS },
+    payments: { label: 'Khata payments', tab: TT.PAYMENTS, date: 'at' },
+    kot: { label: 'Kitchen orders', tab: TT.KOT, date: 'placed_at' },
+    menu: { label: 'Menu', tab: TT.MENU },
+    tables: { label: 'Dining tables', tab: TT.TABLES },
+    parking: { label: 'Parking tickets', tab: TT.PARK_TICKETS, date: 'entry_at' },
+    passes: { label: 'Parking passes', tab: TT.PARK_PASSES },
+    bus_tickets: { label: 'Bus tickets', tab: TT.BUS_TICKETS, date: 'service_date' },
+    shifts: { label: 'Shifts and expenses', tab: TT.SHIFT, date: 'shift_date' },
+    whatsapp: { label: 'WhatsApp log', tab: TT.WA_LOGS, date: 'at' },
+    audit: { label: 'Who did what', tab: TT.AUDIT, date: 'at' },
+    settings: { label: 'Settings', tab: TT.SETTINGS },
+    staff: { label: 'Staff and sign-in', tab: MT.USERS, master: true },
+    checkouts: { label: 'Plan payments', tab: MT.CHECKOUTS, master: true },
+    tickets: { label: 'Support tickets', tab: MT.TICKETS, master: true }
+  };
+}
+
+/** Never leaves the shop, whoever is asking. */
+function adminHidden_(column) {
+  return /(hash|salt|password|secret|otp|idempotency|result_json|payload_json)/i.test(column);
+}
+
+function adminShopRow_(columns, row) {
+  var out = {};
+  for (var i = 0; i < columns.length; i++) {
+    var v = row[columns[i]];
+    out[columns[i]] = v === null || v === undefined ? '' : v;
+  }
+  if (out.setting_key !== undefined
+      && /(password|secret|api_key|access_token|auth_token|_pin$)/i.test(str_(out.setting_key))) {
+    out.setting_value = 'hidden';
+  }
+  return out;
+}
+
+function adminShop_(payload) {
+  requireFields_(payload, ['tenant_id']);
+  var tenant = Repo_Master().findOne(MT.TENANTS, 'tenant_id', str_(payload.tenant_id));
+  if (!tenant) throw appError_(CODE.VALIDATION_ERROR, 'Business not found.');
+  return tenant;
+}
+
+/** Said once for each thing opened, not for every page of it turned over. */
+function adminLooked_(ctx, tenant, repo, what, reason) {
+  var since = nowIso_(new Date(ctx.now.getTime() - 30 * 60000));
+  var lately = repo.lastRows(TT.AUDIT, 60).some(function (r) {
+    return str_(r.action) === 'SUPPORT_DATA_VIEW' && str_(r.entity_id) === what
+      && str_(r.reason) === reason && str_(r.at) >= since;
+  });
+  if (lately) return;
+  adminAudit_(ctx, { tenant_id: tenant.tenant_id, action: 'SUPPORT_DATA_VIEW', entity: 'TENANT',
+                     entity_id: what, new_value: 'Read only', reason: reason });
+  repo.append(TT.AUDIT, {
+    log_id: newId_('LOG', 6), at: nowIso_(ctx.now), user_id: 'SUPER_ADMIN',
+    user_name: 'Platform Support', role: ROLE.SUPER_ADMIN, module: 'AUTH',
+    action: 'SUPPORT_DATA_VIEW', entity: 'TENANT', entity_id: what,
+    old_value: '', new_value: 'Read only', reason: reason, client_hint: ctx.hint
+  });
+}
+
+function adminRange_(payload, ctx) {
+  var today = todayStr_(ctx.now);
+  var to = str_(payload.to).substring(0, 10) || today;
+  var from = str_(payload.from).substring(0, 10) || todayStr_(addDays_(ctx.now, -30));
+  if (from > to) throw appError_(CODE.VALIDATION_ERROR, 'The first date is after the last one.');
+  return { from: from, to: to };
+}
+
+/** ACTION admin_shop_open - one shop at a glance, and what does not add up. */
+function api_adminShopOpen_(payload, ctx) {
+  var reason = adminRequireReason_(payload);
+  var tenant = adminShop_(payload);
+  var repo = Repo_Tenant(tenant.tenant_sheet_id);
+  var range = adminRange_(payload, ctx);
+  adminLooked_(ctx, tenant, repo, 'OVERVIEW', reason);
+
+  var tables = ADMIN_SHOP_TABLES_();
+  var shelf = [];
+  for (var key in tables) {
+    if (!Object.prototype.hasOwnProperty.call(tables, key)) continue;
+    var def = tables[key];
+    shelf.push({ key: key, label: def.label, dated: !!def.date,
+                 count: def.master
+                   ? Repo_Master().findAll(def.tab, 'tenant_id', tenant.tenant_id).length
+                   : repo.count(def.tab) });
+  }
+
+  var bills = repo.between(TT.BILLS, 'bill_date', range.from, range.to);
+  var sale = { completed: 0, void_count: 0, held: 0, gross: 0, discount: 0, tax: 0, net: 0,
+               cash: 0, upi: 0, card: 0, credit: 0, returns: 0, after_returns: 0 };
+  var numbers = {};
+  var unpaid = [], twice = [], ids = [];
+  bills.forEach(function (b) {
+    var status = str_(b.bill_status);
+    if (status === 'VOID') { sale.void_count++; return; }
+    if (status === 'HELD') { sale.held++; return; }
+    if (status !== 'COMPLETED') return;
+    var paid = round2_(num_(b.paid_cash) + num_(b.paid_upi) + num_(b.paid_card) + num_(b.paid_credit));
+    sale.completed++;
+    sale.gross = round2_(sale.gross + num_(b.gross_amount));
+    sale.discount = round2_(sale.discount + num_(b.item_discount_total) + num_(b.bill_discount_amount));
+    sale.tax = round2_(sale.tax + num_(b.cgst_amount) + num_(b.sgst_amount) + num_(b.igst_amount) + num_(b.cess_amount));
+    sale.net = round2_(sale.net + num_(b.net_amount));
+    sale.cash = round2_(sale.cash + num_(b.paid_cash));
+    sale.upi = round2_(sale.upi + num_(b.paid_upi));
+    sale.card = round2_(sale.card + num_(b.paid_card));
+    sale.credit = round2_(sale.credit + num_(b.paid_credit));
+    if (Math.abs(paid - num_(b.net_amount)) > 0.05) {
+      unpaid.push(str_(b.invoice_no) + ': bill ' + num_(b.net_amount) + ', paid ' + paid);
+    }
+    var no = str_(b.invoice_no);
+    if (no && numbers[no]) twice.push(no);
+    numbers[no] = true;
+    ids.push(str_(b.bill_id));
+  });
+  repo.between(TT.RETURNS, 'return_date', range.from, range.to).forEach(function (r) {
+    sale.returns = round2_(sale.returns + num_(r.net_amount));
+  });
+  sale.after_returns = round2_(sale.net - sale.returns);
+
+  var hasLines = {};
+  var looked = ids.slice(-500);
+  if (looked.length) {
+    repo.whereIn(TT.BILL_ITEMS, 'bill_id', looked).forEach(function (l) { hasLines[str_(l.bill_id)] = true; });
+  }
+  var empty = bills.filter(function (b) {
+    return looked.indexOf(str_(b.bill_id)) !== -1 && !hasLines[str_(b.bill_id)]
+      && str_(b.source) !== 'PARKING';
+  }).map(function (b) { return str_(b.invoice_no); });
+
+  /* The newest movement of each product says what its stock should be. */
+  var last = {};
+  repo.lastRows(TT.STOCK, 2000).forEach(function (r) {
+    var id = str_(r.product_id);
+    if (!last[id] || str_(r.at) >= str_(last[id].at)) last[id] = r;
+  });
+  var off = [], below = [];
+  repo.readAll(TT.PRODUCTS).forEach(function (p) {
+    var have = num_(p.current_stock);
+    var row = last[str_(p.product_id)];
+    if (row && Math.abs(num_(row.balance_after) - have) > 0.001) {
+      off.push(str_(p.name) + ': stock ' + have + ', movements say ' + num_(row.balance_after));
+    }
+    if (have < 0) below.push(str_(p.name) + ': ' + have);
+  });
+
+  var check = function (key, label, found) {
+    return { key: key, label: label, count: found.length, examples: found.slice(0, 8) };
+  };
+  return ok_({
+    tenant: tenantRowSummary_(tenant),
+    range: range, sale: sale, tables: shelf,
+    checks: [
+      check('PAID', 'Bills where the payment is not the bill amount', unpaid),
+      check('TWICE', 'Bill numbers used twice', twice),
+      check('EMPTY', 'Bills with no items in them', empty),
+      check('STOCK', 'Products whose stock does not match their movements', off),
+      check('BELOW', 'Products with stock below zero', below)
+    ]
+  });
+}
+
+/** ACTION admin_shop_data - the rows of one table, newest first. */
+function api_adminShopData_(payload, ctx) {
+  var reason = adminRequireReason_(payload);
+  var tables = ADMIN_SHOP_TABLES_();
+  var key = str_(payload.table);
+  if (!Object.prototype.hasOwnProperty.call(tables, key)) {
+    throw appError_(CODE.VALIDATION_ERROR, 'That is not something this screen can show.');
+  }
+  var def = tables[key];
+  var tenant = adminShop_(payload);
+  var repo = Repo_Tenant(tenant.tenant_sheet_id);
+  adminLooked_(ctx, tenant, repo, key.toUpperCase(), reason);
+
+  var schema = def.master ? MASTER_SCHEMA[def.tab] : TENANT_SCHEMA[def.tab];
+  var columns = schema.filter(function (c) { return !adminHidden_(c); });
+  var range = null, rows;
+  if (key === 'bill_items' && str_(payload.bill_id)) {
+    rows = repo.findAll(def.tab, 'bill_id', str_(payload.bill_id));
+  } else if (def.master) {
+    rows = Repo_Master().findAll(def.tab, 'tenant_id', tenant.tenant_id);
+  } else if (def.date) {
+    range = adminRange_(payload, ctx);
+    /* A moment on the last day sorts after the bare date. */
+    rows = repo.between(def.tab, def.date, range.from, range.to + '~');
+  } else if (key === 'bill_items') {
+    rows = repo.lastRows(def.tab, 2000);
+  } else {
+    rows = repo.readAll(def.tab);
+  }
+
+  var q = str_(payload.search).toLowerCase();
+  if (q) {
+    rows = rows.filter(function (r) {
+      for (var i = 0; i < columns.length; i++) {
+        if (str_(r[columns[i]]).toLowerCase().indexOf(q) !== -1) return true;
+      }
+      return false;
+    });
+  }
+  if (!str_(payload.bill_id)) {
+    rows = rows.slice().sort(function (a, b) { return num_(b._row) - num_(a._row); });
+  }
+  var skip = Math.max(0, Math.floor(num_(payload.skip)));
+  var take = Math.min(200, Math.max(1, Math.floor(num_(payload.limit, 50))));
+  return ok_({
+    table: key, label: def.label, columns: columns, range: range, count: rows.length,
+    skip: skip, rows: rows.slice(skip, skip + take).map(function (r) { return adminShopRow_(columns, r); }),
+    more: rows.length > skip + take
+  });
+}
+
 /** ACTION admin_backup — one tenant or every tenant, straight to Drive. */
 function api_adminBackup_(payload, ctx) {
   var tenantId = str_(payload.tenant_id);
@@ -3247,6 +3489,8 @@ function renewalMark_(access, now) {
   var i;
   if (left >= 0) {
     for (i = REMIND_BEFORE.length - 1; i >= 0; i--) {
+      /* A trial is a week long: seven days before its end is the day it began. */
+      if (access.is_trial && REMIND_BEFORE[i] >= APP.TRIAL_DAYS) continue;
       if (left <= REMIND_BEFORE[i]) return 'BEFORE_' + REMIND_BEFORE[i];
     }
     return '';

@@ -190,10 +190,13 @@ export function layoutBill(result, size, opts = {}) {
   const goes = { TAKEAWAY: 'Takeaway', DELIVERY: 'Delivery' }[text(bill.order_type).toUpperCase()];
   if (goes) about.push(say(goes));
   if (bill.table_name) about.push(say('Table') + ' ' + bill.table_name);
-  if (bill.user_name) about.push(text(bill.user_name));
   if (bill.customer_name && !(D.tight && bill.customer_name === 'Walk-in')) about.push(text(bill.customer_name));
   if (bill.customer_mobile) about.push(text(bill.customer_mobile).replace(/^\+?91(?=\d{10}$)/, ''));
   if (about.length) own(about.join('  '));
+  /* Who made the bill, only where the shop asked for it. It printed on
+     every bill with nothing to say what it was, so an owner who signs in
+     under the shop's name saw that name a second time under the date. */
+  if (info.show_biller && bill.user_name) own(say('Billed by') + ' ' + text(bill.user_name));
   if (bill.customer_gstin) own('GSTIN ' + bill.customer_gstin);
   if (bill.delivery_address) own(say('Deliver to') + ': ' + bill.delivery_address);
   rule(D.mid);
@@ -280,6 +283,10 @@ export function layoutBill(result, size, opts = {}) {
     if (!col.disc && num(it.discount_amount) > 0) under.push(`${say('less')} ${money(it.discount_amount)}`);
     if (D.full && want.hsn !== false && it.hsn_code) under.push('HSN ' + it.hsn_code);
     if (D.full && num(it.gst_rate)) under.push(`GST ${num(it.gst_rate)}%`);
+    if (want.batch === true) {
+      if (it.batch_no) under.push(`${say('Batch')} ${text(it.batch_no)}`);
+      if (it.expiry_date) under.push(`${say('Exp')} ${dateWords(it.expiry_date)}`);
+    }
     if (under.length) {
       for (const l of wrapText(under.join('  '), cols - W.sno - 2)) {
         put([{ t: l, at: W.sno + 2, w: cols - W.sno - 2, to: 'l' }]);

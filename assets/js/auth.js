@@ -222,7 +222,7 @@ export async function renderSignupModules(mount, preset = []) {
   });
 
   const foot = el('div', { class: 'auth__foot' }, [
-    el('span', { text: tr('30-day free trial, no card needed.') }),
+    el('span', { text: tr('7-day free trial, no card needed.') }),
     el('button', { class: 'auth__link', type: 'button', text: tr('Already have an account? Sign in'),
                    onClick: () => renderLogin(mount) })
   ]);
@@ -369,14 +369,14 @@ export function renderSignup(mount, plan = null) {
   });
 
   const foot = el('div', { class: 'auth__foot' }, [
-    el('span', { text: tr('30-day free trial, no card needed.') }),
+    el('span', { text: tr('7-day free trial, no card needed.') }),
     el('button', { class: 'auth__link', type: 'button', text: tr('Already have an account? Sign in'),
                    onClick: () => renderLogin(mount) })
   ]);
 
   clear(mount).appendChild(
     authShell(tr('Start your business'),
-              tr('Once your account is created you get a 30-day free trial straight away.'), form, foot)
+              tr('Once your account is created you get a 7-day free trial straight away.'), form, foot)
   );
   businessName.focus();
 }
@@ -450,7 +450,7 @@ function renderOtpStep(mount, startData, emailUsed) {
                                      { otp_id: otpId, otp: otp.value },
                                      { allowQueue: false, retries: 1 });
       setSession(data);
-      toastOk(tr('Account created - your 30-day trial has started!'));
+      toastOk(tr('Account created - your 7-day trial has started!'));
       onSignedIn(data);
     } catch (err) {
       showError(error, errText(err));
