@@ -231,9 +231,9 @@ async function renderAdmin(mount, params, ctx) {
   async function drawTokens() {
     const status = select([
       { value: '', label: tr('All') },
-      { value: 'UNUSED', label: tr('Unused') },
-      { value: 'ASSIGNED', label: tr('Assigned') },
-      { value: 'USED', label: tr('Used') },
+      { value: 'ACTIVE', label: tr('Unused') },
+      { value: 'REDEEMED', label: tr('Used') },
+      { value: 'EXPIRED', label: tr('Expired') },
       { value: 'REVOKED', label: tr('Revoked') }
     ]);
     const out = el('div', { class: 'mt-3' });
@@ -250,9 +250,9 @@ async function renderAdmin(mount, params, ctx) {
         { label: tr('Plan'), get: (t) => t.plan_code || '\u2014' },
         { label: tr('Value'), get: (t) => t.value_num || '\u2014', align: 'right' },
         { label: tr('Status'), get: (t) => badge(t.status || '',
-            String(t.status) === 'USED' ? 'ok'
+            String(t.status) === 'REDEEMED' ? 'ok'
               : (String(t.status) === 'REVOKED' ? 'err' : 'warn')) },
-        { label: tr('Business'), get: (t) => t.tenant_id || '\u2014' },
+        { label: tr('Business'), get: (t) => t.redeemed_by_tenant || '\u2014' },
         { label: tr('Batch'), get: (t) => t.batch_id || '\u2014' },
         { label: tr('Created'), get: (t) => fmtDate(t.created_at) }
       ], tokens, {
@@ -801,12 +801,12 @@ function tenantCreateDialog(onDone) {
 
 function tokenGenerateDialog(onDone) {
   const type = select([
+    { value: 'DAYS', label: tr('Extra days') },
     { value: 'PLAN', label: tr('Plan token (grants validity)') },
-    { value: 'BILL_CREDIT', label: tr('Bill credits') },
-    { value: 'WA_CREDIT', label: tr('WhatsApp credits') },
-    { value: 'DAYS', label: tr('Extra days') }
+    { value: 'BILL_CREDITS', label: tr('Bill credits') },
+    { value: 'WA_CREDITS', label: tr('WhatsApp credits') }
   ]);
-  const planCode = input({ placeholder: tr('For example PRO_YEARLY') });
+  const planCode = input({ placeholder: tr('For example PRO_Y') });
   const value = input({ type: 'number', class: 'input input--num', value: '' });
   const count = input({ type: 'number', class: 'input input--num', value: '10' });
   const shelfDays = input({ type: 'number', class: 'input input--num', value: '365' });
@@ -839,7 +839,7 @@ function tokenGenerateDialog(onDone) {
               shelf_days: Number(shelfDays.value) || 365,
               notes: notes.value.trim(), reason: reason.value.trim()
             });
-            const tokens = list(data, 'tokens');
+            const tokens = list(data, 'codes');
             close(true);
             onDone();
             showGenerated(tokens, data.batch_id);
@@ -852,7 +852,7 @@ function tokenGenerateDialog(onDone) {
 function showGenerated(tokens, batchId) {
   const codes = tokens.map((t) => t.token_code || t).join('\n');
   modal({
-    title: `${tokens.length} tokens ban gaye`, width: '480px',
+    title: tr('{count} tokens created', { count: tokens.length }), width: '480px',
     body: el('div', {}, [
       batchId ? el('p', { class: 'faint mb-3', text: `Batch: ${batchId}` }) : null,
       el('textarea', { class: 'input input--area mono', rows: '10', readonly: true },
@@ -870,17 +870,28 @@ function showGenerated(tokens, batchId) {
 }
 
 function tokenDialog(t, onDone) {
-  const tenantId = input({ placeholder: tr('TNT-10001'), value: t.tenant_id || '' });
-  const actions = [{ label: tr('Disable'), class: 'btn--ghost' }];
+  const tenantId = input({ placeholder: tr('TNT-10001'), value: t.redeemed_by_tenant || '' });
+  const reason = input({ placeholder: tr('Reason') });
+  const open = String(t.status) === 'ACTIVE';
+  const actions = [{ label: tr('Close'), class: 'btn--ghost' }];
 
-  if (String(t.status) !== 'USED' && String(t.status) !== 'REVOKED') {
+  /* The server refuses either action without a reason of five letters. */
+  const why = () => {
+    const text = reason.value.trim();
+    if (text.length < 5) toastErr(tr('Write a reason of at least 5 letters.'));
+    return text.length < 5 ? '' : text;
+  };
+
+  if (open) {
     actions.push({
       label: tr('Assign'), class: 'btn--primary',
       onClick: async (close) => {
         if (!tenantId.value.trim()) { toastErr(tr('Enter a tenant ID.')); return; }
+        const text = why();
+        if (!text) return;
         try {
           await api.request('admin_token_assign', {
-            token_code: t.token_code, tenant_id: tenantId.value.trim()
+            token_code: t.token_code, tenant_id: tenantId.value.trim(), reason: text
           });
           toastOk(tr('Token assigned.'));
           close(true); onDone();
@@ -890,9 +901,11 @@ function tokenDialog(t, onDone) {
     actions.push({
       label: tr('Revoke'), class: 'btn--danger',
       onClick: async (close) => {
+        const text = why();
+        if (!text) return;
         if (!(await confirmBox(tr('Revoke this token?'), { danger: true }))) return;
         try {
-          await api.request('admin_token_revoke', { token_code: t.token_code });
+          await api.request('admin_token_revoke', { token_code: t.token_code, reason: text });
           toastOk(tr('Token revoked.'));
           close(true); onDone();
         } catch (err) { toastErr(err.message); }
@@ -905,7 +918,8 @@ function tokenDialog(t, onDone) {
     body: el('div', {}, [
       el('p', { class: 'faint mb-3',
                 text: `${t.token_type || ''} \u00B7 ${t.plan_code || ''} \u00B7 ${t.status || ''}` }),
-      field(tr('Assign to a business'), tenantId),
+      open ? field(tr('Assign to a business'), tenantId) : null,
+      open ? field(tr('Reason'), reason) : null,
       el('div', { class: 'btn-row mt-3' }, [
         el('button', { class: 'btn btn--sm', text: tr('Copy token'),
                        onClick: async () => { await copyText(t.token_code); toastOk(tr('Copied.')); } })
