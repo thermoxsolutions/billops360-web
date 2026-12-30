@@ -215,7 +215,7 @@ header#top .btn.tx-top{border-radius:11px!important;min-height:44px;padding:0 20
 header#top .o_header_mobile{padding:7px 6px!important;background:#fff!important}
 header#top .o_header_mobile .navbar-brand.logo img{height:48px!important}
 header#top .o_header_mobile .o_wsale_my_cart a,header#top .o_header_mobile .o_header_mobile_buttons_wrap button{width:46px;height:46px;display:grid!important;place-content:center;border-radius:14px!important;background:#f1f1ef;color:#15171c!important;padding:0!important;margin:0!important}
-header#top .o_header_mobile .navbar-toggler-icon{filter:none}
+header#top .o_header_mobile .navbar-toggler-icon{filter:brightness(0)!important;opacity:1}
 #top_menu_collapse_mobile{background:#0b0c0f!important;color:#fff;width:min(380px,90vw)!important}
 #top_menu_collapse_mobile .offcanvas-header{padding:14px 16px 0}#top_menu_collapse_mobile .btn-close{filter:invert(1);opacity:1;width:46px;height:46px}
 #top_menu_collapse_mobile .offcanvas-body{padding:8px 18px 22px}#top_menu_collapse_mobile .o_searchbar_form input,#top_menu_collapse_mobile .o_searchbar_form .btn{background:#1c1e24!important;border-color:#1c1e24!important;color:#fff!important}#top_menu_collapse_mobile .o_searchbar_form input::placeholder{color:#aab0bb}
