@@ -1168,7 +1168,7 @@ async function routeDialog(existing, onDone) {
 
 export function install() {
   registerView('BUS', {
-    title: () => tr('Buses'),
+    title: 'Buses',
     render: renderBus
   });
 }
