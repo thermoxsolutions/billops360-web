@@ -45,7 +45,7 @@ window.TXR=(function(){
   var MODEL={
     tx103:{W:1250,H:1140,x:328,y:371,right:150,geo:geo(432/ROLL,[1,.004],[.33,-.67],[.07,-.86]),alt:'Portable bill printer TX103'},
     tx501:{W:1000,H:1423,x:470,y:322,right:60,geo:geo(292/ROLL,[1,.0175],[.50,-.40],[-.17,-.93]),alt:'Handheld POS TX501'},
-    tx101:{W:2276,H:2380,x:566,y:712,right:0,big:1.7,geo:Object.assign(geo(640/ROLL,[.462,.294],[1,-.43],[-.10,-.90]),{v:[.614,.789]}),alt:'3 inch counter printer TX101'}};
+    tx101:{W:2276,H:2380,x:566,y:712,right:0,below:215,big:1.7,geo:Object.assign(geo(640/ROLL,[.462,.294],[1,-.43],[-.10,-.90]),{v:[.614,.789]}),alt:'3 inch counter printer TX101'}};
   /* The paper is a chain of short pieces. It has weight, it does not stretch, it resists a sharp bend, it remembers the
      roll it was wound on, and it lies down on the printer. Feeding it out line by line does the rest: it rises, leans,
      falls over behind and folds into waves. Lengths are in dots. */
@@ -149,17 +149,17 @@ window.TXR=(function(){
     P.wx=wx;P.wy=wy;P.ox=ox;P.oy=oy;return P;
   }
   function rig(box){
-    var M=MODEL[box.getAttribute('data-model')]||MODEL.tx103,GEO=Object.assign({},M.geo);
+    var M=MODEL[box.getAttribute('data-model')]||MODEL.tx103,GEO=Object.assign({},M.geo),LOW=M.below||BELOW;     /* how far the slot runs down the picture */
     var r=el('div','rig'),lid=el('img','prn'),sh=el('canvas','cast'),hang=el('div','hang'),cv=el('canvas','sheet');
     lid.src=box.getAttribute('data-printer');lid.alt=M.alt;lid.width=1000;lid.height=Math.round(1000*M.H/M.W);lid.onload=function(){if(!busy)paint();};
-    [sh,hang].forEach(function(e){e.style.width=100*(M.W+M.right)/M.W+'%';e.style.aspectRatio=(M.W+M.right)+'/'+(UP+BELOW+M.y);e.style.bottom=100*(1-(M.y+BELOW)/M.H)+'%';});
+    [sh,hang].forEach(function(e){e.style.width=100*(M.W+M.right)/M.W+'%';e.style.aspectRatio=(M.W+M.right)+'/'+(UP+LOW+M.y);e.style.bottom=100*(1-(M.y+LOW)/M.H)+'%';});
     /* the shadow keeps the shape of the picture, so it stays on the machine */
     if(M!==MODEL.tx103){sh.style.height='auto';sh.style.clipPath='none';sh.style.webkitMask=sh.style.mask='none';}
     hang.append(cv);r.append(lid,sh,hang);box.replaceChildren(r);
     var ink=null,long=0,run=0,job=0,wait=null,busy=false,chain=null;
     function paint(){
       var w=r.clientWidth;if(!w||!ink)return;
-      var fine=Math.max(1.5,Math.min(3,(window.devicePixelRatio||1)*1.5)),u=w/M.W*fine,W=Math.round((M.W+M.right)*u),H=Math.round((UP+BELOW+M.y)*u);
+      var fine=Math.max(1.5,Math.min(3,(window.devicePixelRatio||1)*1.5)),u=w/M.W*fine,W=Math.round((M.W+M.right)*u),H=Math.round((UP+LOW+M.y)*u);
       if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H;}
       var g=cv.getContext('2d');g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,W,H);
       if(long<4){shade(null,u);return;}

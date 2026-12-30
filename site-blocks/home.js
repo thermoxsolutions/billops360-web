@@ -52,7 +52,9 @@
     var phone=el('div','view phone away'),screen=el('div','view kds away'),slip=el('div','torn away'),tick='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>';
     (function(){
       var g=KINDS[1][2],more=[['Dal makhani',180],['Jeera rice',90]];
-      phone.innerHTML='<div class="tb"><div class="hd"><b>Tables</b><em>Captain Ravi</em></div><div class="tg">'+[['T1','Free'],['T2','Eating','b'],['T3','Free'],['T4','Free'],['T5','Billing','y'],['T6','Free'],['T7','Eating','b'],['T8','Free']].map(function(t){return '<div class="'+(t[2]||'')+'"><b>'+t[0]+'</b>'+t[1]+'</div>';}).join('')+'</div></div><div class="hd"><b>Table 4</b><em>Captain Ravi</em></div><ul>'+g.concat(more).map(function(x){return '<li><span><b>'+x[0]+'</b>'+rs(x[1])+'</span><u></u><i>+</i></li>';}).join('')+'</ul><div class="ft"><b></b><span>Send KOT</span></div>';
+      phone.innerHTML='<div class="tb"><div class="hd"><b>Tables</b><em>Captain Ravi</em></div><div class="tg">'+[['T1','Free'],['T2','Eating','b'],['T3','Billing','y'],['T4','Free'],['T5','Eating','b'],['T6','Free']].map(function(t){
+        var seat='<g class="ch"><rect x="36" y="3" width="28" height="15" rx="6"/><rect class="bk" x="34" y="0" width="32" height="6" rx="3"/></g>';
+        return '<div class="'+(t[2]||'')+'"><svg viewBox="-2 -2 104 104">'+[0,90,180,270].map(function(a){return '<g transform="rotate('+a+' 50 50)">'+seat+'</g>';}).join('')+'<circle class="tp" cx="50" cy="50" r="31"/><circle class="gr" cx="50" cy="50" r="26"/>'+(t[2]?[0,90,180,270].map(function(a){return '<g transform="rotate('+a+' 50 50)"><circle class="pl" cx="50" cy="27.5" r="6"/></g>';}).join(''):'')+'<text x="50" y="57">'+t[0]+'</text></svg><span>'+t[1]+'</span></div>';}).join('')+'</div></div><div class="hd"><b>Table 4</b><em>Captain Ravi</em></div><ul>'+g.concat(more).map(function(x){return '<li><span><b>'+x[0]+'</b>'+rs(x[1])+'</span><u></u><i>+</i></li>';}).join('')+'</ul><div class="ft"><b></b><span>Send KOT</span></div>';
       screen.innerHTML='<div class="hd"><b>Kitchen screen</b><span>3 orders</span></div><div class="ks">'+[['Table 4','now',[[2,'Paneer tikka'],[4,'Butter naan']],'Less spicy'],['Table 2','12 min',[[1,'Veg thali'],[2,'Jeera rice']],''],['Table 7','6 min',[[1,'Veg biryani'],[1,'Sweet lassi']],'']].map(function(t,i){return '<div class="kt"><p><b>'+t[0]+'</b><span>'+t[1]+'</span></p><ul>'+t[2].map(function(x){return '<li><b>'+x[0]+'</b>'+x[1]+'</li>';}).join('')+'</ul><small>'+t[3]+'</small><strong>'+(i===1?'Mark ready':'Start cooking')+'</strong></div>';}).join('')+'</div>';
       slip.append(el('div'));
       [phone,screen,slip].forEach(function(v){v.setAttribute('aria-hidden','true');main.after(v);});
@@ -70,7 +72,7 @@
       var mine=function(){return me===turn;},go=function(ms,f){return function(){if(mine())return pause(ms).then(function(){if(mine())f();});};};
       at(n);
       if(n===0){
-        var tb=phone.querySelector('.tb'),t4=tb.querySelectorAll('.tg div')[3];
+        var tb=phone.querySelector('.tb'),t4=tb.querySelectorAll('.tg>div')[3];
         phone.querySelector('.ft').classList.remove('sent');tray(still?6:0);tb.classList.toggle('gone',still);t4.className='';show(phone);if(still)return pause(0);
         /* the table first, then the dishes */
         var p=pause(500).then(go(450,function(){t4.className='on';})).then(go(650,function(){tb.classList.add('gone');})).then(go(450,function(){}));[1,2,3,4,5,6].forEach(function(q){p=p.then(go(q===1?100:230,function(){tray(q);}));});
