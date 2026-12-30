@@ -62,6 +62,13 @@
     var buy=document.querySelector('#product_details #o_wsale_cta_wrapper'),name=document.querySelector('#product_details h1');
     if(buy&&name){var a=document.createElement('a');a.className='tx-wa';dress(a,'Hello ThermoX, I want to know about: '+name.textContent.replace(/\s+/g,' ').trim(),'WhatsApp 70703 72411');buy.insertAdjacentElement('afterend',a);var s=document.createElement('p');s.className='tx-247';s.textContent='24x7 support, in Hindi and English';a.insertAdjacentElement('afterend',s);
       var c=document.createElement('div');c.className='tx-callme';c.innerHTML='<b>Want to talk before you buy?</b>';c.appendChild(ask({go:'Contact me',what:function(){return ['Product page',about()];},say:function(){return 'Hello ThermoX, I want to know about: '+about();}}));s.insertAdjacentElement('afterend',c);}
+    /* sign in, or your own account: one tap from the top on a phone too */
+    (function(){
+      var h=document.querySelector('header#top'),w=h&&h.querySelector('.o_header_mobile .o_header_mobile_buttons_wrap');if(!w||w.querySelector('.tx-me'))return;
+      var out=!!h.querySelector('a[href*="/web/login"]'),l=document.createElement('li');l.className='tx-me';
+      l.innerHTML='<a href="'+(out?'/web/login?redirect=/my':'/my')+'" aria-label="'+(out?'Sign in to your account':'My account')+'"><i class="fa fa-user" aria-hidden="true"></i>'+(out?'':'<u></u>')+'</a>';
+      w.insertBefore(l,w.querySelector('.o_wsale_my_cart')||w.firstChild);
+    })();
     document.querySelectorAll('header#top a.btn[href$="/contactus"]').forEach(function(b){b.classList.add('tx-top');dress(b,'Hello ThermoX, I have a question.','70703 72411');b.setAttribute('aria-label','Message ThermoX on WhatsApp, 70703 72411');});
   }
 

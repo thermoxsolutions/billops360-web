@@ -254,3 +254,11 @@ header#top .o_header_mobile .navbar-toggler-icon{filter:brightness(0)!important;
 @keyframes tx-round{to{transform:rotate(1turn)}}@keyframes tx-float{from{translate:0 -5px}to{translate:0 5px}}
 @media (max-width:991px){.tx-hub .ln{display:block;pointer-events:none}.tx-hub .ln path{opacity:0}.tx-hub .ln path.on{opacity:.55;stroke-width:4}.tx-hub .n{z-index:1}}
 @media (prefers-reduced-motion:reduce){.tx-hub *{transition:none!important;animation:none!important}}
+
+/* ---------- Sign in / my account in the header ---------- */
+header#top .o_header_hide_on_scroll a[href*="/web/login"]{display:inline-flex;align-items:center;gap:10px;color:#15171c!important;border:0!important;background:none!important;padding:0!important;margin-left:18px!important;font-weight:600;opacity:1}
+header#top .o_header_hide_on_scroll a[href*="/web/login"]:before{content:"\f007";font:normal 17px/50px FontAwesome;width:50px;height:50px;border-radius:50%;background:#f1f1ef;text-align:center}
+header#top .o_header_hide_on_scroll a[href*="/web/login"]:hover{text-decoration:underline}
+header#top .o_header_mobile .tx-me a{position:relative;width:46px;height:46px;display:grid;place-content:center;border-radius:14px;background:#f1f1ef;color:#15171c!important;font-size:1.25rem}
+header#top .tx-me u{position:absolute;right:8px;top:8px;width:10px;height:10px;border-radius:50%;background:#128c4b;border:2px solid #f1f1ef}
+@media (max-width:991px){header#top .o_header_mobile .navbar-brand.logo{margin-right:4px}header#top .o_header_mobile_buttons_wrap{gap:7px!important}}

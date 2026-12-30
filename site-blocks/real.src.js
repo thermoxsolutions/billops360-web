@@ -44,7 +44,8 @@ window.TXR=(function(){
   function geo(k,w,d,h){var m=function(v){return [v[0]*k,v[1]*k];};return {w:m(w),d:m(d),h:m(h),wide:ROLL,dots:DOTS,v:[.848,.530]};}
   var MODEL={
     tx103:{W:1250,H:1140,x:328,y:371,right:150,geo:geo(432/ROLL,[1,.004],[.33,-.67],[.07,-.86]),alt:'Portable bill printer TX103'},
-    tx501:{W:1000,H:1423,x:470,y:322,right:60,geo:geo(292/ROLL,[1,.0175],[.50,-.40],[-.17,-.93]),alt:'Handheld POS TX501'}};
+    tx501:{W:1000,H:1423,x:470,y:322,right:60,geo:geo(292/ROLL,[1,.0175],[.50,-.40],[-.17,-.93]),alt:'Handheld POS TX501'},
+    tx101:{W:2276,H:2380,x:566,y:712,right:0,big:1.7,geo:Object.assign(geo(640/ROLL,[.462,.294],[1,-.43],[-.10,-.90]),{v:[.614,.789]}),alt:'3 inch counter printer TX101'}};
   /* The paper is a chain of short pieces. It has weight, it does not stretch, it resists a sharp bend, it remembers the
      roll it was wound on, and it lies down on the printer. Feeding it out line by line does the rest: it rises, leans,
      falls over behind and folds into waves. Lengths are in dots. */
@@ -152,8 +153,8 @@ window.TXR=(function(){
     var r=el('div','rig'),lid=el('img','prn'),sh=el('canvas','cast'),hang=el('div','hang'),cv=el('canvas','sheet');
     lid.src=box.getAttribute('data-printer');lid.alt=M.alt;lid.width=1000;lid.height=Math.round(1000*M.H/M.W);lid.onload=function(){if(!busy)paint();};
     [sh,hang].forEach(function(e){e.style.width=100*(M.W+M.right)/M.W+'%';e.style.aspectRatio=(M.W+M.right)+'/'+(UP+BELOW+M.y);e.style.bottom=100*(1-(M.y+BELOW)/M.H)+'%';});
-    /* the handheld: its shadow keeps the shape of the picture, so it stays on the machine */
-    if(M===MODEL.tx501){sh.style.height='auto';sh.style.clipPath='none';sh.style.webkitMask=sh.style.mask='none';}
+    /* the shadow keeps the shape of the picture, so it stays on the machine */
+    if(M!==MODEL.tx103){sh.style.height='auto';sh.style.clipPath='none';sh.style.webkitMask=sh.style.mask='none';}
     hang.append(cv);r.append(lid,sh,hang);box.replaceChildren(r);
     var ink=null,long=0,run=0,job=0,wait=null,busy=false,chain=null;
     function paint(){
@@ -169,9 +170,9 @@ window.TXR=(function(){
     function shade(P,u){
       if(sh.width!==cv.width||sh.height!==cv.height){sh.width=cv.width;sh.height=cv.height;}
       var g=sh.getContext('2d');g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,sh.width,sh.height);if(!P||P.length<2)return;
-      var far=sh.width*2;
+      var far=sh.width*2,z=M.big||1;
       [[34,20,26,.40],[12,8,10,.45]].forEach(function(q){
-        g.save();g.shadowColor='rgba(0,0,0,'+q[3]+')';g.shadowBlur=q[2]*u;g.shadowOffsetX=far+q[0]*u;g.shadowOffsetY=q[1]*u;g.fillStyle='#000';g.beginPath();
+        g.save();g.shadowColor='rgba(0,0,0,'+q[3]+')';g.shadowBlur=q[2]*u*z;g.shadowOffsetX=far+q[0]*u*z;g.shadowOffsetY=q[1]*u*z;g.fillStyle='#000';g.beginPath();
         P.forEach(function(p,i){g[i?'lineTo':'moveTo'](P.ox+p.x*u-far,P.oy+p.y*u);});for(var i=P.length-1;i>=0;i--)g.lineTo(P.ox+P[i].x*u+P.wx-far,P.oy+P[i].y*u);g.closePath();g.fill();g.restore();
       });
       /* only on the printer itself */

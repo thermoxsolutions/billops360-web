@@ -11,8 +11,8 @@
   var KINDS=[
     ['Kirana','Shop and kirana',[['Atta 5 kg',245],['Toor dal 1 kg',165],['Tea 250 g',135],['Bath soap',38]],'Your Shop Name','Bill'],
     ['Restaurant','Restaurant and cafe',[['Paneer tikka',220],['Butter naan',40],['Veg biryani',160],['Sweet lassi',60]],'Your Restaurant','Bill'],
-    ['Parking','Parking',[['Car, 2 hours',40],['Bike, 2 hours',20],['Car, full day',120],['Monthly pass',900]],'Your Parking','Slip',['RJ 14 AB 1234'],'data-pos-park'],
-    ['Bus','Bus ticketing',[['Delhi to Jaipur',380],['Delhi to Ajmer',520],['Delhi to Udaipur',890],['Luggage',50]],'Your Bus Service','Ticket',['Seat 7, one adult'],'data-pos-bus']];
+    ['Parking','Parking',[['Car, 2 hours',40],['Bike, 2 hours',20],['Car, full day',120],['Monthly pass',900]],'Your Parking','Slip',['RJ 14 AB 1234']],
+    ['Bus','Bus ticketing',[['Delhi to Jaipur',380],['Delhi to Ajmer',520],['Delhi to Udaipur',890],['Luggage',50]],'Your Bus Service','Ticket',['Seat 7, one adult']]];
   var till=hm.querySelector('.till');
   if(till)(function(){
     var name=till.querySelector('input'),kinds=till.querySelector('.kinds'),goods=till.querySelector('.goods4'),go=till.querySelector('.b1');
@@ -31,14 +31,17 @@
       return {name:x[3],sub:x[5],left:x[4]+' '+(++no),right:now.toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'2-digit'})+' '+now.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}),
         head:['Item','Qty','Amount'],rows:x[2].map(function(g,i){return [g[0],String(qty[i]),(g[1]*qty[i]).toLocaleString('en-IN')];}).filter(function(r){return r[1]!=='0';}),total:['Total',rs(total())],qr:true,note:['Thank you. Visit again.']};
     }
-    /* parking and bus: the machine in the hand, with their own screen on it */
-    function machine(){
-      var w=KINDS[k][6],src=w&&main.getAttribute(w);
-      if(src&&!rigs[k]){var b=el('div','tx-prn pos');b.setAttribute('role','img');b.setAttribute('data-model','tx501');b.setAttribute('data-printer',src);main.after(b);rigs[k]={box:b,out:window.TXR.rig(b)};b.offsetWidth;}
-      var use=src?rigs[k]:{box:main,out:null};
-      if(!main.rigged)main.rigged=out;
-      box=use.box;out=use.out||main.rigged;
-      [main].concat(Object.keys(rigs).map(function(i){return rigs[i].box;})).forEach(function(b){b.classList.toggle('away',b!==box);if(b===box)b.removeAttribute('aria-hidden');else b.setAttribute('aria-hidden','true');});
+    /* the machine in the photo: the small printer, the handheld with its own screen, or the 3 inch printer of the counter */
+    var SET={main:[],park:['data-pos-park','tx501','pos'],bus:['data-pos-bus','tx501','pos'],big:['data-pos-big','tx101','big']};
+    function ready(n){
+      if(!rigs.main)rigs.main={box:main,out:out};
+      var s=SET[n],src=s[0]&&main.getAttribute(s[0]);
+      if(src&&!rigs[n]){var b=el('div','tx-prn away '+s[2]);b.setAttribute('role','img');b.setAttribute('data-model',s[1]);b.setAttribute('data-printer',src);main.after(b);rigs[n]={box:b,out:window.TXR.rig(b)};b.offsetWidth;}
+      return rigs[n]||rigs.main;
+    }
+    function machine(n){
+      var use=ready(n||['main','main','park','bus'][k]);box=use.box;out=use.out;
+      Object.keys(rigs).forEach(function(i){var b=rigs[i].box;b.classList.toggle('away',b!==box);if(b===box)b.removeAttribute('aria-hidden');else b.setAttribute('aria-hidden','true');});
     }
     /* a restaurant: the captain, the KOT, the kitchen screen and the bill, one after the other */
     var hall=el('div','hall'),steps=[['Captain','On the phone, at the table','order'],['KOT','Prints in the kitchen'],['Kitchen','KDS shows what to cook','screen'],['Bill','Split it if friends pay apart']].map(function(s){var p=el('li');var b=el('b','',s[0]),t=el('button');t.type='button';if(s[2])b.append(el('i','',' '+s[2]));t.append(b,el('span','',s[1]));p.append(t);return p;});
@@ -46,14 +49,17 @@
     function at(n){steps.forEach(function(s,i){s.className=i<n?'done':i===n?'now':'';});box.dispatchEvent(new Event('input',{bubbles:true}));}
     function pause(ms){return new Promise(function(d){setTimeout(d,ms);});}
     /* what stands in the photo for each step: the captain's phone, then the printer, then the kitchen screen, then the printer */
-    var phone=el('div','view phone away'),screen=el('div','view kds away'),tick='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>';
+    var phone=el('div','view phone away'),screen=el('div','view kds away'),slip=el('div','torn away'),tick='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>';
     (function(){
       var g=KINDS[1][2],more=[['Dal makhani',180],['Jeera rice',90]];
-      phone.innerHTML='<div class="hd"><b>Table 4</b><em>Captain Ravi</em></div><ul>'+g.concat(more).map(function(x){return '<li><span><b>'+x[0]+'</b>'+rs(x[1])+'</span><u></u><i>+</i></li>';}).join('')+'</ul><div class="ft"><b></b><span>Send KOT</span></div>';
+      phone.innerHTML='<div class="tb"><div class="hd"><b>Tables</b><em>Captain Ravi</em></div><div class="tg">'+[['T1','Free'],['T2','Eating','b'],['T3','Free'],['T4','Free'],['T5','Billing','y'],['T6','Free'],['T7','Eating','b'],['T8','Free']].map(function(t){return '<div class="'+(t[2]||'')+'"><b>'+t[0]+'</b>'+t[1]+'</div>';}).join('')+'</div></div><div class="hd"><b>Table 4</b><em>Captain Ravi</em></div><ul>'+g.concat(more).map(function(x){return '<li><span><b>'+x[0]+'</b>'+rs(x[1])+'</span><u></u><i>+</i></li>';}).join('')+'</ul><div class="ft"><b></b><span>Send KOT</span></div>';
       screen.innerHTML='<div class="hd"><b>Kitchen screen</b><span>3 orders</span></div><div class="ks">'+[['Table 4','now',[[2,'Paneer tikka'],[4,'Butter naan']],'Less spicy'],['Table 2','12 min',[[1,'Veg thali'],[2,'Jeera rice']],''],['Table 7','6 min',[[1,'Veg biryani'],[1,'Sweet lassi']],'']].map(function(t,i){return '<div class="kt"><p><b>'+t[0]+'</b><span>'+t[1]+'</span></p><ul>'+t[2].map(function(x){return '<li><b>'+x[0]+'</b>'+x[1]+'</li>';}).join('')+'</ul><small>'+t[3]+'</small><strong>'+(i===1?'Mark ready':'Start cooking')+'</strong></div>';}).join('')+'</div>';
-      [phone,screen].forEach(function(v){v.setAttribute('aria-hidden','true');main.after(v);});
+      slip.append(el('div'));
+      [phone,screen,slip].forEach(function(v){v.setAttribute('aria-hidden','true');main.after(v);});
     })();
-    function show(v){[phone,screen].forEach(function(x){x.classList.toggle('away',x!==v);});box.classList.toggle('away',!!v);}
+    /* the finished bill, torn off and turned to the reader */
+    function hand(on){if(on)slip.firstChild.replaceChildren(window.TXR.burn(named()));slip.classList.toggle('away',!on);}
+    function show(v){hand(false);[phone,screen].forEach(function(x){x.classList.toggle('away',x!==v);});box.classList.toggle('away',!!v);}
     function tray(n){                                          /* n dishes tapped so far */
       var rows=phone.querySelectorAll('li'),a=Math.min(2,n),b=Math.max(0,n-2),g=KINDS[1][2],f=phone.querySelector('.ft');
       [a,b].forEach(function(q,i){var u=rows[i].querySelector('u');if(u.textContent!==String(q||'')){u.textContent=q||'';rows[i].classList.toggle('got',q>0);rows[i].classList.remove('hit');rows[i].offsetWidth;if(q)rows[i].classList.add('hit');}});
@@ -64,26 +70,28 @@
       var mine=function(){return me===turn;},go=function(ms,f){return function(){if(mine())return pause(ms).then(function(){if(mine())f();});};};
       at(n);
       if(n===0){
-        phone.querySelector('.ft').classList.remove('sent');tray(still?6:0);show(phone);if(still)return pause(0);
-        var p=pause(500);[1,2,3,4,5,6].forEach(function(q){p=p.then(go(q===1?100:230,function(){tray(q);}));});
+        var tb=phone.querySelector('.tb'),t4=tb.querySelectorAll('.tg div')[3];
+        phone.querySelector('.ft').classList.remove('sent');tray(still?6:0);tb.classList.toggle('gone',still);t4.className='';show(phone);if(still)return pause(0);
+        /* the table first, then the dishes */
+        var p=pause(500).then(go(450,function(){t4.className='on';})).then(go(650,function(){tb.classList.add('gone');})).then(go(450,function(){}));[1,2,3,4,5,6].forEach(function(q){p=p.then(go(q===1?100:230,function(){tray(q);}));});
         return p.then(go(500,function(){phone.querySelector('.ft').classList.add('sent');})).then(go(650,function(){}));
       }
       if(n===2){
         cook(still?2:0);show(screen);if(still)return pause(0);
         return pause(500).then(go(300,function(){cook(1);})).then(go(1200,function(){cook(2);})).then(go(1500,function(){cook(3);})).then(go(1100,function(){}));
       }
-      show();
-      if(n===3)return print().then(go(500,function(){}));
+      machine(n===3?'big':'main');show();
+      if(n===3)return print().then(go(250,function(){hand(true);})).then(go(500,function(){}));
       sold=null;
       return out.print({name:'KOT 17',sub:['Table 4, Captain Ravi'],left:'Kitchen',right:new Date().toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}),head:['Item','','Qty'],rows:KINDS[1][2].slice(0,2).map(function(g,i){return [g[0],'',String(qty[i])];}),note:['Less spicy'],fast:true}).then(go(1300,function(){}));
     }
     function order(){
-      var me=++turn;hall.hidden=false;sold=null;
-      if(still){show();at(4);return print();}
-      [0,1,2,3].reduce(function(p,n){return p.then(function(){if(me===turn)return scene(n,me);});},Promise.resolve()).then(function(){if(me===turn)at(4);});
+      var me=++turn;hall.hidden=false;sold=null;ready('big');
+      if(still){machine('big');show();at(4);return print().then(function(){hand(true);});}
+      [0,1,2,3].reduce(function(p,n){return p.then(function(){if(me===turn)return scene(n,me);});},Promise.resolve()).then(function(){if(me===turn){at(4);hand(true);}});
     }
     steps.forEach(function(s,i){s.firstChild.addEventListener('click',function(){scene(i,++turn);});});
-    function skip(){turn++;if(k===1){show();at(4);}}
+    function skip(){turn++;if(k===1){machine('big');show();at(4);var me=turn;setTimeout(function(){if(me===turn&&sold)hand(true);},still?0:2700);}}
     function named(){var d=Object.assign({},sold);d.name=shop()||d.name;box.setAttribute('aria-label','Bill for '+d.name+', total '+d.total[1]);return d;}
     function print(){sold=bill();carry();return out.print(named());}
     function carry(){
@@ -96,7 +104,7 @@
 if(next&&window.TXASK){var card=el('div','gift'),top=el('div','gt'),words=el('div');top.innerHTML='<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M216,72H180.92c.39-.33.79-.65,1.17-1A29.53,29.53,0,0,0,192,49.57,32.62,32.62,0,0,0,158.44,16,29.53,29.53,0,0,0,137,25.91a54.94,54.94,0,0,0-9,14.48,54.94,54.94,0,0,0-9-14.48A29.53,29.53,0,0,0,97.56,16,32.62,32.62,0,0,0,64,49.57,29.53,29.53,0,0,0,73.91,71c.38.33.78.65,1.17,1H40A16,16,0,0,0,24,88v32a16,16,0,0,0,16,16v64a16,16,0,0,0,16,16h60a4,4,0,0,0,4-4V120H40V88h80v32h16V88h80v32H136v92a4,4,0,0,0,4,4h60a16,16,0,0,0,16-16V136a16,16,0,0,0,16-16V88A16,16,0,0,0,216,72ZM84.51,59a13.69,13.69,0,0,1-4.5-10A16.62,16.62,0,0,1,96.59,32h.49a13.69,13.69,0,0,1,10,4.5c8.39,9.48,11.35,25.2,12.39,34.92C109.71,70.39,94,67.43,84.51,59Zm87,0c-9.49,8.4-25.24,11.36-35,12.4C137.7,60.89,141,45.5,149,36.51a13.69,13.69,0,0,1,10-4.5h.49A16.62,16.62,0,0,1,176,49.08,13.69,13.69,0,0,1,171.49,59Z"/></svg>';title=el('b','','Use TX360 free for 7 days');words.append(title,el('span','','We send you the login and the printer\u2019s price.'));top.append(words);card.append(top,window.TXASK({go:'Start free',what:function(){return ['Free 7 days',KINDS[k][1]].concat(shop()?['Shop '+shop()]:[]);},say:want}));next.replaceWith(card);}
     var pill=el('div','namebar');name.before(pill);pill.append(name,go);if(till.querySelector('.do'))till.querySelector('.do').remove();goods.remove();
     function ask(){hm.querySelector('.deck').classList.add('sold');}
-    name.addEventListener('input',function(e){e.stopPropagation();if(shop().length>1)ask();if(k===1&&!sold){skip();print();}carry();if(sold)out.set(named());});
+    name.addEventListener('input',function(e){e.stopPropagation();if(shop().length>1)ask();if(k===1&&!sold){skip();print();}carry();if(sold)out.set(named());if(sold&&!slip.classList.contains('away'))hand(true);});
     name.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();skip();print();ask();}});
     go.addEventListener('click',function(){skip();print();ask();var b=box.getBoundingClientRect();if(b.top<-40||b.top>innerHeight*.7)box.parentElement.scrollIntoView({block:'center',behavior:still?'auto':'smooth'});});
     till.hidden=false;draw();
