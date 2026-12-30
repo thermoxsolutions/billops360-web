@@ -6,9 +6,9 @@
  * shop back into the broken state real shops were left in - every one
  * of them numbered TNT-10001 - and watch it get out again.
  */
-import worker, { Tenant, Directory, morningRound } from '../src/worker.js';
+import worker, { Tenant, Directory, Parcels, morningRound } from '../src/worker.js';
 
-export { Tenant, Directory };
+export { Tenant, Directory, Parcels };
 
 export default {
   async fetch(request, env, ctx) {
