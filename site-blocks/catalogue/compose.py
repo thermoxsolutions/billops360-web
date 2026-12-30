@@ -52,4 +52,18 @@ def small():
 def thumbs():
     for k in ('retail','restaurant','bus','parking'): i=rd(f'a/c-{k}.jpg'); i.crop((60,560,1594,1601)).resize((448,304),Image.LANCZOS).save(f'a/t-{k}.jpg',quality=90)
     rd('a/hotel1.jpg').crop((120,250,1200,983)).resize((448,304),Image.LANCZOS).save('a/t-custom.jpg',quality=90)
-if __name__=='__main__': hard(); soft(); small(); thumbs()
+def finish(a,col,n,cut):
+    """the part of the picture that the new cover shows: 180 mm, dark behind the name at the top left"""
+    a=a[round(cut*PX):round(cut*PX)+round(180.5*PX)]; Y,X=np.indices(a.shape[:2]); y=Y/PX; x=X/PX; w=np.clip((78-y)/52,0,1); w=w*w*(3-2*w)*.80*(1-.45*np.clip((x-80)/110,0,1)); a=a*(1-w[...,None])+np.array(col)*.42*w[...,None]; out(a,n)
+def third():
+    h=226; T=lambda k:J(f'plate-{k}.json')['back'][1]/100*1340/1240*1654; c=40
+    a=back('p101',h); finish(stand(a,'tx101',1010,1620,960,T('p101'),.75),(48,14,6),'v-tx101.jpg',c)
+    a=back('p102',h); finish(stand(a,'tx102',1010,1620,1040,T('p102')),(10,30,84),'v-tx102.jpg',c)
+    a=back('p103',h); finish(stand(a,'tx103b',1130,1640,730,T('p103')),(24,28,34),'v-tx103.jpg',c)
+    a=back('pscan',h); finish(scan(a,T('pscan')),(6,44,36),'v-scan.jpg',c)
+    a=back('p102',h)[:,::-1].copy(); finish(stand(a,'td302',980,1640,1040,T('p102')),(10,46,24),'v-draw.jpg',c)
+    a=back('p102',h); t=T('p102'); a=stand(a,'td302',1240,1370,660,t); a=stand(a,'tx101',560,1290,540,t); a=stand(a,'tx102',1010,1640,520,t); a=stand(a,'tx103',300,1650,360,t); a=stand(a,'tx401',670,1650,250,t) if os.path.exists(H+'tx401-cut.png') else a; a=stand(a,'scan',1450,1655,310,t); finish(a,(60,14,4),'v-all.jpg',c)
+    if os.path.exists(R+'plate-p401.png'): i=rd(R+'plate-p401.png'); i=i.resize((1654,round(i.height*1654/i.width)),Image.LANCZOS); finish(np.asarray(i,float),(40,16,60),'v-tx401.jpg',(i.height/PX-180.5)*.93)
+    for k,l,p,c2 in (('retail','r-till.jpg','r-ph.jpg',(10,34,98)),('restaurant','d-floor.jpg','d-ph2.jpg',(44,8,10)),('bus','b-col.jpg','b-ph3.jpg',(4,52,62)),('parking','p-now.jpg','p-ph.jpg',(30,20,86))):
+        a=np.asarray(rd(R+f'desk-{k}.png').resize((1654,2339),Image.LANCZOS),float); j=J(f'desk-{k}.json'); a=warp(a,l,j['lap']); a=warp(a,p,j['ph']); finish(a,c2,f'v-{k}.jpg',0)
+if __name__=='__main__': third()

@@ -5,7 +5,7 @@ from lib import *
 from mathutils import noise
 what=sys.argv[1]; q=len(sys.argv)>2
 # the same places seen from higher up with an empty counter, for the machines to stand on
-PLATE={'p101':'restaurant','p102':'retail','p103':'parking','pscan':'retail','pdraw':'retail'}; ISP=what in PLATE; kind=PLATE.get(what,what)
+PLATE={'p101':'restaurant','p102':'retail','p103':'parking','pscan':'retail','pdraw':'retail','p401':'restaurant'}; ISP=what in PLATE; kind=PLATE.get(what,what)
 A='/home/claude/kat/a/'
 C=dict(retail=('#2c5fd8','#c79558','#8b5c2e','#173a94','r-till.jpg','r-ph.jpg'),restaurant=('#7d1f26','#6b4028','#2e180d','#5a141b','d-floor.jpg','d-ph2.jpg'),bus=('#0f7f92','#d3cbbb','#b9ae9a','#07444f','b-col.jpg','b-ph3.jpg'),parking=('#5b3fd6','#b4b2ae','#8f8d8a','#26166f','p-now.jpg','p-ph.jpg'))[kind]
 W,H=(1160,1641) if not ISP else (930,1005)
@@ -220,6 +220,11 @@ else:
 if kind in('bus','parking'): area((-1.3,-1.6,1.5),(0,.05,.05),1.2,34,(1,.96,.9)); area((1.3,-1.2,1.0),(0,.1,.1),1.0,12,(.9,.95,1))
 else: area((-1.3,-1.25,1.35),(0,.05,.05),1.0,24,(1,.95,.88)); area((1.25,-1.0,.9),(0,.1,.1),.9,7,(.86,.93,1))
 if ISP:
+    if what=='p401':
+        import handheld as HH
+        e=empty((.045,-.02,0),(0,0,-.30)); w2=wood('st4','#c08a50','#7d5128',9,.45,'X',coat=.15); box(.100,.085,.016,w2,(0,.016,.008),bev=.004,parent=e); g=empty((0,-.006,.0150),(math.radians(90-15),0,0),e); box(.080,.110,.009,w2,(0,.052,-.0145),bev=.003,parent=g)
+        HH.handheld(g,A+'h-kot.png',A+'h-paper.png'); area((-.5,-.6,.6),(0,0,.15),.5,7,(1,.97,.93)); area((.7,-.3,.5),(0,0,.15),.5,4,(.9,.95,1))
+        camera((0,-1.30,.33),(0,0,.150),122,dof=1.29,fstop=4.0); bpy.context.scene.camera.data.shift_y=.085; shoot(f'/home/claude/r3d/plate-{what}{"-q" if q else ""}.png'); sys.exit()
     camera((0,-1.22,.58),(0,0,.02),50,dof=1.33,fstop=2.4); bpy.context.scene.camera.data.shift_y=.22; area((-.9,-.7,1.3),(0,0,0),.8,10,(1,.97,.92))
     json.dump({'o':at((0,0,0)),'x':at((.1,0,0)),'y':at((0,.1,0)),'z':at((0,0,.1)),'back':at((0,YB,0)),'front':at((0,YF,0))},open(f'plate-{what}.json','w')); shoot(f'/home/claude/r3d/plate-{what}{"-q" if q else ""}.png'); sys.exit()
 cam=camera((0,-1.36,.29),(0,0,.10),50,dof=1.37,fstop=3.4); bpy.context.scene.camera.data.shift_y=-.075; bpy.context.view_layer.update()

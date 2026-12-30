@@ -162,9 +162,9 @@ OUT = [
     [('Printers and software', 'Both'), ('Printers', 'Printers'), ('Software', 'Software')], 'Hello ThermoX, I want to become a dealer. My shop is: ', 'Your shop'))]
 
 # The catalogue of each page, public attachments in Odoo. Made by catalogue/gen.py.
-CAT = {'restaurant': '4849/TX360-Software-for-Restaurants-Catalogue.pdf?unique=5638b9db', 'takeaway': '4849/TX360-Software-for-Restaurants-Catalogue.pdf?unique=5638b9db', 'shop': '4848/TX360-Software-for-Retail-Shops-Catalogue.pdf?unique=f703ddad',
-       'parking': '4851/TX360-Software-for-Parking-Catalogue.pdf?unique=9108babb', 'bus': '4850/TX360-Software-for-Bus-Tickets-Catalogue.pdf?unique=1cd12f8f', 'hotel': '4852/ThermoX-Software-Made-for-You-Catalogue.pdf?unique=353d50c9',
-       'school': '4852/ThermoX-Software-Made-for-You-Catalogue.pdf?unique=353d50c9', 'dealer': '4853/ThermoX-Complete-Catalogue.pdf?unique=8dd2c3e9'}
+CAT = {'restaurant': '4863/TX360-Software-for-Restaurants-Catalogue.pdf?unique=ea60d5f5', 'takeaway': '4863/TX360-Software-for-Restaurants-Catalogue.pdf?unique=ea60d5f5', 'shop': '4862/TX360-Software-for-Retail-Shops-Catalogue.pdf?unique=cc2a001e',
+       'parking': '4865/TX360-Software-for-Parking-Catalogue.pdf?unique=6183acb0', 'bus': '4864/TX360-Software-for-Bus-Tickets-Catalogue.pdf?unique=01161e85', 'hotel': '4852/ThermoX-Software-Made-for-You-Catalogue.pdf?unique=353d50c9',
+       'school': '4852/ThermoX-Software-Made-for-You-Catalogue.pdf?unique=353d50c9', 'dealer': '4866/ThermoX-Complete-Catalogue.pdf?unique=2b512be4'}
 REAL = json.load(open(os.path.join(HERE, 'real.json')))   # written by real_scenes.py
 for p in OUT:
     key = 'website.' + p['url'].strip('/').replace('-', '_')
