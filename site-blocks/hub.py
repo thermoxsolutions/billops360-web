@@ -1,0 +1,24 @@
+"""TX360 ERP and every business around it: a section of the home page (hub.html) and the same thing as a picture to send (hub-poster.html).
+Icons: Phosphor (MIT licence). CSS is in site.css, the moving part in site.js."""
+import math, re, os
+from xml.dom import minidom
+I='/home/claude/ic/node_modules/@phosphor-icons/core/assets/fill/'
+K,T,R,PK,B='/kirana-shop-billing-software','/takeaway-delivery-billing-software','/restaurant-billing-software','/parking-ticket-software','/bus-ticket-software'
+N=[('Retail mart','shopping-cart',K,'#1d63d8','Barcode, stock, khata and GST bills'),('Medical shop','first-aid-kit',K,'#c62828','Batch and expiry on every bill'),('Parking','car-profile',PK,'#5a3bdc','Slip at the gate, right charge at the exit'),
+   ('Ticketing','bus',B,'#0b7285','Two stops, one tap, one ticket'),('Hotel','bed','/hotel-software','#8a4b12','Rooms, check-in and one bill. Made to order'),('School','graduation-cap','/school-erp-software','#2b6e3f','Admissions, fees and attendance. Made to order'),
+   ('Restaurant','fork-knife',R,'#c93206','Tables, KOT to the kitchen, split bills'),('Vegetable shop','carrot',K,'#3c7a10','Loose items, quick bills and daily cash'),('Footwear shop','sneaker',K,'#a3195b','Quick bills, and returns with the bill number'),
+   ('Cloth shop','t-shirt',K,'#7a2fb5','Tags, discounts and returns'),('Delivery','moped',T,'#b35c00','Token, rider and delivery charge'),('Your work','storefront','#enquiry','#3d4450','Tell us how you work. Made to order')]
+def icon(n): return re.sub(r'<svg [^>]*>','<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">',open(I+n+'-fill.svg').read()).strip()
+W,H=1200,640; P=[]
+for i in range(len(N)):
+    a=math.radians(-90+360/len(N)*(i+.5)); P.append((W/2+math.cos(a)*W*.405, H*.485+math.sin(a)*H*.385))
+paths=''
+for i,(x,y) in enumerate(P):
+    dx,dy=x-W/2,y-H*.485; mx,my=W/2+dx*.56-dy*.16,H*.485+dy*.56+dx*.10; paths+=f'<path d="M{W/2:.0f} {H*.485:.0f}Q{mx:.0f} {my:.0f} {x:.0f} {y:.0f}" stroke="{N[i][3]}"/>'
+nodes=''.join(f'<a class="n" href="{u}" style="left:{x/W*100:.2f}%;top:{y/H*100:.2f}%;--c:{c}" data-say="{s}"><i>{icon(k)}</i><b>{n}</b>'+('<small>Made to order</small>' if 'Made to order' in s else '')+'</a>' for (n,k,u,c,s),(x,y) in zip(N,P))
+LEAD='Billing, stock, khata, staff and reports, for the work you do.'
+HTML=f'<section class="s_text_block tx-hub o_colored_level" data-snippet="s_text_block" data-name="TX360 for every business"><div class="container"><h2>One software for every kind of business</h2><p class="lead">{LEAD}</p><div class="ring o_not_editable"><svg class="ln" viewBox="0 0 {W} {H}" fill="none" aria-hidden="true">{paths}</svg><div class="mid"><strong>TX360</strong><em>ERP</em><span></span></div>{nodes}</div></div></section>'
+minidom.parseString(HTML.encode()); D=os.path.dirname(os.path.abspath(__file__)); open(D+'/hub.html','w').write(HTML); print(len(HTML))
+# the same as one picture, to send on WhatsApp or print
+F='/home/claude/prev/node_modules/@fontsource/'
+open('/tmp/poster.html','w').write('<!doctype html><meta charset=utf-8>'+''.join(f'<link rel=stylesheet href={F}{x}.css>' for x in ('manrope/700','manrope/800','inter/400','inter/500','inter/600'))+'<style>'+open(D+'/site.css').read().split('/* ---------- TX360 ERP with every business around it ---------- */')[1].split('@media (max-width:991px)')[0]+'''*{box-sizing:border-box}body{margin:0;width:1600px;height:1600px;background:#f3f4f6;font-family:Inter;position:relative;overflow:hidden}h2,.mid strong{font-family:Manrope}.tx-hub{padding:56px 0 0;overflow:visible}.container{width:1600px}.tx-hub h2{font-size:86px;max-width:1300px;margin:26px auto 0}.tx-hub .lead{font-size:34px;margin:20px auto 0}.tx-hub .ring{max-width:none;width:1600px;aspect-ratio:auto;height:880px;margin-top:44px}.tx-hub .mid{width:400px}.tx-hub .mid strong{font-size:88px}.tx-hub .mid em{font-size:40px}.tx-hub .mid span{font-size:25px;max-width:270px}.tx-hub .n{width:250px;transform:translate(-50%,-62px)}.tx-hub .n i{width:124px;height:124px}.tx-hub .n svg{width:68px;height:68px}.tx-hub .n b{font-size:30px;margin-top:20px}.tx-hub .n small{font-size:23px}.top{position:absolute;left:0;right:0;top:44px;text-align:center}.top img{height:150px;mix-blend-mode:multiply}.ft{position:absolute;left:0;right:0;bottom:0;height:112px;background:#12151d;color:#fff;display:flex;align-items:center;justify-content:center;gap:70px;font-size:34px;font-weight:600}.tx-hub .ln path{opacity:.6;stroke-width:4}</style><div class=top><img src=/home/claude/kat/up6/tx-logo-own.png></div><div style="height:176px"></div>'''+HTML.replace('<span></span>','<span>Billing, stock, khata, staff and reports</span>').replace(LEAD,'Billing, stock, khata, staff and reports. Free to try for 7 days.').replace('viewBox="0 0 1200 640"','viewBox="0 0 1200 640" preserveAspectRatio="none"')+'<div class=ft><span>WhatsApp 70703 72411</span><span>www.thermoxsolutions.in</span></div>')

@@ -1,7 +1,7 @@
 (function(){
   if(window.self!==window.top)return;
   var CHAT='https://wa.me/917070372411?text=',SERVER='https://billops360.thermoxsolutions.workers.dev/';
-  function ready(){chat();order();ports();setof();soft();shop();strip();form();magnet();}
+  function ready(){chat();order();ports();setof();soft();shop();strip();hub();form();magnet();}
 
   /* ---- a number in one step ----
      The shortest way is a tap: WhatsApp opens with the message written, and the number comes with it.
@@ -96,7 +96,7 @@
 
   /* The software plans: the shipping words of the shop do not fit them */
   function soft(){
-    if(!/^\/(en_US\/|en\/)?shop\/tx360-billing-software/.test(location.pathname))return;
+    if(!/^\/(en_US\/|en\/)?shop\/tx360-/.test(location.pathname))return;
     [].forEach.call(document.querySelectorAll('#product_details p,#product_details div'),function(e){
       if(e.children.length<12&&/^\s*Terms & Conditions:/.test(e.textContent)&&e.textContent.length<700&&!e.querySelector('form'))e.innerHTML='<p><strong>This is software.</strong> Nothing is shipped. After you pay, we set up your account and send you the login.</p>';
     });
@@ -106,11 +106,42 @@
   function shop(){
     var w=document.querySelector('.o_wsale_products_page>.oe_website_sale');if(!w)return;
     var name=(location.pathname.match(/\/category\/([a-z0-9-]+?)-\d+/)||[])[1],now=document.querySelector('.breadcrumb .active'),h=document.createElement('div');h.className='tx-sh';
-    var T={'thermal-printers':['Bill printers','For the counter, the kitchen and the road. All of them work with TX360.'],'cash-drawers':['Cash drawers','They open by themselves when the bill prints.'],'barcode-scanners':['Barcode scanners','Point, beep, and the item is on the bill.'],'handheld-pos':['Handheld POS','Bill, scan and print with one machine.'],'billing-software':['TX360 billing software','For shops, restaurants, buses and parking. Free to try for 7 days.'],'paper-rolls':['Paper rolls','Thermal rolls for 2 inch and 3 inch printers.'],'wep-spare-parts':['Spare parts','Parts for WeP billing machines.']}[name];
+    var T={'thermal-printers':['Bill printers','For the counter, the kitchen and the road. All of them work with TX360.'],'cash-drawers':['Cash drawers','They open by themselves when the bill prints.'],'barcode-scanners':['Barcode scanners','Point, beep, and the item is on the bill.'],'handheld-pos':['Handheld POS','Bill, scan and print with one machine.'],'billing-software':['TX360 software','The full billing software, or only parking or only ticketing. Free to try for 7 days.'],'paper-rolls':['Paper rolls','Thermal rolls for 2 inch and 3 inch printers.'],'wep-spare-parts':['Spare parts','Parts for WeP billing machines.']}[name];
     if(!T)T=name?[(now?now.textContent:name.replace(/-/g,' ')).trim(),'']:['Everything for the billing counter','Printers, scanners, cash drawers and the software that runs them.'];
     if(location.search.indexOf('search=')>-1)return;
     var a=document.createElement(document.querySelector('#wrap h1')?'h2':'h1');a.textContent=T[0];h.appendChild(a);if(T[1]){var p=document.createElement('p');p.textContent=T[1];h.appendChild(p);}
     w.insertBefore(h,w.firstChild);
+  }
+
+  /* TX360 and the businesses around it. They come out of the middle one by one, small lights run along the
+     lines, and each business in turn tells what it gets. It moves only while it is on the screen. */
+  function hub(){
+    var h=document.querySelector('.tx-hub');if(!h)return;
+    var ring=h.querySelector('.ring'),mid=h.querySelector('.mid'),svg=h.querySelector('.ln'),n=[].slice.call(h.querySelectorAll('.n')),say=mid&&mid.querySelector('span'),NS='http://www.w3.org/2000/svg',at=-1,rest=0,seen=false,born=false,still=matchMedia('(prefers-reduced-motion:reduce)').matches,p=[],dots=[],wide=true;
+    if(!n.length||!say||!svg)return;
+    function middle(e){var r=e.getBoundingClientRect(),q=ring.getBoundingClientRect();return [r.left-q.left+r.width/2,r.top-q.top+r.height/2];}
+    function lines(){
+      var W=ring.clientWidth,H=ring.clientHeight,c=middle(mid);wide=matchMedia('(min-width:992px)').matches;svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.replaceChildren();p=[];dots=[];
+      n.forEach(function(x,i){
+        var e=middle(x.querySelector('i')),dx=e[0]-c[0],dy=e[1]-c[1],d='M'+c.map(Math.round).join(' ')+'Q'+Math.round(c[0]+dx*.56-dy*.16)+' '+Math.round(c[1]+dy*.56+dx*.10)+' '+e.map(Math.round).join(' '),l=document.createElementNS(NS,'path');
+        l.setAttribute('d',d);l.setAttribute('stroke',x.style.getPropertyValue('--c'));svg.append(l);p.push(l);
+        if(!still&&wide){var o=document.createElementNS(NS,'circle'),m=document.createElementNS(NS,'animateMotion');o.setAttribute('r','6');o.setAttribute('fill',x.style.getPropertyValue('--c'));o.setAttribute('class','dot');m.setAttribute('path',d);m.setAttribute('dur',(2.6+i%4*.35)+'s');m.setAttribute('begin',(i*.31%2.4)+'s');m.setAttribute('repeatCount','indefinite');o.append(m);svg.append(o);dots.push(o);}
+      });
+      if(at>-1&&p[at])p[at].classList.add('on');
+    }
+    function show(i){at=i;n.forEach(function(x,k){x.classList.toggle('on',k===i);});p.forEach(function(x,k){x.classList.toggle('on',k===i);});say.textContent=n[i].getAttribute('data-say');
+      if(!still){say.animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'none'}],{duration:260});if(p[i])draw(p[i],520,0);}}
+    function draw(l,ms,wait){var L=l.getTotalLength();l.style.strokeDasharray=L;l.animate([{strokeDashoffset:L},{strokeDashoffset:0}],{duration:ms,delay:wait,fill:'backwards',easing:'cubic-bezier(.3,.7,.2,1)'}).onfinish=function(){l.style.strokeDasharray='';};}
+    function birth(){
+      born=true;h.classList.remove('pre');mid.animate([{transform:mid.style.transform||getComputedStyle(mid).transform.replace('none','')+' scale(.4)',opacity:0},{opacity:1}],{duration:650,easing:'cubic-bezier(.2,1.4,.4,1)'});
+      var c=middle(mid);n.forEach(function(x,i){var e=middle(x),w=420+i*110;x.animate([{translate:(c[0]-e[0])+'px '+(c[1]-e[1])+'px',scale:.15,opacity:0},{opacity:1,offset:.45},{translate:'0 0',scale:1,opacity:1}],{duration:900,delay:w,fill:'backwards',easing:'cubic-bezier(.2,1.12,.35,1)'});if(wide&&p[i])draw(p[i],800,w);});
+      dots.forEach(function(o){o.animate([{opacity:0},{opacity:1}],{duration:500,delay:2300,fill:'backwards'});});rest=Date.now()+2400;
+    }
+    n.forEach(function(x,i){['pointerenter','focus'].forEach(function(e){x.addEventListener(e,function(){rest=Date.now()+5000;if(at!==i)show(i);});});});
+    lines();show(0);var W0=ring.clientWidth;addEventListener('resize',function(){if(ring.clientWidth!==W0){W0=ring.clientWidth;lines();}});if(document.fonts&&document.fonts.ready)document.fonts.ready.then(lines);
+    if(still)return;h.classList.add('pre');svg.pauseAnimations();
+    new IntersectionObserver(function(e){seen=e[0].isIntersecting;h.classList.toggle('live',seen);if(seen){svg.unpauseAnimations();if(!born)birth();}else svg.pauseAnimations();},{threshold:.18}).observe(ring);
+    setInterval(function(){if(seen&&!document.hidden&&Date.now()>rest)show((at+1)%n.length);},2300);
   }
 
   /* The product strip: one step every few seconds, until someone touches it */

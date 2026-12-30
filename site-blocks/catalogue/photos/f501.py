@@ -34,8 +34,8 @@ for (lx,ly),(rx,ry),k in zip(LE,RE,t):
 x0,x1,y0,y1=1080,1920,60,800; gy,gx=np.mgrid[y0:y1,x0:x1]; uu=griddata(np.array(qp),np.array(v)[:,0],(gx,gy),'cubic'); kk=griddata(np.array(qp),np.array(v)[:,1],(gx,gy),'cubic'); kk=np.where(np.isnan(kk),1.45,kk); uu=np.where(np.isnan(uu),.5,uu)
 sh=1-.30*np.exp(-kk/.035)-.10*np.exp(-kk/.16)-.26*np.clip((kk-1.05)/.42,0,1)**1.5-.05*np.clip((.12-uu)/.12,0,1)-.10*np.clip((uu-.86)/.14,0,1)*np.clip(1-kk/.9,0,1); sh=nd.gaussian_filter(sh,2)
 P=np.dstack([sh*252,sh*251.5,sh*250])
-B=np.asarray(Image.open('ink3.png').getchannel('A'),float)/255; bh,bw=B.shape; print('sheet',t[-1],'bill',bh/bw*384/464)
-mx=((uu-.5)*464/384+.5)*bw; my=bh-(kk-.075)*464/384*bw; k_=max(1,bw/700); Bs=nd.gaussian_filter(B,k_*.45)
+B=np.asarray(Image.open(sys.argv[3] if len(sys.argv)>3 else 'ink3.png').getchannel('A'),float)/255; bh,bw=B.shape; print('sheet',t[-1],'bill',bh/bw*384/464)
+mx=((uu-.5)*464/384+.5)*bw; my=bh-(kk-(.20 if len(sys.argv)>3 else .075))*464/384*bw; k_=max(1,bw/700); Bs=nd.gaussian_filter(B,k_*.45)
 ink=cv2.remap(Bs.astype(np.float32),mx.astype(np.float32),my.astype(np.float32),cv2.INTER_LINEAR,borderValue=0)[...,None]; P=P*(1-ink*.9)+np.array([34,32,42])*ink*.9
 f=face[y0:y1,x0:x1,None]; a[y0:y1,x0:x1]=a[y0:y1,x0:x1]*(1-f)+P*f; al=np.maximum(al,face)
 o=cut(a,al,'/tmp/x'); o=o.crop(o.getchannel('A').point(lambda v:255*(v>10)).getbbox()); o.save(NAME+'-cut.png'); print(o.size)
