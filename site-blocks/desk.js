@@ -24,12 +24,12 @@
     return Promise.all([kw('sale.order','search_read',[[['state','in',['sent','sale']]],f],{limit:120,order:'date_order desc'}),ask({a:'list'})]).then(function(r){
       book={};r[1].forEach(function(p){book[p.ref]=p;});var os=r[0],ids=os.map(function(o){return o.id;}),ps=[],tx=[];
       os.forEach(function(o){ps.push(o.partner_shipping_id[0],o.partner_id[0]);tx=tx.concat(o.transaction_ids);});
-      return Promise.all([kw('res.partner','read',[ps.filter(function(x,i){return ps.indexOf(x)===i;}),['name','city','zip','phone','mobile']]),kw('sale.order.line','search_read',[[['order_id','in',ids],['is_delivery','=',false],['display_type','=',false]],['order_id','product_id','product_uom_qty','product_type']]),tx.length?kw('payment.transaction','read',[tx,['state','provider_id']]):[]]).then(function(q){
+      return Promise.all([kw('res.partner','read',[ps.filter(function(x,i){return ps.indexOf(x)===i;}),['name','city','zip','phone','mobile','email']]),kw('sale.order.line','search_read',[[['order_id','in',ids],['is_delivery','=',false],['display_type','=',false]],['order_id','product_id','product_uom_qty','product_type']]),tx.length?kw('payment.transaction','read',[tx,['state','provider_id']]):[]]).then(function(q){
         var P={},L={},X={};q[0].forEach(function(p){P[p.id]=p;});q[1].forEach(function(l){(L[l.order_id[0]]=L[l.order_id[0]]||[]).push(l);});q[2].forEach(function(t){X[t.id]=t;});
         orders=os.map(function(o){
           var s=P[o.partner_shipping_id[0]]||{},b=P[o.partner_id[0]]||{},ls=(L[o.id]||[]).filter(function(l){return l.product_type!=='service';}),ts=o.transaction_ids.map(function(i){return X[i];}).filter(Boolean);
           var paid=ts.some(function(t){return t.state==='done';}),cod=ts.some(function(t){return /cash/i.test(t.provider_id[1]);});
-          return {id:o.id,ref:o.name.toUpperCase(),who:b.id,name:s.name||b.name||'',city:s.city||b.city||'',pin:s.zip||b.zip||'',phone:String(s.mobile||s.phone||b.mobile||b.phone||'').replace(/\D/g,'').slice(-10),at:+new Date(o.date_order.replace(' ','T')+'Z'),total:o.amount_total,pay:paid?'Paid':cod?'COD':o.state==='sale'?'Confirmed':'Not paid',goods:ls.map(function(l){return (l.product_uom_qty>1?l.product_uom_qty+' x ':'')+String(l.product_id[1]).replace(/^\[[^\]]*\]\s*/,'');}).join(', '),has:ls.length>0};
+          return {id:o.id,ref:o.name.toUpperCase(),mail:s.email||b.email||'',name:s.name||b.name||'',city:s.city||b.city||'',pin:s.zip||b.zip||'',phone:String(s.mobile||s.phone||b.mobile||b.phone||'').replace(/\D/g,'').slice(-10),at:+new Date(o.date_order.replace(' ','T')+'Z'),total:o.amount_total,pay:paid?'Paid':cod?'COD':o.state==='sale'?'Confirmed':'Not paid',goods:ls.map(function(l){return (l.product_uom_qty>1?l.product_uom_qty+' x ':'')+String(l.product_id[1]).replace(/^\[[^\]]*\]\s*/,'');}).join(', '),has:ls.length>0};
         }).filter(function(o){return o.has||book[o.ref];});
         var known={};orders.forEach(function(o){known[o.ref]=1;});
         Object.keys(book).forEach(function(r){if(!known[r]){var p=book[r];orders.push({ref:r,name:p.name,city:p.city,pin:p.pin,phone:'',at:p.placed,goods:p.items||'',pay:'',hand:true});}});
@@ -39,10 +39,37 @@
   function kind(o){var p=book[o.ref];return p&&p.steps.length?p.steps[p.steps.length-1].kind:'';}
   function group(o){var k=kind(o);return !k?'new':k==='packed'?'packed':k==='done'||k==='back'?'end':'way';}
   function pageOf(o){return location.origin+'/track?o='+encodeURIComponent(o.ref)+'&k='+book[o.ref].k;}
+  function facts(o){
+    var p=book[o.ref],k=kind(o),l=p.steps[p.steps.length-1],cod=o.pay==='COD'&&(k==='sent'||k==='place'||k==='out')?' Please keep '+rs(o.total)+' ready for the courier.':'';
+    return {k:k,place:l.place,hi:(o.name||'').trim().split(/\s+/)[0],
+      head:{packed:'Your order is packed',sent:'Your order is on the way',place:'Your order has reached '+l.place,out:'Out for delivery today',fail:'We missed you today',done:'Your order is delivered',back:'Your order is coming back to us'}[k],
+      say:{packed:'It is packed and ready. The courier picks it up next, and we will send you the tracking number.',sent:'We have handed it to '+p.courier+'. It usually takes 3 to 7 working days.'+cod,place:'It is moving towards you with '+p.courier+'.'+cod,out:'The courier brings it to you today. Please keep your phone near you.'+cod,fail:'The courier could not deliver it. They will try again on the next working day.',done:'Thank you for buying from ThermoX Solutions. If anything is not right, tell us and we will help.',back:'The courier is returning it to us. Please contact us and we will sort it out.'}[k],
+      rows:[['Order number',o.ref],['Item',o.goods],['Deliver to',[o.city,o.pin].filter(Boolean).join(' ')],['Courier',p.courier],['Tracking number',p.awb]].filter(function(r){return r[1];}),
+      link:pageOf(o),far:p.url,courier:p.courier};
+  }
   function words(o){
-    var p=book[o.ref],k=kind(o),l=p.steps[p.steps.length-1],n=(o.name||'').split(' ')[0];
-    var t={packed:'is packed. The courier picks it up next.',sent:'is on the way with '+p.courier+'. Tracking number: '+p.awb+'.',place:'has reached '+l.place+'.',out:'is out for delivery. Please keep your phone near you.',fail:'could not be delivered. The courier will try again.',done:'has been delivered. Thank you for buying from us.',back:'is coming back to us. Please call us.'}[k];
-    return 'Hello '+n+', your ThermoX order '+o.ref+' '+t+' See it here: '+pageOf(o);
+    var f=facts(o);
+    return '*ThermoX Solutions*\n\nHello '+f.hi+',\n\n*'+f.head+'.*\n'+f.say+'\n\n'+f.rows.filter(function(r){return r[0]!=='Deliver to';}).map(function(r){return r[0]+': '+(r[0]==='Item'?r[1]:'*'+r[1]+'*');}).join('\n')+'\n\nTrack your order:\n'+f.link+'\n\nFor any help, reply to this message.';
+  }
+  function safe(t){return String(t).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+  /* mail programs only understand tables and inline styles */
+  function letter(o,more){
+    var f=facts(o),F='font-family:Arial,Helvetica,sans-serif;',at={packed:1,sent:2,place:2,fail:3,out:3,done:4,back:0}[f.k],c=f.k==='done'?'#128c4b':'#c93206';
+    var bar=['Packed','On the way','Out for delivery','Delivered'].map(function(t,i){var on=i<at;return '<td width="25%" valign="top" style="padding:0 3px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td height="6" style="height:6px;line-height:6px;font-size:0;border-radius:3px;background:'+(on?c:'#e3e3df')+';">&nbsp;</td></tr><tr><td style="'+F+'font-size:12px;line-height:16px;padding-top:8px;color:'+(on?'#15171c':'#6b717c')+';font-weight:'+(i===at-1?'bold':'normal')+';">'+t+'</td></tr></table></td>';}).join('');
+    var rows=f.rows.map(function(r,i){return '<tr><td valign="top" width="38%" style="'+F+'font-size:14px;line-height:21px;color:#525863;padding:12px 12px 12px 0;'+(i?'border-top:1px solid #e3e3df;':'')+'">'+r[0]+'</td><td valign="top" style="'+F+'font-size:14px;line-height:21px;color:#15171c;font-weight:bold;padding:12px 0;'+(i?'border-top:1px solid #e3e3df;':'')+'">'+safe(r[1])+'</td></tr>';}).join('');
+    return '<div style="display:none;max-height:0;overflow:hidden;">'+safe(f.say)+'</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f1ef;"><tr><td align="center" style="padding:24px 12px;"><table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#ffffff;border-radius:14px;">'+
+      '<tr><td style="padding:24px 32px 18px;border-bottom:1px solid #e3e3df;"><img src="'+location.origin+'/web/content/5449/thermox-logo.png?unique=b1d7da26" alt="ThermoX Solutions" width="110" height="84" style="width:110px;height:84px;display:block;border:0;"></td></tr>'+
+      '<tr><td style="padding:30px 32px 0;"><h1 style="'+F+'margin:0 0 14px;font-size:27px;line-height:33px;color:'+(f.k==='done'?'#128c4b':'#15171c')+';">'+safe(f.head)+'</h1><p style="'+F+'margin:0 0 8px;font-size:16px;line-height:25px;color:#15171c;">Hello '+safe(f.hi)+',</p><p style="'+F+'margin:0;font-size:16px;line-height:25px;color:#15171c;">'+safe(f.say)+'</p>'+(more?'<p style="'+F+'margin:12px 0 0;font-size:16px;line-height:25px;color:#15171c;">'+safe(more)+'</p>':'')+'</td></tr>'+
+      (at?'<tr><td style="padding:26px 29px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'+bar+'</tr></table></td></tr>':'')+
+      '<tr><td style="padding:26px 32px 0;"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:#c93206;border-radius:28px;"><a href="'+safe(f.link)+'" style="'+F+'display:inline-block;padding:15px 34px;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none;">Track your order</a></td></tr></table>'+(f.far&&f.k!=='done'?'<p style="'+F+'margin:14px 0 0;font-size:14px;line-height:21px;"><a href="'+safe(f.far)+'" style="color:#15171c;">See it on the '+safe(f.courier)+' website</a></p>':'')+'</td></tr>'+
+      '<tr><td style="padding:22px 32px 26px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #e3e3df;">'+rows+'</table></td></tr>'+
+      '<tr><td style="'+F+'padding:22px 32px 26px;background:#15171c;border-radius:0 0 14px 14px;font-size:14px;line-height:22px;color:#d9dade;"><b style="color:#ffffff;">Need help?</b><br>WhatsApp <a href="https://wa.me/917070372411" style="color:#ffffff;">70703 72411</a> or reply to this email.<br><br>ThermoX Solutions, Panki, Jharkhand 822122<br><a href="'+location.origin+'" style="color:#ffffff;">www.thermoxsolutions.in</a></td></tr></table></td></tr></table>';
+  }
+  /* sent straight to the address, then looked up, so the desk says what really happened */
+  function post(o,to,more){
+    var f=facts(o),v={subject:f.head+' ('+o.ref+')',body_html:letter(o,more),body:'<p>'+safe(f.head)+'. '+safe(f.say)+(more?' '+safe(more):'')+'</p>',email_to:to,auto_delete:false,message_type:'email_outgoing'};
+    if(o.id){v.model='sale.order';v.res_id=o.id;}
+    return kw('mail.mail','create',[v]).then(function(c){var id=Array.isArray(c)?c[0]:c;return kw('mail.mail','send',[[id]]).then(function(){return kw('mail.mail','read',[[id],['state','failure_reason']]);});}).then(function(r){if(r[0].state!=='sent')throw new Error('The email did not go. '+(r[0].failure_reason||'Please try again in a while.'));});
   }
   function save(o,x){
     return ask(Object.assign({a:'save',ref:o.ref,name:o.name,city:o.city,pin:o.pin,last4:o.phone.slice(-4),items:o.goods,placed:o.at},x)).then(function(p){book[o.ref]=p;if(!orders.some(function(q){return q.ref===o.ref;}))orders.unshift(o);draw();note(o.ref+': '+SAY[x.step]);tell(o);});
@@ -74,10 +101,18 @@
     f.addEventListener('submit',function(e){e.preventDefault();go.disabled=true;save(o,{step:'place',place:n.box.value.trim()}).then(function(){d.close();}).catch(function(x){go.disabled=false;m.textContent=x.message;});});});}
   /* tell the customer: nothing goes out until one of these is pressed */
   function tell(o){sheet('Tell the customer',function(d){
-    var t=el('textarea'),r=el('div','dk-two');t.rows=5;t.value=words(o);t.setAttribute('aria-label','Message');
-    r.append(btn('Send on WhatsApp','big wa',function(){window.open('https://wa.me/'+(o.phone?'91'+o.phone:'')+'?text='+encodeURIComponent(t.value),'_blank','noopener');d.close();}));
-    if(o.id)r.append(btn('Send by email','big',function(){var b=this,x=el('p','',t.value),u=pageOf(o);b.disabled=true;var h=x.innerHTML.replace(u.replace(/&/g,'&amp;'),'<br/><br/><a href="'+u.replace(/&/g,'&amp;')+'">See where it is</a>');kw('sale.order','message_post',[[o.id]],{body:'<p>'+h+'</p>',body_is_html:true,message_type:'comment',subtype_xmlid:'mail.mt_comment',partner_ids:[o.who]}).then(function(){note('Email sent');d.close();}).catch(function(e){b.disabled=false;note(e.message,true);});}));
-    d.append(t,r,btn('Not now','dk-later',function(){d.close();}));});}
+    d.classList.add('wide');
+    var seg=el('div','dk-seg'),a=el('div'),b=el('form'),t=el('textarea'),A=btn('WhatsApp','',function(){pick(true);}),B=btn('Email','',function(){pick(false);});
+    seg.append(A,B);function pick(w){a.hidden=!w;b.hidden=w;A.setAttribute('aria-pressed',String(w));B.setAttribute('aria-pressed',String(!w));if(!w)show();}
+    t.rows=13;t.value=words(o);t.setAttribute('aria-label','Message');
+    a.append(t,btn('Send on WhatsApp','big wa',function(){window.open('https://wa.me/'+(o.phone?'91'+o.phone:'')+'?text='+encodeURIComponent(t.value),'_blank','noopener');}));
+    var to=field('Customer\u2019s email',o.mail,{type:'email',autocomplete:'off',maxlength:120}),n=field('Add your own line, if you want','',{maxlength:300}),v=el('iframe','dk-see'),m=el('p','dk-err'),go=el('button','big','Send email');
+    v.title='What the customer gets';v.setAttribute('sandbox','');m.setAttribute('role','alert');go.type='submit';b.noValidate=true;
+    function show(){v.srcdoc='<body style="margin:0">'+letter(o,n.box.value.trim())+'</body>';}
+    n.box.addEventListener('change',show);b.append(to,n,v,m,go);
+    b.addEventListener('submit',function(e){e.preventDefault();var x=to.box.value.trim();m.textContent='';if(!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(x)){m.textContent='Write the customer\u2019s email address.';to.box.focus();return;}
+      go.disabled=true;go.textContent='Sending';o.mail=x;post(o,x,n.box.value.trim()).then(function(){note('Email sent');go.textContent='Email sent';}).catch(function(e){go.disabled=false;go.textContent='Send email';m.textContent=e.message;});});
+    d.append(seg,a,b,btn('Done','dk-later',function(){d.close();}));pick(true);});}
   function hand(){sheet('Add a parcel',function(d){
     var f=el('form'),a=field('Order number','',{placeholder:'Any number, such as from Amazon',maxlength:24}),b=field('Customer\u2019s name',''),c=field('Mobile number','',{inputmode:'numeric',maxlength:14}),e1=field('Town',''),p=field('PIN code','',{inputmode:'numeric',maxlength:6}),i=field('What is in it',''),m=el('p','dk-err'),go=el('button','big','Next, choose the courier');go.type='submit';f.append(a,b,c,e1,p,i,m,go);d.append(f);
     f.addEventListener('submit',function(e){e.preventDefault();var r=a.box.value.trim().toUpperCase().replace(/\s/g,''),ph=c.box.value.replace(/\D/g,'').slice(-10);if(!r||!b.box.value.trim()||ph.length!==10||!e1.box.value.trim()){m.textContent='Fill the order number, name, 10 digit mobile and town.';return;}
