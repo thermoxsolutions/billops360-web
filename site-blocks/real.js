@@ -38,11 +38,13 @@ window.TXR=(function(){
   /* The paper. It comes off a small roll and remembers it: the free end always
      bends back into a loop, and the rest stands behind it. The sheet is worked out
      as a curve, a few dots at a time, and drawn from the far side to the near one.
-     The picture of the printer is 1250 by 1140; its mouth runs from 330 to 762 at
-     a height of 378, and everything here is in those units. */
-  var K=432/ROLL,OX=330,OY=378,UP=960,RIGHT=150,STEP=3;
-  /* where "across", "away" and "up" go in the picture, for one dot of paper */
-  var GEO={w:[K,0],d:[.56*K,-.50*K],h:[.03*K,-.80*K],wide:ROLL,dots:DOTS,v:[.848,.530]};
+     Each printer is a photograph: its size, the left end of its slot, and where
+     "across", "away" and "up" go in that photograph for one dot of paper. */
+  var UP=960,BELOW=22;
+  function geo(k,w,d,h){var m=function(v){return [v[0]*k,v[1]*k];};return {w:m(w),d:m(d),h:m(h),wide:ROLL,dots:DOTS,v:[.848,.530]};}
+  var MODEL={
+    tx103:{W:1250,H:1140,x:328,y:371,right:150,geo:geo(432/ROLL,[1,.004],[.33,-.67],[.07,-.86]),alt:'Portable bill printer TX103'},
+    tx501:{W:1000,H:1423,x:470,y:322,right:60,geo:geo(292/ROLL,[1,.0175],[.50,-.40],[-.17,-.93]),alt:'Handheld POS TX501'}};
   /* The paper is a chain of short pieces. It has weight, it does not stretch, it resists a sharp bend, it remembers the
      roll it was wound on, and it lies down on the printer. Feeding it out line by line does the rest: it rises, leans,
      falls over behind and folds into waves. Lengths are in dots. */
@@ -50,7 +52,7 @@ window.TXR=(function(){
   /* where it comes to rest: up from the slot, over in a wide bend, down behind, and a wave where it folds.
      Each part is a length and how fast it turns, for a paper one unit wide. */
   function way(tall){
-    var up=Math.max(.34,tall/ROLL-.30),q=[[up,-.10/up],[1.0,-2.63],[.30,-.12],[.2665,7.69],[.3875,-4],[.20,-.3]],all=0,i,k,s,th=1.40,d=0,h=0,o={d:[0],h:[0]},n;
+    var up=Math.max(.34,tall/ROLL-.30),q=[[up,-.10/up],[.92,-2.85],[.24,-.12],[.22,7.6],[.26,-4]],all=0,i,k,s,th=1.40,d=0,h=0,o={d:[0],h:[0]},n;
     for(i=0;i<q.length;i++)all+=q[i][0];n=Math.round(all*ROLL/BIT);
     for(k=0;k<n*4;k++){
       var t=0,g;for(i=-3;i<=3;i++){s=Math.max(0,(k+.5)*BIT/4/ROLL+i*.013);for(g=0;g<q.length-1&&s>=q[g][0];g++)s-=q[g][0];t+=q[g][1];}
@@ -146,17 +148,19 @@ window.TXR=(function(){
     P.wx=wx;P.wy=wy;P.ox=ox;P.oy=oy;return P;
   }
   function rig(box){
+    var M=MODEL[box.getAttribute('data-model')]||MODEL.tx103,GEO=Object.assign({},M.geo);
     var r=el('div','rig'),lid=el('img','prn'),sh=el('canvas','cast'),hang=el('div','hang'),cv=el('canvas','sheet');
-    lid.src=box.getAttribute('data-printer');lid.alt='Portable bill printer TX103';lid.width=1000;lid.height=912;
+    lid.src=box.getAttribute('data-printer');lid.alt=M.alt;lid.width=1000;lid.height=Math.round(1000*M.H/M.W);lid.onload=function(){if(!busy)paint();};
+    [sh,hang].forEach(function(e){e.style.width=100*(M.W+M.right)/M.W+'%';e.style.aspectRatio=(M.W+M.right)+'/'+(UP+BELOW+M.y);e.style.bottom=100*(1-(M.y+BELOW)/M.H)+'%';});
     hang.append(cv);r.append(lid,sh,hang);box.replaceChildren(r);
     var ink=null,long=0,run=0,job=0,wait=null,busy=false,chain=null;
     function paint(){
       var w=r.clientWidth;if(!w||!ink)return;
-      var fine=Math.max(1.5,Math.min(3,(window.devicePixelRatio||1)*1.5)),u=w/1250*fine,W=Math.round((1250+RIGHT)*u),H=Math.round((UP+400)*u);
+      var fine=Math.max(1.5,Math.min(3,(window.devicePixelRatio||1)*1.5)),u=w/M.W*fine,W=Math.round((M.W+M.right)*u),H=Math.round((UP+BELOW+M.y)*u);
       if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H;}
       var g=cv.getContext('2d');g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,W,H);
       if(long<4){shade(null,u);return;}
-      var P=sheet(g,u,OX*u,(OY+UP)*u,ink,long,chain,GEO);
+      var P=sheet(g,u,M.x*u,(M.y+UP)*u,ink,long,chain,GEO);
       shade(P,u);
     }
     /* its shadow on the lid of the printer */
@@ -168,6 +172,8 @@ window.TXR=(function(){
         g.save();g.shadowColor='rgba(0,0,0,'+q[3]+')';g.shadowBlur=q[2]*u;g.shadowOffsetX=far+q[0]*u;g.shadowOffsetY=q[1]*u;g.fillStyle='#000';g.beginPath();
         P.forEach(function(p,i){g[i?'lineTo':'moveTo'](P.ox+p.x*u-far,P.oy+p.y*u);});for(var i=P.length-1;i>=0;i--)g.lineTo(P.ox+P[i].x*u+P.wx-far,P.oy+P[i].y*u);g.closePath();g.fill();g.restore();
       });
+      /* only on the printer itself */
+      if(lid.complete&&lid.naturalWidth){g.globalCompositeOperation='destination-in';g.drawImage(lid,0,UP*u,M.W*u,M.H*u);g.globalCompositeOperation='source-over';}
     }
     var rest=null;function size(){rest=way(ink.height);GEO.loop=rest.long-ink.height;return rest.long;}
     function lay(){chain=strip(rest);feed(chain,long);chain.pull=.05;chain.air=0;for(var i=0;i<260;i++)move(chain);}

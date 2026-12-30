@@ -46,4 +46,5 @@ S = {'restaurant': dict(a=R('rest0'), b=R('rest1'), c=R('rest2'), at=J('rest')),
      'hotel': dict(a=R('hotel0'), b=R('hotel1'), at=J('hotel')), 'school': dict(a=R('school0'), b=R('school1'), at=J('school')),
      'takeaway': dict(a=R('counter'), bag=R('bag'), ratio=round(ct[0]/ct[1], 4), **json.load(open(D + 'take.json'))), 'dealer': {}}
 for v in S.values(): v['printer'] = '{{printer}}'
+for k, n in (('bus', 'bus'), ('parking', 'park')): S[k].update(printer='{{pos-%s}}' % n, model='tx501')   # these two use the handheld POS
 json.dump(S, open('real.json', 'w'), separators=(',', ':')); print('ok')

@@ -6,8 +6,8 @@ from PIL import Image as PI
 k464=432/464
 P=dict( # canvas, foot of the paper, one unit across / away / up on the picture, paper width, ink, straight part, first radius, turns
  p101=((2700,3000),(566,1512),(.462,.294),(1.0,-.43),(-.10,-.90),640,'ink3',1.40,.62,.40,34),
- p103=((2800,3400),(660,1856),(2*k464,0),(1.12*k464,-1.0*k464),(.06*k464,-1.6*k464),464,'ink3',1.40,.66,.38,26),
- p103b=((2800,3400),(660,1856),(2*k464,0),(1.12*k464,-1.0*k464),(.06*k464,-1.6*k464),464,'ink2',1.40,.92,.36,26),
+ p103=((2800,3400),(656,1842),(2*k464,0),(.33*2*k464,-.67*2*k464),(.07*2*k464,-.86*2*k464),464,'ink3',1.40,.66,.38,26),
+ p103b=((2800,3400),(656,1842),(2*k464,0),(.33*2*k464,-.67*2*k464),(.07*2*k464,-.86*2*k464),464,'ink2',1.40,.92,.36,26),
  p102=((3300,3100),(1236,1190),(.903,.621),(1.03,-.50),(.10,-1.08),464,'ink3',1.40,.62,.40,26),
  p501=((3200,3600),(1188,1170),(1.2586,.0151),(.5286,-.5286),(.0378,-1.158),464,'ink3',1.36,.60,.30,10))
 n=sys.argv[1]; q=len(sys.argv)>2; (CW,CH),(fx,fy),w,d,h,wide,ink,lean,s1,rr,pad=P[n]
@@ -20,6 +20,7 @@ U=1000.
 im=PI.open(ink+'.png').getchannel('A'); sc=3; iw=round(wide*sc*384/464); ih=round(im.height*iw/im.width); m=im.resize((iw,ih),PI.LANCZOS); flat=ih/sc+pad+wide*.10; tw=round(wide*sc)
 flat=ih/sc+pad
 SEG=[(s1,-.10/s1),(rr*(lean-.10+1.32),-1/rr),(.30,-.12),(.13*2.05,1/.13),(.25*1.55,-1/.25),(.16,-.3)]   # up, over, down behind, and the wave where it folds
+if n.startswith('p103'): SEG=[(s1,-.10/s1),(.92,-2.75),(.24,-.12),(.22,7.4),(.26,-4)]
 L=sum(x for x,_ in SEG)*wide; th=round(L*sc); T=PI.new('RGB',(tw,th),(250,249,243)); T.paste(PI.new('RGB',m.size,(33,32,40)),((tw-iw)//2,th-round(pad*sc)-ih),m); T.save(f'/tmp/{n}-t.png')
 reset(CW//(4 if q else 1),CH//(4 if q else 1),32 if q else 72,exposure=.24,world=(.93,.96,1.0),ws=.62,transparent=True); s=bpy.context.scene; s.view_settings.view_transform='Standard'; s.view_settings.look='None'
 N=620; ds=L/N; KK=[]

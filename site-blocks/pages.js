@@ -87,7 +87,7 @@
       function lift(){bar.classList.add('up');setTimeout(function(){bar.classList.remove('up');},1900);}
       function pose(x,y,a){return {left:x+'%',top:y+'%',transform:'translate(-50%,-50%) rotate('+a+'deg)'};}
       function enter(i,quiet){
-        var no='JH 01 '+pick(['AB','CD','EF','GH'])+' '+(1000+Math.floor(Math.random()*8999)),c=el('button','auto','<img src="'+I.cars[h++%I.cars.length]+'" alt=""/>'),s=S[i],a=i<4?0:180;
+        var no=pick(['DL 3C ','DL 8C ','HR 26 '])+pick(['AB','CD','EF','GH'])+' '+(1000+Math.floor(Math.random()*8999)),c=el('button','auto','<img src="'+I.cars[h++%I.cars.length]+'" alt=""/>'),s=S[i],a=i<4?0:180;
         Object.assign(c.style,pose(s[0],s[1],a));c.setAttribute('aria-label','Car '+no+'. Tap to check out');c.addEventListener('click',function(){leave(i);});st.append(c);cars[i]={c:c,no:no};
         if(quiet)return;lift();
         if(!still)c.animate([pose(-8,58,90),pose(s[0]-(i<4?3:3),58,90),Object.assign({offset:.78},pose(s[0],i<4?47:66,i<4?18:162)),pose(s[0],s[1],a)],{duration:2300,easing:'cubic-bezier(.4,.05,.25,1)'});
@@ -103,14 +103,16 @@
       return {hint:'Tap a car to check it out',first:1,pace:4600,next:function(){var i=q[k++%q.length];cars[i]?leave(i):enter(i);}};
     },
     bus:function(w,p,I){
-      var stops=['Ranchi','Kuru','Latehar','Palamu','Garhwa'],fare=60,here=0,s=[],st=el('div','stage road');st.style.aspectRatio='1320/800';w.append(st);
+      var stops=['Delhi','Gurugram','Jaipur','Ajmer','Udaipur'],km=[0,60,380,520,890],here=0,gone_=0,s=[],st=el('div','stage road');st.style.aspectRatio='1320/800';w.append(st);
       st.innerHTML='<span class="tar" style="background-image:url('+I.road+')"></span><div class="line"><i></i></div>';var line=st.querySelector('.line'),gone=line.firstChild,dots=stops.map(function(n,i){var d=el('span','stop','<b>'+n+'</b>');d.style.left=i*25+'%';line.append(d);return d;});
       var bus=el('div','coach');bus.innerHTML='<img src="'+I.a+'" alt=""/>';st.append(bus);
       I.at.forEach(function(c,n){var b=[c[0]-6.4,c[1]-9.6,12.8,19.2],x={to:0,w:win(bus,I.b,b,'seat')};x.b=spot(bus,b,'',function(){sell(n);});s.push(x);mark(n);});
       function mark(n){s[n].w.classList.toggle('on',!!s[n].to);s[n].b.setAttribute('aria-label','Seat '+(n+1)+(s[n].to?', taken to '+stops[s[n].to]:', free'));}
       function sell(n){if(s[n].to){s[n].to=0;mark(n);return;}if(here===4)drive();var to=here+1+Math.floor(Math.random()*(4-here));s[n].to=to;mark(n);
-        p.print({name:'BUS TICKET',sub:[stops[here]+' to '+stops[to]],left:'Seat '+(n+1),right:clock(),total:['Fare',rs((to-here)*fare)],note:['Happy journey'],fast:1});}
-      function drive(){here=(here+1)%5;gone.style.width=here*25+'%';st.classList.add('go');setTimeout(function(){st.classList.remove('go');dots.forEach(function(d,i){d.classList.toggle('on',i<=here);});s.forEach(function(x,n){if(x.to&&(x.to<=here||here===0)){x.to=0;mark(n);}});},still?0:2400);}
+        p.print({name:'BUS TICKET',sub:[stops[here]+' to '+stops[to]],left:'Seat '+(n+1),right:clock(),total:['Fare',rs(km[to]-km[here])],note:['Happy journey'],fast:1});}
+      var tar=st.querySelector('.tar');
+      /* the road always runs the same way: it goes on from where it stopped, and never back */
+      function drive(){here=(here+1)%5;if(here===0)gone.style.transition='none';gone.style.width=here*25+'%';void gone.offsetWidth;gone.style.transition='';gone_+=3;tar.style.transform='translate3d('+(-gone_*50)+'cqw,0,0)';st.classList.add('go');setTimeout(function(){st.classList.remove('go');tar.style.transition='none';gone_=0;tar.style.transform='translate3d(0,0,0)';void tar.offsetWidth;tar.style.transition='';dots.forEach(function(d,i){d.classList.toggle('on',i<=here);});s.forEach(function(x,n){if(x.to&&(x.to<=here||here===0)){x.to=0;mark(n);}});},still?0:2400);}
       dots[0].classList.add('on');[2,9,17,20].forEach(function(n){s[n].to=4;mark(n);});var q=[4,11,-1,22,7,-1,13,1,-1,18,-1,-1],k=0;
       return {hint:'Tap a seat to give a ticket',first:2,pace:3800,next:function(){var n=q[k++%q.length];n<0?drive():s[n].to?sell((n+5)%24):sell(n);}};
     },
@@ -150,7 +152,7 @@
   function run(box){
     var make=SCENES[box.getAttribute('data-scene')];if(!make)return;
     var I=JSON.parse(box.getAttribute('data-real')||'{}');box.replaceChildren();
-    var world=el('div','world'),press=el('div','tx-prn');press.setAttribute('data-printer',I.printer);press.setAttribute('aria-hidden','true');box.append(world,press);
+    var world=el('div','world'),press=el('div','tx-prn');press.setAttribute('data-printer',I.printer);if(I.model){press.setAttribute('data-model',I.model);press.classList.add('pos');}press.setAttribute('aria-hidden','true');box.append(world,press);
     var out=window.TXR.rig(press),s=make(world,out,I,box),on=false,held=false,rest=0,bar=el('div','under');world.append(bar);
     if(s.hint)bar.append(el('p','hint',s.hint));
     if(!s.next)return;

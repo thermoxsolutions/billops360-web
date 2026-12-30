@@ -1,0 +1,69 @@
+"""Services, Contact, Shipping and returns, Terms, Privacy. Writes info_pages.json: {url: inside of #wrap}. info.css is its stylesheet ({{css}}).
+{{form}} on the contact page is the Odoo form that is already there, so messages keep reaching the same inbox."""
+import json, os, urllib.parse
+from xml.dom import minidom
+HERE = os.path.dirname(os.path.abspath(__file__))
+wa = lambda t: 'https://wa.me/917070372411?text=' + urllib.parse.quote(t)
+sec = lambda name, cls, x, i='': f'<section class="s_text_block {cls} o_colored_level" data-snippet="s_text_block" data-name="{name}"' + (f' id="{i}" data-anchor="true"' if i else '') + f'><div class="container">{x}</div></section>'
+MAIL = '<a href="mailto:thermoxsolutions@gmail.com">thermoxsolutions@gmail.com</a>'
+WAB = lambda t, w='WhatsApp 70703 72411': f'<a class="tx-wa" href="{wa(t)}" target="_blank" rel="noopener"><i class="fa fa-whatsapp" aria-hidden="true"></i><span>{w}</span></a>'
+MAP = 'https://www.google.com/maps/search/?api=1&amp;query=' + urllib.parse.quote('Old Block Road, Ambedkar Chowk, Panki, Palamu, Jharkhand 822122')
+O = {}
+# ---- services
+JOBS = [('Choosing the right machine', 'Tell us what you sell and how many bills you make in a day. We say which printer, scanner and drawer you need, and which you do not.'),
+        ('Setting it up', 'We join the printer to your phone or computer, and put your items, prices and GST details into TX360.'),
+        ('Repair and spare parts', 'Print heads, keypads, displays, batteries, adaptors and paper covers for WeP machines. Do not know the name of the part? Send a photo.'),
+        ('Help after you buy', 'Message us at any hour, 24x7, when the printer will not print or a bill looks wrong. For a fault in the machine itself, the maker’s warranty applies.')]
+O['/services'] = sec('Opening', 'i-top dark', f'<div class="i-duo"><div><h1>One call when something stops working</h1><p class="lead">We sell the printer, the software and the spare parts. So you do not have to find out whose fault it is. Support is open 24x7.</p><p class="i-go">{WAB("Hello ThermoX, I need help with my billing counter.")}<a class="i-b" href="/shop/category/wep-spare-parts-6">Find a spare part</a></p></div><img class="i-pic" src="{{{{near}}}}" alt="A bill coming out of a 3 inch printer" width="1400" height="1000"/></div>') \
+ + sec('What we do', 'i-jobs', '<h2>What we do for you</h2><div class="i-grid">' + ''.join(f'<div><h3>{a}</h3><p>{b}</p></div>' for a, b in JOBS) + '</div>') \
+ + sec('How a repair goes', 'i-soft', '<h2>Something is not working?</h2><ol class="i-steps"><li><h3>Send a photo or a short video</h3><p>On WhatsApp, with the name of the machine.</p></li><li><h3>We tell you what it is</h3><p>Often it is a setting, and we fix it on the call.</p></li><li><h3>The part or the machine moves</h3><p>We send the part, or tell you how to send the machine to us.</p></li></ol>') \
+ + sec('Good to know', 'i-facts', '<div class="i-four"><div><b>24x7</b><span>support on WhatsApp and phone</span></div><div><b>3 to 7 days</b><span>to reach you, anywhere in India</span></div><div><b>7 days</b><span>to return an unused item</span></div><div><b>Free</b><span>delivery within Panki above ₹2,000</span></div></div><p class="mb-0"><a href="/shipping">Read about shipping and returns</a></p>')
+# ---- contact
+O['/contactus'] = sec('Opening', 'i-top dark', f'<h1>Talk to us</h1><p class="lead">Support is open 24x7, day and night. WhatsApp is the quickest, in Hindi or English.</p><div class="i-ways"><a class="w1" href="{wa("Hello ThermoX, I have a question.")}" target="_blank" rel="noopener"><i class="fa fa-whatsapp" aria-hidden="true"></i><b>70703 72411</b><span>WhatsApp, 24x7</span></a><a href="tel:+919934408002"><i class="fa fa-phone" aria-hidden="true"></i><b>99344 08002</b><span>Call, 24x7</span></a><a href="mailto:thermoxsolutions@gmail.com"><i class="fa fa-envelope" aria-hidden="true"></i><b class="m">thermoxsolutions@gmail.com</b><span>Write to us</span></a></div>') \
+ + sec('Write and visit', 'i-write', f'<div class="i-duo t"><div><h2>Send a message</h2>{{{{form}}}}</div><div class="i-visit"><h2>Come and see the printers</h2><p>Plot No 2772, Khata No 178<br/>Old Block Road, Ambedkar Chowk<br/>Panki 822122, Palamu, Jharkhand</p><p>The shop is open 10 am to 5 pm on working days. Support on WhatsApp and phone is 24x7.</p><p><a class="i-b k" href="{MAP}" target="_blank" rel="noopener">Open in Google Maps</a></p><hr/><p class="mb-0">GSTIN 20APFPG9460A1ZH</p></div></div>')
+# ---- the three policy pages share one frame
+TABS = [('/shipping', 'Shipping and returns'), ('/policy', 'Terms'), ('/privacy', 'Privacy')]
+def slug(t): return ''.join(c if c.isalnum() else '-' for c in t.lower()).strip('-')
+def body(l): return ''.join('<ul>' + ''.join(f'<li>{y}</li>' for y in x) + '</ul>' if isinstance(x, list) else x if x.startswith('<') else f'<p>{x}</p>' for x in l)
+def policy(url, h1, lead, facts, parts):
+    tabs = ''.join(f'<a href="{u}"' + (' class="on" aria-current="page"' if u == url else '') + f'>{t}</a>' for u, t in TABS)
+    f = '<div class="i-four">' + ''.join(f'<div><b>{a}</b><span>{b}</span></div>' for a, b in facts) + '</div>' if facts else ''
+    O[url] = sec('Opening', 'i-top dark low', f'<h1>{h1}</h1><p class="lead">{lead}</p><nav class="i-tabs" aria-label="Policies">{tabs}</nav>') \
+      + (sec('In short', 'i-facts', f) if f else '') \
+      + sec('The policy', 'i-law', '<div class="i-read"><nav class="i-toc" aria-label="On this page">' + ''.join(f'<a href="#{slug(a)}">{a}</a>' for a, _ in parts) + '</nav><div class="i-text">' + ''.join(f'<h2 id="{slug(a)}">{a}</h2>{body(b)}' for a, b in parts) + f'<div class="i-ask"><h2>Still not sure?</h2><p>Ask us before you order. Support is open 24x7 on WhatsApp.</p><p class="mb-0">{WAB("Hello ThermoX, I have a question about: " + h1)}</p></div></div></div>')
+policy('/shipping', 'Shipping and returns', 'When your order reaches you, and what to do if it is not right.',
+ [('1 to 2 days', 'to pack and send'), ('3 to 7 days', 'to reach you'), ('7 days', 'to ask for a return'), ('7 to 10 days', 'for the refund, after we check the item')],
+ [('Sending your order', ['We pack orders in 1 to 2 working days, after your order is confirmed. You get a message by email or WhatsApp when it leaves.', 'It can take longer in a festival season, or when the courier is held up.']),
+  ('Delivery in India', ['We send with couriers such as Delhivery, Blue Dart, DTDC and India Post.', '<div class="i-scroll"><table class="table"><thead><tr><th>Way</th><th>Time</th><th>Charge</th></tr></thead><tbody><tr><td>Standard</td><td>3 to 7 working days</td><td>Shown at checkout</td></tr><tr><td>Express</td><td>1 to 4 working days</td><td>By pin code and weight</td></tr></tbody></table></div>', 'We deliver only within India for now.']),
+  ('Near our shop', [['Within Panki, orders above ₹2,000 are delivered free.', 'You can also pick up your order from our office, 10 am to 5 pm on working days. We tell you when it is ready.']]),
+  ('Software', ['Nothing is shipped for TX360. After you pay, our team sets up your account and sends you the login.']),
+  ('Tracking and address', ['You get a tracking number by email or WhatsApp. <a href="/shop/confirmation-shipway-com/track">Track your order here</a>.', 'We send to the address you give at checkout, so please check it once more before you pay. Once a parcel is with the courier, delays by the courier, weather or strikes are outside our control. We will still help you follow it up.']),
+  ('Returning an item', ['Ask for a return within 7 days of delivery. The item should be unused, in its box, and as you got it.', '<ol><li>Message us with your order number.</li><li>We tell you where and how to send it.</li><li>We check it when it reaches us, and tell you the result.</li></ol>', 'If the item came damaged, or it is the wrong one, tell us within 3 days with a photo or video. We exchange it or refund it.']),
+  ('What cannot be returned', [['Software that has been activated', 'Items made or ordered specially for you, unless they are faulty', 'Clearance items', 'Items damaged by wrong use or by a repair done elsewhere', 'Items sent back without the box or the parts that came with them']]),
+  ('Refunds', ['After we approve it, the money goes back to the way you paid, within 7 to 10 working days. The shipping charge is not refunded, unless the mistake was ours. Sometimes we may offer an exchange or store credit instead, if you prefer that.']),
+  ('Cancelling an order', ['You can cancel until the order is shipped. Message us as soon as you can. After it is shipped, please use the return steps above.']),
+  ('If we do not agree', [f'Write to {MAIL} with your order number. We try to settle every complaint within 7 working days. After that you can also use the dispute process of your payment company, or the legal way.'])])
+policy('/policy', 'Terms and conditions', 'The rules for using this website and buying from us. In force from 5 May 2025, made easier to read on 30 December 2026.', [],
+ [('Using this website', ['By using this website you agree to these terms. If you do not agree with them, please do not use it.', ['Give correct details when you order or write to us.', 'Do not use the website for anything unlawful, and do not try to enter parts that are not open to you.', 'Do not upload viruses or anything that can harm the website or other people.'], 'We try to keep everything here correct and up to date. Text, pictures and products can change without notice, and a mistake can happen.']),
+  ('What is ours', ['The logo, designs, words and pictures on this website belong to ThermoX Solutions or to those who gave us the right to use them. Please ask us in writing before you copy or use them.']),
+  ('Prices and stock', ['Prices are in Indian rupees and include taxes, unless it says something else. Prices and stock can change. If a price or the stock was shown wrongly, we may cancel or correct the order, and return your money.']),
+  ('When an order is accepted', ['The confirmation email says that we received your order. The order is accepted when we have checked the stock, received the payment and shipped it. We may cancel an order if the payment fails, the product is not available, or it looks like fraud.']),
+  ('Payment', ['You can pay by UPI, card, net banking and the other ways shown at checkout. Payments go through secure payment companies. We do not keep your card or bank details. If a payment fails, the order does not go ahead. Please try another way.']),
+  ('Shipping, returns and refunds', ['These are on their own page: <a href="/shipping">Shipping and returns</a>.']),
+  ('Our responsibility', ['ThermoX Solutions is not liable for indirect or incidental loss from using this website or the products, or for delay or damage caused by other companies, such as couriers.']),
+  ('Links to other websites', ['Some links go to other websites. We do not control them, and their own terms apply there. This website runs on Odoo.']),
+  ('Privacy', ['How we use your details is on the <a href="/privacy">Privacy</a> page.']),
+  ('Law', ['These terms follow the laws of India. The courts in Ranchi, Jharkhand, decide any dispute about this website.']),
+  ('Changes', ['We may update these terms. The new version is on this page, and it applies when you go on using the website.']),
+  ('Contact', [f'ThermoX Solutions, Panki, Palamu, Jharkhand 822122<br/>Email: {MAIL}<br/>Phone: <a href="tel:+917488003493">74880 03493</a><br/>Website: www.thermoxsolutions.in'])])
+policy('/privacy', 'Privacy policy', 'What we ask for, why we ask, and what you can tell us to change.', [],
+ [('What we collect', [['Your name, phone number, email, and billing or delivery address, when you order, make an account or write to us', 'Payment details, which go to the payment company', 'Simple facts about your visit, such as the browser, the device, the IP address and the pages you opened'], 'We may also ask for your pin code, your interests, or your answers to a survey.']),
+  ('Why we need it', [['To send your order, take the payment and help you later', 'To tell you about your order and answer your questions', 'To make the website and our products better', 'To send you offers, if you said yes to that. You can stop them at any time']]),
+  ('Who sees it', ['We do not sell or rent your details. We share them only with:', ['companies that help us do the work, such as couriers and payment companies', 'the authorities, when the law asks for it', 'a new owner, if the business is ever sold or joined with another'], 'We tell you about offers of other companies only if you ask us to.']),
+  ('Cookies', ['A cookie is a small file that the website keeps in your browser. It remembers your choices and shows us which pages are used. It does not let us look into your computer. You can refuse cookies in your browser, but some parts of the website may then not work.']),
+  ('Keeping it safe', ['We protect your details with measures such as encryption and secure servers. No website can promise complete safety, and we do not claim that either.']),
+  ('Your choices', [['Ask for a copy of what we have about you', 'Ask us to correct it', 'Ask us to delete it', 'Stop offers, with the link in the email or by writing to us'], f'Write to {MAIL}, or to ThermoX Solutions, Old Block Road, Panki, Palamu, Jharkhand 822122. We correct wrong details promptly.']),
+  ('Other websites', ['Links on this website can take you to other websites. Please read their own privacy pages.']),
+  ('Changes', ['When this policy changes, the new version is on this page. Please look at it from time to time.'])])
+for u, x in O.items(): minidom.parseString(('<x>' + x.replace('&nbsp;', ' ').replace('{{form}}', '<f/>') + '</x>').encode())
+json.dump(O, open(os.path.join(HERE, 'info_pages.json'), 'w'), ensure_ascii=False); print({k: len(v) for k, v in O.items()})

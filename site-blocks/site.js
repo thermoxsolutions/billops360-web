@@ -1,23 +1,67 @@
 (function(){
   if(window.self!==window.top)return;
   var CHAT='https://wa.me/917070372411?text=',SERVER='https://billops360.thermoxsolutions.workers.dev/';
-  function ready(){chat();order();ports();shop();strip();form();magnet();}
+  function ready(){chat();order();ports();setof();soft();shop();strip();form();magnet();}
+
+  /* ---- a number in one step ----
+     The shortest way is a tap: WhatsApp opens with the message written, and the number comes with it.
+     The other way is one box, which the phone fills by itself. Both reach Admin, Demo leads. */
+  function sent(d,what){
+    return fetch(SERVER,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'demo_lead',payload:{mobile:d,visit:true,asked:true,looked_at:['Website'].concat(what).map(function(x){return String(x).slice(0,38);})}})}).then(function(r){return r.json();}).then(function(a){if(!a.ok)throw new Error(a.message);});
+  }
+  function digits(v){v=v.replace(/\D/g,'').replace(/^(91|0)(?=\d{10}$)/,'');return /^[6-9]\d{9}$/.test(v)?v:'';}
+  function ask(o){                                  /* o: go (words of the button), what() for Admin, say() for WhatsApp, wa (words) */
+    var f=document.createElement('form');f.className='tx-lead';f.noValidate=true;
+    f.innerHTML='<div class="r"><label><span class="c">+91</span><input type="tel" name="tel" inputmode="numeric" autocomplete="tel-national" maxlength="14" placeholder="Mobile number" aria-label="Your mobile number"></label><button type="submit"></button></div><p class="m" role="alert"></p>'+(o.wa?'<a class="w" target="_blank" rel="noopener"><i class="fa fa-whatsapp" aria-hidden="true"></i><span></span></a>':'');
+    var i=f.querySelector('input'),b=f.querySelector('button'),m=f.querySelector('.m'),w=f.querySelector('.w');b.textContent=o.go;
+    if(w){w.querySelector('span').textContent=o.wa;w.href='#';w.addEventListener('click',function(){w.href=CHAT+encodeURIComponent(o.say());});}
+    try{var old=localStorage.getItem('tx-tel');if(old&&digits(old))i.value=old;}catch(e){}
+    function look(){f.classList.toggle('ok',!!digits(i.value));m.textContent='';}i.addEventListener('input',look);look();
+    f.addEventListener('submit',function(e){
+      e.preventDefault();var d=digits(i.value);if(!d){m.textContent='Enter your 10 digit mobile number.';i.focus();return;}
+      b.disabled=true;b.textContent='Sending';
+      sent(d,o.what()).then(function(){
+        try{localStorage.setItem('tx-tel',d);}catch(e){}
+        var k=document.createElement('div');k.className='tx-lead done';k.setAttribute('role','status');k.innerHTML='<b>Thank you. We have your number.</b><p></p><a class="w" target="_blank" rel="noopener"><i class="fa fa-whatsapp" aria-hidden="true"></i><span>Message us too</span></a>';
+        k.querySelector('p').textContent='We will contact you on '+d.slice(0,5)+' '+d.slice(5)+'.';k.querySelector('a').href=CHAT+encodeURIComponent(o.say());f.replaceWith(k);
+      }).catch(function(){b.disabled=false;b.textContent=o.go;m.textContent='It did not go through. Try again, or tap WhatsApp.';});
+    });
+    return f;
+  }
+  window.TXASK=ask;
+  function about(){var h=document.querySelector('#product_details h1');return (h?h.textContent:document.title.split('|')[0]).replace(/\s+/g,' ').trim();}
 
   function chat(){
     if(/^\/(shop\/(cart|checkout|payment|address|confirm)|web|my)/.test(location.pathname))return;
-    var a=document.createElement('a');
-    a.className='tx-chat';a.target='_blank';a.rel='noopener';
-    a.href=CHAT+encodeURIComponent('Hello ThermoX, I have a question about: '+document.title.split('|')[0].trim());
-    a.setAttribute('aria-label','Chat with ThermoX on WhatsApp');
-    a.innerHTML='<i class="fa fa-whatsapp" aria-hidden="true"></i>';
-    document.body.appendChild(a);
+    var a=document.createElement('button'),p=document.createElement('div'),bar=document.createElement('div'),note=null;
+    a.type='button';a.className='tx-chat';a.setAttribute('aria-expanded','false');a.setAttribute('aria-label','Talk to ThermoX');a.innerHTML='<i class="fa fa-whatsapp" aria-hidden="true"></i>';
+    p.className='tx-talk';p.hidden=true;p.setAttribute('role','dialog');p.setAttribute('aria-label','Talk to ThermoX');
+    p.innerHTML='<button type="button" class="x" aria-label="Close">&times;</button><h2>Want the price?</h2><p class="s">Support is open 24x7. Nothing to fill in.</p><a class="big" target="_blank" rel="noopener"><i class="fa fa-whatsapp" aria-hidden="true"></i><span>Ask on WhatsApp<small>One tap, no typing</small></span></a><p class="or">or we contact you</p>';
+    var say=function(){return 'Hello ThermoX, please tell me the price and details of: '+about();};
+    p.querySelector('.big').href=CHAT+encodeURIComponent(say());p.appendChild(ask({go:'Contact me',what:function(){return ['Call me back',about()];},say:say}));
+    var fine=document.createElement('p');fine.className='f';fine.textContent='We use your number only to talk to you about this.';p.appendChild(fine);
+    function open(v){p.hidden=!v;a.setAttribute('aria-expanded',String(v));document.documentElement.classList.toggle('tx-open',v);if(note){note.remove();note=null;}if(v&&matchMedia('(min-width:768px)').matches)p.querySelector('input').focus({preventScroll:true});}
+    a.addEventListener('click',function(){open(p.hidden);});p.querySelector('.x').addEventListener('click',function(){open(false);a.focus();});
+    document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!p.hidden){open(false);a.focus();}});
+    document.addEventListener('pointerdown',function(e){if(!p.hidden&&!p.contains(e.target)&&!a.contains(e.target)&&!bar.contains(e.target))open(false);});
+    /* on a phone the same two ways sit at the bottom of the screen */
+    bar.className='tx-bar';bar.innerHTML='<a target="_blank" rel="noopener"><i class="fa fa-whatsapp" aria-hidden="true"></i>WhatsApp, 24x7</a><button type="button">Get a price</button>';bar.firstChild.href=CHAT+encodeURIComponent(say());bar.lastChild.addEventListener('click',function(){open(true);});
+    document.body.append(a,p,bar);if(!document.querySelector('.txc'))document.documentElement.classList.add('tx-hasbar');
+    /* one quiet word beside the button, once in a visit, when the page has been read for a while */
+    var seen=false;try{seen=sessionStorage.getItem('tx-said');}catch(e){}
+    if(!seen&&!document.querySelector('.txc'))setTimeout(function(){
+      if(!p.hidden||document.hidden)return;try{sessionStorage.setItem('tx-said','1');}catch(e){}
+      note=document.createElement('button');note.type='button';note.className='tx-note';note.textContent='Want the price? Ask in one tap';note.addEventListener('click',function(){open(true);});document.body.append(note);
+      setTimeout(function(){if(note){note.remove();note=null;}},12000);
+    },18000);
   }
 
   /* The number, where people look for it: beside Add to cart, and in the menu. */
   function order(){
     function dress(a,what,words){a.href=CHAT+encodeURIComponent(what);a.target='_blank';a.rel='noopener';a.innerHTML='<i class="fa fa-whatsapp" aria-hidden="true"></i><span></span>';a.lastChild.textContent=words;}
     var buy=document.querySelector('#product_details #o_wsale_cta_wrapper'),name=document.querySelector('#product_details h1');
-    if(buy&&name){var a=document.createElement('a');a.className='tx-wa';dress(a,'Hello ThermoX, I want to know about: '+name.textContent.replace(/\s+/g,' ').trim(),'WhatsApp 70703 72411');buy.insertAdjacentElement('afterend',a);}
+    if(buy&&name){var a=document.createElement('a');a.className='tx-wa';dress(a,'Hello ThermoX, I want to know about: '+name.textContent.replace(/\s+/g,' ').trim(),'WhatsApp 70703 72411');buy.insertAdjacentElement('afterend',a);var s=document.createElement('p');s.className='tx-247';s.textContent='24x7 support, in Hindi and English';a.insertAdjacentElement('afterend',s);
+      var c=document.createElement('div');c.className='tx-callme';c.innerHTML='<b>Want to talk before you buy?</b>';c.appendChild(ask({go:'Contact me',what:function(){return ['Product page',about()];},say:function(){return 'Hello ThermoX, I want to know about: '+about();}}));s.insertAdjacentElement('afterend',c);}
     document.querySelectorAll('header#top a.btn[href$="/contactus"]').forEach(function(b){b.classList.add('tx-top');dress(b,'Hello ThermoX, I have a question.','70703 72411');b.setAttribute('aria-label','Message ThermoX on WhatsApp, 70703 72411');});
   }
 
@@ -33,6 +77,29 @@
       var w=box.querySelector('.tx-wa');if(w)w.href=CHAT+encodeURIComponent('Hello ThermoX, I want to know about the 3 inch printer TX101-'+c+'.');
     }
     list.addEventListener('change',draw);draw();
+  }
+
+  /* A printer page: what is in the order, with or without the software */
+  function setof(){
+    var box=document.querySelector('#product_details'),list=box&&box.querySelector('.js_add_cart_variants');if(!list)return;
+    var pick=[].slice.call(list.querySelectorAll('input[type=radio]')).filter(function(i){return /TX360|^Printer only/.test(i.getAttribute('data-value_name')||'');});if(pick.length<2)return;
+    var name=(box.querySelector('h1').textContent.match(/TX\d{3}/)||['Printer'])[0],out=document.createElement('div');out.className='tx-order';out.setAttribute('aria-live','polite');
+    pick[0].closest('.variant_attribute').appendChild(out);
+    function draw(){
+      var on=pick.filter(function(i){return i.checked;})[0];if(!on)return;var v=on.getAttribute('data-value_name'),soft=/TX360/.test(v),life=/life/.test(v);
+      var con=[].slice.call(list.querySelectorAll('input[type=radio]:checked')).map(function(i){return (i.getAttribute('data-value_name')||'').match(/^UE[BSW]*/);}).filter(Boolean)[0],p=name+(con?'-'+con[0]:'');
+      out.innerHTML='<b>In your order</b><ul><li><strong></strong><span>The printer, by courier in 3 to 7 working days</span></li>'+(soft?'<li><strong>TX360 billing software, '+(life?'for life':'2 years')+'</strong><span>Billing, stock, khata, GST, KOT, bills on WhatsApp and reports. For phone and computer. We set it up with you and send you the login.</span></li></ul><a href="#tx-soft">See everything the software does</a>':'</ul><p>Works with the billing app you have. Want ours too? Choose “With TX360”.</p>');
+      out.querySelector('strong').textContent=p+' printer';
+    }
+    list.addEventListener('change',function(){setTimeout(draw,0);});draw();
+  }
+
+  /* The software plans: the shipping words of the shop do not fit them */
+  function soft(){
+    if(!/^\/(en_US\/|en\/)?shop\/tx360-billing-software/.test(location.pathname))return;
+    [].forEach.call(document.querySelectorAll('#product_details p,#product_details div'),function(e){
+      if(e.children.length<12&&/^\s*Terms & Conditions:/.test(e.textContent)&&e.textContent.length<700&&!e.querySelector('form'))e.innerHTML='<p><strong>This is software.</strong> Nothing is shipped. After you pay, we set up your account and send you the login.</p>';
+    });
   }
 
   /* A few words at the top of the shop */

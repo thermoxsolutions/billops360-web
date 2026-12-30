@@ -195,3 +195,79 @@
 .rig canvas{display:block;width:100%;height:100%}
 .rig .cast{-webkit-mask:linear-gradient(0deg,#000 23%,transparent 30%),linear-gradient(90deg,transparent 13%,#000 31%);-webkit-mask-composite:source-in;mask:linear-gradient(0deg,#000 23%,transparent 30%),linear-gradient(90deg,transparent 13%,#000 31%);mask-composite:intersect;clip-path:polygon(0 0,75% 0,65% 100%,0 100%)}
 @media (prefers-reduced-motion:reduce){.rig .prn.work{animation:none}}
+
+/* ---------- The slides fill one screen, no more ---------- */
+.deck{--hh:clamp(470px,calc(100svh - 172px),690px)}
+.deck .slide,.slide.pb>.in{min-height:0;height:var(--hh)}
+.deck .slide .bg{transform:none;transition:none}
+.pb .in{grid-template-columns:minmax(0,1.08fr) minmax(0,1fr)}
+.pb .say{padding:26px 0;align-self:center}
+.pb h1{font-size:clamp(2.1rem,min(4.1vw,calc(var(--hh)*.098)),3.7rem);margin:0 0 .42em}
+.pb label{margin-bottom:6px}
+.pb input{height:54px;font-size:1.2rem}
+.pb .kinds{margin:6px 0 6px}
+.pb .goods4 button{min-height:46px;padding:5px 16px}
+.pb .do{margin-top:12px}.pb .do .b1{min-height:52px;font-size:1.12rem}
+.pb .next{margin:12px 0 0}.pb .next .b1,.pb .next .b2{min-height:46px;font-size:1rem;padding:0 22px}
+.pb .tx-prn{--w:min(calc(var(--hh)*.80),40vw);left:42%;margin-left:calc(var(--w)*-.46);top:auto;bottom:calc(var(--w)*-.03)}
+.slide .in2{align-self:center;padding:26px 46px;max-width:640px}
+.slide .in2 h2{font-size:clamp(2.1rem,min(4.4vw,calc(var(--hh)*.115)),3.9rem)}
+.slide .in2 p{font-size:1.14rem;margin-bottom:1.1em}
+.s-prn .tx-prn{right:13%;bottom:-2%;width:min(44%,calc(var(--hh)*.86))}
+.s-soft .cutout{width:min(54%,calc(var(--hh)*1.24));top:51%}
+.deck .hold1{width:40px;height:46px}
+.deck .nav{top:auto;bottom:16px;right:22px}
+.track{overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+@media (max-width:991px){
+.deck{--hh:clamp(500px,calc(100svh - 138px),720px)}
+.slide.pb>.in{display:flex;flex-direction:column;gap:0;padding:14px 18px 62px;height:var(--hh)}
+.pb .say{display:contents}
+.pb h1{order:1;margin:0;font-size:clamp(1.7rem,7.4vw,2.7rem);line-height:1.04}
+.pb .set{order:2;flex:1 1 0;min-height:0;height:auto;margin:0 -18px;overflow:clip;-webkit-mask:none;mask:none}
+.pb .tx-prn{--w:min(66vw,calc((var(--hh) - 300px)*.72));left:50%;margin-left:calc(var(--w)*-.46);bottom:0}
+.pb .till{order:3;margin:0;width:100%;max-width:560px;align-self:center;z-index:2}
+.pb label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.pb input{height:50px;font-size:1.05rem}
+.pb .kinds{gap:0;justify-content:space-between;margin:2px 0}
+.pb .kinds button{font-size:.98rem}
+.pb .do{margin-top:4px}
+.pb .next{display:none}
+.slide .in2,.slide.pb .in2{align-self:flex-end;padding:0 20px 78px;max-width:640px}
+.slide .in2 h2{font-size:clamp(1.8rem,7.6vw,3rem)}.slide .in2 p{font-size:1.05rem;margin-bottom:.9em}
+.slide .bg{height:100%}
+.s-rest:before,.s-shop:before{background:linear-gradient(180deg,rgba(20,12,8,0) 20%,rgba(20,12,8,.72) 58%,#140c08 92%)}
+.s-prn .tx-prn{width:min(66vw,calc((var(--hh) - 292px)*.74));top:auto;bottom:286px;right:auto;left:50%;transform:translateX(-46%)}
+.s-soft .cutout{width:min(94%,calc((var(--hh) - 290px)*1.1));top:8px;right:auto;left:50%;transform:translateX(-50%)}
+.deck .nav{left:50%;right:auto;bottom:10px;top:auto;transform:translateX(-50%)}
+.deck .marks button{width:24px}.deck .marks button:after{width:16px}
+}
+@media (max-width:575px){.slide:not(.pb) .in2 .b2{display:none}}
+@media (max-width:991px) and (orientation:landscape) and (max-height:520px){.deck{--hh:470px}}
+
+/* ---------- Light on the phone and on the scroll ---------- */
+.wall img,.wall a.on img{filter:none;transition:none}
+.wall a:not(.on):before{content:"";position:absolute;inset:0;z-index:1;background:rgba(18,13,10,.45)}
+.wall .cap{z-index:2}
+.two .half{transition:none}
+@media (hover:hover) and (min-width:992px){.two .half:hover{flex-grow:1}}
+@media (max-width:991px){.wall a:not(.on):before{display:none}}
+.demo-cover{position:relative;display:block;max-width:1100px;margin:0 auto;border-radius:18px;overflow:hidden;background:#15110e}
+.demo-cover img{display:block;width:100%;height:auto;opacity:.62}
+.demo-cover button{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);min-height:64px;padding:0 34px;border:0;border-radius:99px;background:#fff;color:#15110e;font-weight:700;font-size:1.25rem;box-shadow:0 14px 40px rgba(0,0,0,.4)}
+@media (min-width:768px) and (max-width:991px){
+.p3{gap:0}.p3>div{padding:0 16px}.p3 .im{height:200px}.p3 .cost3{font-size:1.8rem}.two{flex-direction:row}.two .half{flex:1 1 0;padding:36px 26px 0}
+.wall a,.wall a.on{flex-basis:44%}
+}
+
+/* the price of what they just printed */
+.lead1{margin-top:12px;max-width:540px}.lead1>b{display:block;font-size:1.08rem;margin-bottom:7px}
+.lead1 .tx-lead{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px}.lead1 .tx-lead .r{flex:1 1 100%}.lead1 .tx-lead input{height:42px!important}.lead1 .tx-lead .r button{min-height:42px}.lead1 .tx-lead.done{display:block;padding:12px 18px}
+.lead1 .tx-lead .w{padding-top:7px}
+.pb .lead1 label{display:flex;position:static;width:auto;height:auto;clip-path:none;margin:0}.pb .lead1 input{border-radius:0}
+@media (min-width:992px) and (max-height:800px){.pb .say{padding:14px 0}.pb h1{margin-bottom:.3em;font-size:clamp(2rem,3.5vw,3rem)}.pb .till>label{display:none}.pb input{height:50px}.pb .goods4 button{min-height:42px}.pb .do{margin-top:9px}.pb .do .b1{min-height:46px}.lead1{margin-top:9px}}
+@media (max-width:991px){
+.lead1{order:4;display:none;width:100%;margin:6px 0 0}.deck.sold .lead1{display:block}.deck.sold .pb .kinds,.deck.sold .lead1 .w{display:none}
+.lead1>b{font-size:1rem;margin-bottom:5px}.lead1 .tx-lead .r button{padding:0 16px;font-size:1rem}
+}
+.lead1>b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lead1:has(.done)>b{display:none}
+@media (max-width:400px){.lead1 .tx-lead .r button{padding:0 13px;font-size:.95rem}.lead1 .tx-lead label{padding-left:12px}.lead1 .tx-lead .c{margin-right:6px}}

@@ -105,8 +105,7 @@
 .boom.up{transform:translateX(-50%) scaleY(.12)}
 /* Bus */
 .road{background:#4b4d50}
-.tar{position:absolute;inset:0;background-size:50% auto;transition:background-position 2.4s cubic-bezier(.45,.05,.3,1)}
-.road.go .tar{background-position:-150cqw 0}
+.tar{position:absolute;inset:0;right:-150cqw;background-size:50cqw auto;will-change:transform;transition:transform 2.6s cubic-bezier(.42,0,.3,1)}
 .coach{position:absolute;left:2%;width:96%;top:5%;filter:drop-shadow(.8cqw 1.4cqw 1cqw rgba(0,0,0,.5))}
 .coach>img{display:block;width:100%;height:auto}
 .road.go .coach{animation:jolt .24s linear 10}
@@ -221,3 +220,32 @@
 .world .good{font-size:.85rem;padding:7px}.good:after{width:20px;height:20px;right:5px;top:5px}.good img{height:64px}.goods{gap:8px}
 }
 @media (prefers-reduced-motion:reduce){.txp *{transition:none!important;animation:none!important}}
+
+@media (min-width:992px){.lay-b .top .duo>h1{align-self:center}}
+@media (max-width:991px){
+.txp section{padding:52px 0}
+.txp .top{padding:26px 0 36px}
+.txp .top h1{font-size:clamp(1.95rem,8vw,3rem);margin-bottom:.3em}
+.txp .top .say{font-size:1.1rem;margin-bottom:1em}
+.txp .top .go{gap:10px;margin-bottom:.5em}
+.txp .top .go .bt{flex:1 1 0!important;width:auto!important;min-height:52px;padding:0 14px;font-size:1.05rem;white-space:nowrap}
+.txp .top small{display:none}
+.txp .cat{gap:4px 18px;margin-top:8px}.txp .cat .tx-wa{min-height:48px;padding:0 20px;font-size:1.05rem}
+.txp .top .duo{gap:14px}
+.top .tx-prn:not(.pos){padding-top:72px}.t-dealer .top .tx-prn{padding-top:20px}
+}
+@media (min-width:600px) and (max-width:991px){.txp .top .tx-prn{max-width:300px}.txp .top .tx-prn.pos{max-width:260px}}
+/* The handheld POS stands where a printer stands on the other pages */
+.top .tx-prn.pos{max-width:330px;padding-top:26px}
+.top .tx-prn.pos .rig{width:86%;margin:0 auto}
+@media (min-width:992px){.lay-b .top .tx-prn.pos{max-width:350px}.lay-a .top .tx-prn.pos{max-width:300px}}
+@media (max-width:991px){.top .tx-prn.pos{max-width:250px;padding-top:44px}}
+/* Bus and parking on a computer: words, the scene and the handheld side by side, all on one screen */
+@media (min-width:1200px){
+.t-bus .top .duo{grid-template:"words world press" auto/minmax(0,3.7fr) minmax(0,6fr) minmax(0,2.3fr);gap:18px 34px;align-items:center}
+.t-parking .top .duo{grid-template:"head world press" auto "side world press" 1fr/minmax(0,3.7fr) minmax(0,6fr) minmax(0,2.3fr);gap:14px 34px;align-items:start}
+.t-parking .top .duo>h1{align-self:end;font-size:clamp(2.2rem,3.3vw,3.05rem)}
+.t-parking .top .side .say{font-size:1.2rem}
+.top .tx-prn.pos{max-width:none;align-self:center;padding-top:34px}.top .tx-prn.pos .rig{width:100%}
+.t-bus .top,.t-parking .top{padding:34px 0 40px}
+}

@@ -9,7 +9,7 @@ src=src.replace("def near4(k,h,feats): return","def near4(k,h,feats):\n    REC.s
 src=src.replace("def end4(d,mid=None):","def end4(d,mid=None):\n    REC.setdefault('end',{})[d['url']]=(d,mid)")
 exec(src)
 import studio as S
-P=[(2,'tx101','TX101 specifications','tx101','thermal-printer-3-inch-80mm-tx101-2'),(84,'tx102','TX102 specifications','tx102','tx102-84'),(85,'tx103','TX103 specifications','tx103','tx103-85'),(91,'tx501','TX501 specifications','tx501','tx501'),(90,'scan','Barcode scanner specifications','scanner','reads-phone-screens-90'),(7,'tx202','TX202 specifications','tx202','hc-300-7'),(5,'tx301','TX301 specifications','tx301','flip-top-5'),(6,'tx302','TX302 specifications','tx302','coin-tray-6'),(4,'label','TX401 specifications','tx401','gs2208d-4')]
+P=[(2,'tx101','TX101 specifications','tx101','thermal-printer-3-inch-80mm-tx101-2'),(84,'tx102','TX102 specifications','tx102','tx102-84'),(85,'tx103','TX103 specifications','tx103','tx103-85'),(91,'tx501','TX501 specifications','tx501','tx501'),(90,'scan','Barcode scanner specifications','scanner','reads-phone-screens-90'),(3,'tx201','TX201 specifications','tx201','handheld-barcode-scanner-tx201-3'),(7,'tx202','TX202 specifications','tx202','hc-300-7'),(5,'tx301','TX301 specifications','tx301','flip-top-5'),(6,'tx302','TX302 specifications','tx302','coin-tray-6'),(4,'label','TX401 specifications','tx401','gs2208d-4')]
 esc=lambda t:t.replace('&','&amp;'); sec=lambda c,x:f'<section class="s_text_block tx-b {c}" data-snippet="s_text_block" data-name="Text"><div class="container-fluid p-0">{x}</div></section>'
 def table(g):
     n=[len(r)+1 for _,r in g]; k=min(range(1,len(g)),key=lambda i:abs(sum(n[:i])-sum(n[i:]))) if len(g)>1 else 1
@@ -34,7 +34,7 @@ for pid,k,sp,cat,u in P:
     x,y=(W-c.width)//2,round(W*.52-c.height/2); B=np.asarray(c,float); al=np.zeros((W,W)); al[y:y+c.height,x:x+c.width]=B[...,3]/255; yy=np.arange(W); low=al*np.clip((yy-y-c.height*.55)/(c.height*.3),0,1)[:,None]
     s=1-(1-nd.gaussian_filter(nd.shift(low,(10,0),order=1),10)*.55)*(1-nd.gaussian_filter(nd.shift(low,(34,6),order=1),36)*.42); a*=1-s[...,None]*.8; q=al[...,None]; col=np.zeros((W,W,3)); col[y:y+c.height,x:x+c.width]=B[...,:3]; a=a*(1-q)+col*q; Image.fromarray(np.uint8(a.clip(0,255))).save(f'web/{f}-main.jpg',quality=88,optimize=True)
     if f+'-bg.jpg' in os.listdir('s'):
-        d=Image.open(f's/{f}-bg.jpg').convert('RGB'); l=Image.open(f's/{f}-p.png'); x,fl={'tx101':(34,205),'tx102':(26,203),'tx103':(56,210),'tx501':(58,214),'scan':(50,208),'td302':(30,209),'td301':(21,196),'tx202':(58,208),'tx401l':(36,206)}[f]; d.paste(l,(round(x*S.MM),round(fl*S.MM)-l.height),l); t=min(round(fl*S.MM)+170-1654,2339-1654); t=max(0,t); d.crop((0,t,1654,t+1654)).resize((1400,1400),Image.LANCZOS).save(f'web/{f}-dark.jpg',quality=86,optimize=True)
+        d=Image.open(f's/{f}-bg.jpg').convert('RGB'); l=Image.open(f's/{f}-p.png'); x,fl={'tx101':(34,205),'tx102':(26,203),'tx103':(56,210),'tx501':(58,214),'scan':(50,208),'td302':(30,209),'td301':(21,196),'tx202':(58,208),'tx401l':(36,206),'tx201':(60,208)}[f]; d.paste(l,(round(x*S.MM),round(fl*S.MM)-l.height),l); t=min(round(fl*S.MM)+170-1654,2339-1654); t=max(0,t); d.crop((0,t,1654,t+1654)).resize((1400,1400),Image.LANCZOS).save(f'web/{f}-dark.jpg',quality=86,optimize=True)
 # the four plans of the software
 font=lambda sz,w: ImageFont.truetype(f'web/m{w}.ttf',sz)
 base=Image.open('s/retail-near.jpg').convert('RGB')

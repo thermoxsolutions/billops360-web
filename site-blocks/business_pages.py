@@ -62,7 +62,15 @@ def can(title, items, shot=None, alt=''):
         return part('What it does', 'can2 cols2', f'<h2>{title}</h2><ul class="can">{li}</ul>')
     return part('What it does', 'can2', f'<div class="duo"><div class="o_colored_level"><h2>{title}</h2><ul class="can">{li}</ul></div><div class="shotbox rise"><img class="shot" src="{IMG[shot]}" alt="{alt}" loading="lazy"/></div></div>')
 
+POS = '/shop/android-handheld-pos-tx501-with-printer-91'
 def price(model, why):
+    if model == 'TX501':
+        li = lambda n, x, p, u, b, c='': f'<li{c}><div><strong>{n}</strong>{x}</div><span class="amt">{p}</span><a class="buy" href="{u}">{b}</a></li>'
+        return part('Price', 'cost', f'<h2>What it costs</h2><p class="lead">{why}</p><ul>'
+            + li('Handheld and software', 'Handheld POS TX501 with TX360', 'On a call', '#enquiry', 'Get a price', ' class="best"')
+            + li('Software only', 'TX360 for 1 year, every feature', '₹1,999', '/shop/tx360-billing-software-1-year-81', 'Buy software')
+            + li('With a phone you have', 'Portable printer TX103 with TX360 for 2 years', '₹5,999', PRINTERS['TX103'][3] + '#attribute_values=2', 'Buy the set')
+            + f'</ul><p class="mt-3 mb-0"><small>GST included. <a href="{POS}">See the handheld POS TX501</a></small></p>', 'price')
     name, alone, both, url = PRINTERS[model]
     li = lambda n, x, p, u, b, c='': f'<li{c}><div><strong>{n}</strong>{x}</div><span class="amt">{p}</span><a class="buy" href="{u}">{b}</a></li>'
     return part('Price', 'cost', f'<h2>What it costs</h2><p class="lead">{why}</p><ul>'
@@ -132,17 +140,17 @@ OUT = [
   'What you can do', ['Give a token number to each order', 'Choose the rider for each delivery', 'Add a delivery charge to the bill', 'Cancel an order and keep the reason', 'See the list of deliveries for any day', 'Take cash, UPI or card'],
   's-restaurant', 'TX360 orders and kitchen display on two phones', 'TX101', 'The 3 inch printer is fast and cuts its own paper, so it suits a busy counter.',
   [('Can I also bill tables with it?', 'Yes. Dine-in, takeaway and delivery are in the same app.'), OFFLINE, START, SEND], 'Takeaway and delivery'),
- ready('/parking-ticket-software', 'Parking ticket software', 'Parking Ticket Machine and Software in India | ThermoX', 'Parking software with a portable ticket printer. Entry slip, hourly charge, monthly passes and collection report. Free for 7 days. Set ₹5,999.',
-  'Parking ticket software and printer', 'Print a slip at the gate from your phone. The charge is worked out for you at the exit.', 'parking', 'Parking attendant giving a slip to a driver',
+ ready('/parking-ticket-software', 'Parking ticket software', 'Parking Ticket Machine and Software in India | ThermoX', 'Parking software on a handheld POS that prints the slip itself. Hourly charge, monthly passes and collection report. Free for 7 days.',
+  'Parking tickets from one handheld machine', 'Type the number, and the slip comes out of the same machine. The charge is worked out for you at the exit.', 'parking', 'Parking attendant giving a slip to a driver',
   ('At the gate', [('Vehicle comes in', 'Type the number, choose car or bike, and print the slip.'), ('Vehicle is parked', 'You always see how many are inside and since when.'), ('Vehicle goes out', 'Find the vehicle, take the amount shown and let it go.')]),
   'What you can do', ['Set hourly rates for each kind of vehicle', 'See every vehicle that is inside now', 'Sell monthly passes', 'See which slots are free', 'Hand over the gate at the end of a shift', 'See the day’s collection'],
-  's-parking', 'TX360 list of parked vehicles and dashboard on two phones', 'TX103', 'The portable printer runs on a battery, so the attendant can carry it.',
-  [('Do I need a barrier or a big machine?', 'No. A phone and the portable printer are enough to start.'), ('Can two people work at two gates?', 'Yes. Each person signs in on their own phone and both see the same vehicles.'), OFFLINE, SEND], 'Parking'),
- ready('/bus-ticket-software', 'Bus ticket software', 'Bus Ticket Machine and Software in India | ThermoX', 'Bus ticket software with a portable printer. Routes, stops, fares, seats and the day’s collection. Free for 7 days. Set ₹5,999.',
-  'Bus ticket software and printer', 'The conductor makes and prints the ticket on a phone. You see the collection of each trip.', 'bus', 'Bus conductor printing a ticket for a passenger',
+  's-parking', 'TX360 list of parked vehicles and dashboard on two phones', 'TX501', 'The handheld has the screen, the scanner and the printer in one, so the attendant carries only one thing.',
+  [('Do I need a barrier or a big machine?', 'No. One handheld POS is enough to start. A phone with the portable printer also works.'), ('Can two people work at two gates?', 'Yes. Each person signs in on their own phone and both see the same vehicles.'), OFFLINE, SEND], 'Parking'),
+ ready('/bus-ticket-software', 'Bus ticket software', 'Bus Ticket Machine and Software in India | ThermoX', 'Bus ticket software on a handheld POS that prints the ticket itself. Routes, stops, fares, seats and collection. Free for 7 days.',
+  'Bus tickets from one handheld machine', 'The conductor picks the stops, and the ticket comes out of the same machine. You see the collection of each trip.', 'bus', 'Bus conductor printing a ticket for a passenger',
   ('A ticket in the bus', [('Set the route once', 'Your own stops and the fare between them.'), ('Give the ticket', 'Choose where the passenger gets on and off, pick a seat and print.'), ('Close the trip', 'The tickets and the money of that trip are added up.')]),
   'What you can do', ['Keep your buses, routes, stops and fares', 'See which seats are taken', 'See the passenger list of a trip', 'Cancel a ticket', 'See the collection of each trip', 'Take cash or UPI'],
-  's-reports', 'TX360 dashboard and sales report on two phones', 'TX103', 'The portable printer runs on a battery, so the conductor can carry it.',
+  's-reports', 'TX360 dashboard and sales report on two phones', 'TX501', 'The handheld has the screen and the printer in one, and runs on its own battery.',
   [('Does it work where there is no network?', 'Call us about your route. We will tell you what works without a network and what does not.'), ('Can I use it for more than one bus?', 'Yes. Add all your buses and give each conductor a sign-in.'), START, SEND], 'Bus ticketing'),
  made('/hotel-software', 'Hotel software', 'Hotel Software Made for Your Hotel or Lodge | ThermoX', 'Hotel software made to order for small hotels, lodges and guest houses. Room booking, check-in, check-out and one bill. Talk to us for a price.',
   'Hotel software, made for the way you work', 'For small hotels, lodges and guest houses that keep bookings in a register today.', 'hotel', 'Hotel reception with a guest checking in',
