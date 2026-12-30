@@ -224,3 +224,4 @@ header#top .o_header_mobile .navbar-toggler-icon{filter:none}
 #top_menu_collapse_mobile .tx-line{display:none}
 @media (min-width:992px){.hm .deck{--hh:clamp(480px,calc(100svh - 218px),690px)}}
 @media (min-width:1200px){header#top .o_header_sales_two_top{border-radius:0 0 14px 14px}}
+@media (max-width:575px){.txi .i-text .i-ask{padding:24px 18px}.txi .i-ask .tx-wa{padding:0 16px;width:100%}.txi .i-text a{overflow-wrap:anywhere}}
