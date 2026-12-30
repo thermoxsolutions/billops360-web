@@ -110,7 +110,7 @@ def made(url, name, title, desc, h1, lead, img, alt, items, qs, biz):
 
 GOODS = [['Portable printer', IMG['g-portable']], ['2 inch printer', IMG['g-two']], ['3 inch printer', IMG['g-three']],
          ['Barcode scanner', '/web/image/product.template/3/image_512'], ['Cash drawer', '/web/image/product.template/6/image_512'], ['TX360 software', IMG['machines-soft']],
-         ['Paper rolls', '/web/image/product.template/34/image_512'], ['WeP spare parts', IMG['g-spares']], ['Label printer', '/web/image/product.template/4/image_512']]
+         ['Paper rolls', '/web/image/product.template/34/image_512'], ['Label printer', '/web/image/product.template/4/image_512'], ['Printer and rolls set', '/web/image/product.template/89/image_512']]
 SHARE = '''<div class="share"><div class="you rise"><h2>What you do</h2><ul><li>Show the demo to shops you already know</li><li>Take the order and place it with us</li><li>Stay the customer’s person for the next printer, rolls and renewals</li></ul></div><div class="us rise"><h2>What we do</h2><ul><li>Give you the dealer rate on a call</li><li>Send the goods across India</li><li>Set up the software with your customer</li><li>Help when there is a question</li></ul></div></div>'''
 
 OUT = [
@@ -152,7 +152,7 @@ OUT = [
   'School software, made for the way you work', 'For schools and coaching centres that keep fees and attendance in registers today.', 'school', 'School office staff at a computer',
   ['Admissions and student records', 'Fees and dues', 'Printed fee receipts', 'Attendance', 'Classes and sections', 'Daily collection report'],
   [('Is it ready now?', 'No. We make it for you after we know what you need. That is why we talk first.'), ('Can receipts print on a small printer?', 'Yes. They can print on a 2 inch or 3 inch bill printer, or on A4 paper.')], 'School ERP'),
- dict(url='/dealer', name='Become a dealer', title='Become a Dealer: Bill Printers and Billing Software | ThermoX', description='Sell ThermoX bill printers, TX360 billing software and WeP billing machine spares from your shop. Ask for dealer rates.',
+ dict(url='/dealer', name='Become a dealer', title='Become a Dealer: Bill Printers and Billing Software | ThermoX', description='Sell ThermoX bill printers, barcode scanners, cash drawers and TX360 billing software from your shop. Ask for dealer rates.',
   look='t-dealer lay-a', body=top('dealer', 'Sell bill printers and software from your shop', 'For computer shops, CCTV and POS dealers, and anyone who already serves shops and restaurants. Choose what you want to sell and we call you with the dealer rate.', 'machines', 'Cash drawer, bill printer and barcode scanner', '<a class="bt one" href="#enquiry">Ask for dealer rates</a>', 'Your choice goes with your enquiry.', ' data-goods="' + html.escape(json.dumps(GOODS), quote=True) + '"')
   + others('', 'Who you can sell to', ('restaurant', 'shop', 'takeaway', 'parking', 'bus'))
   + part('Who does what', 'who', SHARE)

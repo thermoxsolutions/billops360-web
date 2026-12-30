@@ -29,3 +29,49 @@ header#top{view-transition-name:tx-menu}
 }
 @keyframes tx-back{to{transform:translateY(10px);opacity:.6}}
 @keyframes tx-feed{from{clip-path:inset(0 0 100% 0);transform:translateY(-12px)}to{clip-path:inset(0 0 0 0);transform:none}}
+
+/* The shop: quiet cards, the goods in full, names in ink */
+.o_wsale_products_item_title a{color:#15110e!important;font-weight:600;line-height:1.3}
+.o_wsale_products_item_title a:hover{text-decoration:underline!important}
+.oe_product_cart{box-shadow:none!important}
+.oe_product_cart .oe_product_image{border:1px solid #e6e2de;border-radius:14px;background:#fff;box-shadow:none!important}
+.oe_product_cart .oe_product_image img{object-fit:contain!important;transition:transform .45s cubic-bezier(.22,.8,.25,1)}
+.oe_product_cart .product_price .h6{font-weight:700;font-size:1.1rem}
+.oe_product_cart .o_ribbon,.oe_product_cart .o_tag{background-color:#15110e!important}
+@media (hover:hover){.oe_product_cart:hover .oe_product_image img{transform:scale(1.04)}}
+#product_full_description>:not(section):not(div){max-width:1290px;margin-left:auto;margin-right:auto;padding-left:16px;padding-right:16px}
+#wrap #product_full_description>ul{padding-left:38px}
+@media (max-width:767px){
+#o_wsale_cta_wrapper{gap:12px}
+#o_wsale_cta_wrapper .css_quantity{width:100%;margin:0!important}
+#o_wsale_cta_wrapper .css_quantity .form-control{max-width:none}
+#add_to_cart_wrap{display:flex!important;width:100%;gap:10px;margin:0!important}
+#add_to_cart_wrap .btn{flex:1 1 0;margin:0!important;min-height:52px;display:inline-flex;align-items:center;justify-content:center;font-weight:600}
+#product_details .s_share{display:none}
+#product_details h1{font-size:1.7rem}
+}
+
+/* The foot of every page */
+.tx-foot{padding-top:64px;padding-bottom:32px;color:#cfc9c3}
+.tx-foot .cols{display:grid;grid-template-columns:2.2fr 1fr 1fr 1fr;gap:40px}
+.tx-foot .nm{font-size:1.6rem;font-weight:700;color:#fff;margin:0 0 .4em}
+.tx-foot h5{font-size:1rem;font-weight:600;color:#fff;margin:0 0 .8em}
+.tx-foot p{margin:0 0 1em;max-width:24em;line-height:1.55}
+.tx-foot ul{list-style:none;margin:0;padding:0}
+.tx-foot a{color:#cfc9c3!important;text-decoration:none!important}
+.tx-foot li a{display:inline-block;padding:5px 0}
+.tx-foot a:hover{color:#fff!important;text-decoration:underline!important}
+.tx-foot .say a{color:#fff!important;font-weight:600}
+.tx-foot .low{margin-top:44px;padding-top:22px;border-top:1px solid rgba(255,255,255,.16);display:flex;flex-wrap:wrap;gap:6px 28px;font-size:.92rem}
+.tx-foot .low span{max-width:46em}
+@media (max-width:767px){.tx-foot{padding-top:44px;padding-bottom:90px}.tx-foot .cols{grid-template-columns:1fr 1fr;gap:30px 20px}.tx-foot .cols>:first-child{grid-column:1/-1}.tx-foot li a{padding:8px 0}}
+
+/* The plans on a phone: a plan, its price and the button in one line */
+@media (max-width:767px){
+#wrap [id=plans] .row.border-top{flex-wrap:nowrap}
+#wrap [id=plans] .row.border-top>.col-6:first-child{flex:1 1 auto;width:auto;min-width:0;padding-right:8px}
+#wrap [id=plans] .row.border-top>.col-6:nth-child(2){flex:0 0 auto;width:auto;padding:0 10px 0 0!important}
+#wrap [id=plans] .row.border-top>.col-6 .h3-fs{font-size:1.35rem}
+#wrap [id=plans] .row.border-top>.col-12{flex:0 0 auto;width:auto;padding:0!important;display:block!important}
+#wrap [id=plans] .row.border-top>.col-12 .btn{padding:9px 14px;font-size:.95rem}
+}

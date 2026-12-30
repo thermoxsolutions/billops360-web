@@ -29,6 +29,8 @@ Later on 30 Dec the top of the home page was made again: home_page.py builds it,
 home.css and home.js. The visitor types a shop name and a photo of the TX103 prints
 the bill. The name goes along with the enquiry. home_sections.py is the version before;
 that page is kept in Odoo as "Home backup 30 Dec 2026 (before print your own bill)".
+The bill is drawn at 384 dots and laid on a curved sheet, row by row, in home.js. The
+foot of every page is footer.xml (Odoo view 2106; the old one is "Footer backup 30 Dec 2026").
 """
 import json, os, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))
