@@ -23,7 +23,7 @@
     function draw(){
       kinds.replaceChildren.apply(kinds,KINDS.map(function(x,i){
         var b=el('button','',x[0]);b.type='button';b.setAttribute('aria-pressed',String(i===k));
-        b.addEventListener('click',function(){k=i;qty=KINDS[i][5]?[1,0,0,0]:[1,1,0,0];draw();machine();if(k===1)order();else{turn++;hall.hidden=true;print();}kinds.children[i].focus({preventScroll:true});});return b;}));
+        b.addEventListener('click',function(){k=i;qty=KINDS[i][5]?[1,0,0,0]:i===1?[2,4,0,0]:[1,1,0,0];draw();machine();if(k===1)order();else{turn++;hall.hidden=true;show();print();}kinds.children[i].focus({preventScroll:true});});return b;}));
       go.textContent='Print';
     }
     function bill(){
@@ -41,19 +41,49 @@
       [main].concat(Object.keys(rigs).map(function(i){return rigs[i].box;})).forEach(function(b){b.classList.toggle('away',b!==box);if(b===box)b.removeAttribute('aria-hidden');else b.setAttribute('aria-hidden','true');});
     }
     /* a restaurant: the captain, the KOT, the kitchen screen and the bill, one after the other */
-    var hall=el('div','hall'),steps=[['Captain','On the phone, at the table','order'],['KOT','Prints in the kitchen'],['Kitchen','KDS shows what to cook','screen'],['Bill','Split it if friends pay apart']].map(function(s){var p=el('li');var b=el('b','',s[0]);if(s[2])b.append(el('i','',' '+s[2]));p.append(b,el('span','',s[1]));return p;});
+    var hall=el('div','hall'),steps=[['Captain','On the phone, at the table','order'],['KOT','Prints in the kitchen'],['Kitchen','KDS shows what to cook','screen'],['Bill','Split it if friends pay apart']].map(function(s){var p=el('li');var b=el('b','',s[0]),t=el('button');t.type='button';if(s[2])b.append(el('i','',' '+s[2]));t.append(b,el('span','',s[1]));p.append(t);return p;});
     (function(){var l=el('ol'),a=el('a','','See the restaurant software');a.href='/restaurant-billing-software';l.append.apply(l,steps);hall.append(l,a);hall.hidden=true;main.after(hall);})();
     function at(n){steps.forEach(function(s,i){s.className=i<n?'done':i===n?'now':'';});box.dispatchEvent(new Event('input',{bubbles:true}));}
     function pause(ms){return new Promise(function(d){setTimeout(d,ms);});}
-    function order(){
-      var me=++turn,mine=function(){return me===turn;};hall.hidden=false;sold=null;
-      if(still){at(4);return print();}
-      at(0);var t=new Date().toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'});
-      pause(1300).then(function(){if(!mine())return;at(1);return out.print({name:'KOT 17',sub:['Table 4, Captain Ravi'],left:'Kitchen',right:t,head:['Item','','Qty'],rows:KINDS[1][2].slice(0,2).map(function(g){return [g[0],'','1'];}),note:['Less spicy'],fast:true});})
-      .then(function(){if(mine())return pause(900);}).then(function(){if(!mine())return;at(2);return pause(1900);})
-      .then(function(){if(!mine())return;at(3);return print();}).then(function(){if(mine())return pause(600);}).then(function(){if(mine())at(4);});
+    /* what stands in the photo for each step: the captain's phone, then the printer, then the kitchen screen, then the printer */
+    var phone=el('div','view phone away'),screen=el('div','view kds away'),tick='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>';
+    (function(){
+      var g=KINDS[1][2],more=[['Dal makhani',180],['Jeera rice',90]];
+      phone.innerHTML='<div class="hd"><b>Table 4</b><em>Captain Ravi</em></div><ul>'+g.concat(more).map(function(x){return '<li><span><b>'+x[0]+'</b>'+rs(x[1])+'</span><u></u><i>+</i></li>';}).join('')+'</ul><div class="ft"><b></b><span>Send KOT</span></div>';
+      screen.innerHTML='<div class="hd"><b>Kitchen screen</b><span>3 orders</span></div><div class="ks">'+[['Table 4','now',[[2,'Paneer tikka'],[4,'Butter naan']],'Less spicy'],['Table 2','12 min',[[1,'Veg thali'],[2,'Jeera rice']],''],['Table 7','6 min',[[1,'Veg biryani'],[1,'Sweet lassi']],'']].map(function(t,i){return '<div class="kt"><p><b>'+t[0]+'</b><span>'+t[1]+'</span></p><ul>'+t[2].map(function(x){return '<li><b>'+x[0]+'</b>'+x[1]+'</li>';}).join('')+'</ul><small>'+t[3]+'</small><strong>'+(i===1?'Mark ready':'Start cooking')+'</strong></div>';}).join('')+'</div>';
+      [phone,screen].forEach(function(v){v.setAttribute('aria-hidden','true');main.after(v);});
+    })();
+    function show(v){[phone,screen].forEach(function(x){x.classList.toggle('away',x!==v);});box.classList.toggle('away',!!v);}
+    function tray(n){                                          /* n dishes tapped so far */
+      var rows=phone.querySelectorAll('li'),a=Math.min(2,n),b=Math.max(0,n-2),g=KINDS[1][2],f=phone.querySelector('.ft');
+      [a,b].forEach(function(q,i){var u=rows[i].querySelector('u');if(u.textContent!==String(q||'')){u.textContent=q||'';rows[i].classList.toggle('got',q>0);rows[i].classList.remove('hit');rows[i].offsetWidth;if(q)rows[i].classList.add('hit');}});
+      f.firstChild.textContent=n?n+' items, '+rs(a*g[0][1]+b*g[1][1]):'Tap the dishes';f.classList.toggle('ok',n>5);
     }
-    function skip(){turn++;if(k===1)at(4);}
+    function cook(n){var t=screen.querySelector('.kt'),s=t.querySelector('strong');t.className='kt k'+n;if(n===3)s.innerHTML=tick+'Ready';else s.textContent=['Start cooking','Start cooking','Mark ready'][n];}
+    function scene(n,me){
+      var mine=function(){return me===turn;},go=function(ms,f){return function(){if(mine())return pause(ms).then(function(){if(mine())f();});};};
+      at(n);
+      if(n===0){
+        phone.querySelector('.ft').classList.remove('sent');tray(still?6:0);show(phone);if(still)return pause(0);
+        var p=pause(500);[1,2,3,4,5,6].forEach(function(q){p=p.then(go(q===1?100:230,function(){tray(q);}));});
+        return p.then(go(500,function(){phone.querySelector('.ft').classList.add('sent');})).then(go(650,function(){}));
+      }
+      if(n===2){
+        cook(still?2:0);show(screen);if(still)return pause(0);
+        return pause(500).then(go(300,function(){cook(1);})).then(go(1200,function(){cook(2);})).then(go(1500,function(){cook(3);})).then(go(1100,function(){}));
+      }
+      show();
+      if(n===3)return print().then(go(500,function(){}));
+      sold=null;
+      return out.print({name:'KOT 17',sub:['Table 4, Captain Ravi'],left:'Kitchen',right:new Date().toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}),head:['Item','','Qty'],rows:KINDS[1][2].slice(0,2).map(function(g,i){return [g[0],'',String(qty[i])];}),note:['Less spicy'],fast:true}).then(go(1300,function(){}));
+    }
+    function order(){
+      var me=++turn;hall.hidden=false;sold=null;
+      if(still){show();at(4);return print();}
+      [0,1,2,3].reduce(function(p,n){return p.then(function(){if(me===turn)return scene(n,me);});},Promise.resolve()).then(function(){if(me===turn)at(4);});
+    }
+    steps.forEach(function(s,i){s.firstChild.addEventListener('click',function(){scene(i,++turn);});});
+    function skip(){turn++;if(k===1){show();at(4);}}
     function named(){var d=Object.assign({},sold);d.name=shop()||d.name;box.setAttribute('aria-label','Bill for '+d.name+', total '+d.total[1]);return d;}
     function print(){sold=bill();carry();return out.print(named());}
     function carry(){
