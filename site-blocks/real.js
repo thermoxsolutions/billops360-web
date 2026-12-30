@@ -42,30 +42,81 @@ window.TXR=(function(){
      a height of 378, and everything here is in those units. */
   var K=432/ROLL,OX=330,OY=378,UP=960,RIGHT=150,STEP=3;
   /* where "across", "away" and "up" go in the picture, for one dot of paper */
-  var GEO={w:[K,0],d:[.56*K,-.50*K],h:[.03*K,-.80*K],lean:1.40,wide:ROLL,dots:DOTS,v:[.848,.530]};
-  /* the way the paper takes: up from the slot, over in a wide bend, down behind the printer, and a small wave where it folds.
-     Each part is a length and how fast it turns, both for a paper one unit wide. */
+  var GEO={w:[K,0],d:[.56*K,-.50*K],h:[.03*K,-.80*K],wide:ROLL,dots:DOTS,v:[.848,.530]};
+  /* The paper is a chain of short pieces. It has weight, it does not stretch, it resists a sharp bend, it remembers the
+     roll it was wound on, and it lies down on the printer. Feeding it out line by line does the rest: it rises, leans,
+     falls over behind and folds into waves. Lengths are in dots. */
+  var BIT=13,GRAV=.05,FLOOR=6;
+  /* where it comes to rest: up from the slot, over in a wide bend, down behind, and a wave where it folds.
+     Each part is a length and how fast it turns, for a paper one unit wide. */
   function way(tall){
-    var up=Math.max(.34,tall/ROLL-.30),over=.38;
-    return [[up,-.10/up],[over*2.62,-1/over],[.30,-.12],[.2665,1/.13],[.3875,-4],[.16,-.3]];
-  }
-  function far(path){return path.reduce(function(t,q){return t+q[0];},0)*ROLL;}
-  function turn(path,s){for(var i=0;i<path.length;i++){if(s<path[i][0])return path[i][1];s-=path[i][0];}return path[path.length-1][1];}
-  function curve(L,sway,G){
-    var n=Math.max(2,Math.ceil(L/STEP)),ds=L/n,th=G.lean+sway*.05,d=0,h=0,p=[{x:0,y:0,t:th,s:0,z:0}];
-    for(var i=1;i<=n;i++){
-      var s=(i-.5)*ds/G.wide,k=0;for(var j=-3;j<=3;j++)k+=turn(G.path,Math.max(0,s+j*.013));
-      th+=k/7/G.wide*(1+sway*.10)*ds;d+=Math.cos(th)*ds;h+=Math.sin(th)*ds;
-      p.push({x:d*G.d[0]+h*G.h[0],y:d*G.d[1]+h*G.h[1],t:th,s:i*ds,z:d*G.v[0]-h*G.v[1]});
+    var up=Math.max(.34,tall/ROLL-.30),q=[[up,-.10/up],[1.0,-2.63],[.30,-.12],[.2665,7.69],[.3875,-4],[.20,-.3]],all=0,i,k,s,th=1.40,d=0,h=0,o={d:[0],h:[0]},n;
+    for(i=0;i<q.length;i++)all+=q[i][0];n=Math.round(all*ROLL/BIT);
+    for(k=0;k<n*4;k++){
+      var t=0,g;for(i=-3;i<=3;i++){s=Math.max(0,(k+.5)*BIT/4/ROLL+i*.013);for(g=0;g<q.length-1&&s>=q[g][0];g++)s-=q[g][0];t+=q[g][1];}
+      th+=t/7*BIT/4/ROLL;d+=Math.cos(th)*BIT/4;h+=Math.sin(th)*BIT/4;if(k%4===3){o.d.push(d);o.h.push(h);}
     }
+    o.long=n*BIT;return o;
+  }
+  function strip(rest){return {d:[0,0],h:[0,BIT],pd:[0,0],ph:[0,BIT],out:BIT,tick:0,rest:rest,pull:0,air:1};}
+  function feed(c,len){
+    while(c.out<len){
+      var step=Math.min(len-c.out,4);c.out+=step;
+      /* the first piece grows at the slot; when it is long enough another begins */
+      var dx=c.d[1]-c.d[0],dy=c.h[1]-c.h[0],l=Math.hypot(dx,dy)||1,ux=.16,uy=.987;
+      for(var i=1;i<c.d.length;i++){var f=Math.max(0,1-i/26);c.d[i]+=ux*step*f;c.h[i]+=uy*step*f;}
+      if(l+step>=BIT*1.9){c.d.splice(1,0,ux*(l+step-BIT));c.h.splice(1,0,uy*(l+step-BIT));c.pd.splice(1,0,c.d[1]-ux*step);c.ph.splice(1,0,c.h[1]-uy*step);}
+      move(c);
+    }
+  }
+  function move(c){
+    var d=c.d,h=c.h,n=d.length,i,k;c.tick++;
+    for(i=1;i<n;i++){
+      var vd=(d[i]-c.pd[i])*.982,vh=(h[i]-c.ph[i])*.982,m=Math.hypot(vd,vh);if(m>9){vd*=9/m;vh*=9/m;}
+      c.pd[i]=d[i];c.ph[i]=h[i];d[i]+=vd;h[i]+=vh-GRAV*(1-c.pull*20);
+      /* a wave runs up the free part while the head pushes line after line */
+      var loose=Math.min(1,i/30),puff=Math.sin(c.tick*.11-i*.21)*.075*loose*c.air;d[i]+=puff;h[i]+=puff*.45;
+      if(c.rest&&c.pull&&i<c.rest.d.length){d[i]+=(c.rest.d[i]-d[i])*c.pull;h[i]+=(c.rest.h[i]-h[i])*c.pull;}
+    }
+    var first=c.out-(n-2)*BIT;
+    for(k=0;k<26;k++){
+      d[0]=0;h[0]=0;
+      /* the slot holds the foot of the paper upright */
+      d[1]+=(.16*first-d[1])*.8;h[1]+=(.987*first-h[1])*.8;
+      for(i=1;i<n-1;i++){                               /* stiffness: each joint wants the gentle curl of the roll */
+        var ax=d[i]-d[i-1],ay=h[i]-h[i-1],bx=d[i+1]-d[i],by=h[i+1]-h[i],w=BIT*(.040+.018*Math.sin(i*.33))*(1-c.pull*20),mx=(d[i-1]+d[i+1])/2,my=(h[i-1]+h[i+1])/2,tx=d[i+1]-d[i-1],ty=h[i+1]-h[i-1],tl=Math.hypot(tx,ty)||1;
+        /* a piece bent by its own curl stands off the line between its neighbours, away from the printer's front */
+        var ox=mx-ty/tl*w*.5,oy=my+tx/tl*w*.5,ex=(ox-d[i])*.30,ey=(oy-h[i])*.30;
+        d[i]+=ex;h[i]+=ey;d[i-1]-=ex*.5;h[i-1]-=ey*.5;d[i+1]-=ex*.5;h[i+1]-=ey*.5;
+      }
+      for(i=0;i<n-1;i++){
+        var lx=d[i+1]-d[i],ly=h[i+1]-h[i],len=Math.hypot(lx,ly)||.001,want=i?BIT:first,g=(len-want)/len,p=i?.5:0;
+        d[i]+=lx*g*p;h[i]+=ly*g*p;d[i+1]-=lx*g*(1-p);h[i+1]-=ly*g*(1-p);
+      }
+      for(i=2;i<n;i++){
+        if(h[i]<FLOOR&&d[i]>4){h[i]=FLOOR;c.pd[i]=d[i]-(d[i]-c.pd[i])*.35;}
+        if(d[i]<-30)d[i]=-30;
+      }
+    }
+  }
+  function still_(c){var m=0;for(var i=1;i<c.d.length;i++)m=Math.max(m,Math.abs(c.d[i]-c.pd[i])+Math.abs(c.h[i]-c.ph[i]));return m<.012;}
+  /* the chain as a smooth line of points for drawing */
+  function line(c,G){
+    var n=c.d.length,p=[],s=0,last=null;
+    for(var i=0;i<n-1;i++)for(var j=0;j<(i===n-2?5:4);j++){
+      var t=j/4,a=Math.max(0,i-1),e=Math.min(n-1,i+2),f=function(v){var A=v[a],B=v[i],C=v[i+1],D=v[e];return .5*(2*B+(C-A)*t+(2*A-5*B+4*C-D)*t*t+(3*B-A-3*C+D)*t*t*t);};
+      var d=f(c.d),h=f(c.h);if(last)s+=Math.hypot(d-last[0],h-last[1]);last=[d,h];
+      p.push({x:d*G.d[0]+h*G.h[0],y:d*G.d[1]+h*G.h[1],s:s,z:d*G.v[0]-h*G.v[1],d:d,h:h});
+    }
+    for(i=0;i<p.length;i++){var u=p[Math.max(0,i-1)],w=p[Math.min(p.length-1,i+1)];p[i].t=Math.atan2(w.h-u.h,w.d-u.d);}
     return p;
   }
   function tone(v,c){return 'rgb('+Math.round(c[0]*v)+','+Math.round(c[1]*v)+','+Math.round(c[2]*v)+')';}
   /* one sheet of paper, its foot at ox, oy */
-  function sheet(g,u,ox,oy,ink,long,sway,G){
+  function sheet(g,u,ox,oy,ink,long,chain,G){
     var unit=Math.hypot(G.w[0],G.w[1]),tw=Math.round(G.dots*unit*u),big=ink.big,edge=(G.wide-G.dots)/2;
     if(!big||big.width!==tw){big=ink.big=el('canvas');big.width=tw;big.height=Math.round(ink.height*tw/G.dots);var b=big.getContext('2d');b.imageSmoothingQuality='high';b.drawImage(ink,0,0,big.width,big.height);}
-    var per=tw/G.dots,P=curve(long,sway,G),n=P.length-1,X=function(p){return ox+p.x*u;},Y=function(p){return oy+p.y*u;},wx=G.wide*G.w[0]*u,wy=G.wide*G.w[1]*u,ax=G.w[0]/unit,ay=G.w[1]/unit;
+    var per=tw/G.dots,P=line(chain,G),n=P.length-1,X=function(p){return ox+p.x*u;},Y=function(p){return oy+p.y*u;},wx=G.wide*G.w[0]*u,wy=G.wide*G.w[1]*u,ax=G.w[0]/unit,ay=G.w[1]/unit;
     var order=[],inks=[];for(var i=0;i<n;i++)order.push(i);order.sort(function(a,b){return P[b].z-P[a].z;});
     g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';
     order.forEach(function(i){
@@ -98,39 +149,41 @@ window.TXR=(function(){
     var r=el('div','rig'),lid=el('img','prn'),sh=el('canvas','cast'),hang=el('div','hang'),cv=el('canvas','sheet');
     lid.src=box.getAttribute('data-printer');lid.alt='Portable bill printer TX103';lid.width=1000;lid.height=912;
     hang.append(cv);r.append(lid,sh,hang);box.replaceChildren(r);
-    var ink=null,long=0,run=0,job=0,wait=null,busy=false;
-    function paint(sway){
+    var ink=null,long=0,run=0,job=0,wait=null,busy=false,chain=null;
+    function paint(){
       var w=r.clientWidth;if(!w||!ink)return;
       var fine=Math.max(1.5,Math.min(3,(window.devicePixelRatio||1)*1.5)),u=w/1250*fine,W=Math.round((1250+RIGHT)*u),H=Math.round((UP+400)*u);
       if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H;}
       var g=cv.getContext('2d');g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,W,H);
       if(long<4){shade(null,u);return;}
-      var P=sheet(g,u,OX*u,(OY+UP)*u,ink,long,sway||0,GEO);
+      var P=sheet(g,u,OX*u,(OY+UP)*u,ink,long,chain,GEO);
       shade(P,u);
     }
     /* its shadow on the lid of the printer */
     function shade(P,u){
       if(sh.width!==cv.width||sh.height!==cv.height){sh.width=cv.width;sh.height=cv.height;}
-      var g=sh.getContext('2d');g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,sh.width,sh.height);if(!P)return;
+      var g=sh.getContext('2d');g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,sh.width,sh.height);if(!P||P.length<2)return;
       var far=sh.width*2;
       [[34,20,26,.40],[12,8,10,.45]].forEach(function(q){
         g.save();g.shadowColor='rgba(0,0,0,'+q[3]+')';g.shadowBlur=q[2]*u;g.shadowOffsetX=far+q[0]*u;g.shadowOffsetY=q[1]*u;g.fillStyle='#000';g.beginPath();
         P.forEach(function(p,i){g[i?'lineTo':'moveTo'](P.ox+p.x*u-far,P.oy+p.y*u);});for(var i=P.length-1;i>=0;i--)g.lineTo(P.ox+P[i].x*u+P.wx-far,P.oy+P[i].y*u);g.closePath();g.fill();g.restore();
       });
     }
-    function size(){GEO.path=way(ink.height);var all=far(GEO.path);GEO.loop=all-ink.height;return all;}
-    function set(d){wait=null;ink=burn(d);long=size();paint();}
+    var rest=null;function size(){rest=way(ink.height);GEO.loop=rest.long-ink.height;return rest.long;}
+    function lay(){chain=strip(rest);feed(chain,long);chain.pull=.05;chain.air=0;for(var i=0;i<260;i++)move(chain);}
+    function set(d){wait=null;var was=long;ink=burn(d);long=size();if(!chain||Math.abs(was-long)>90)lay();else{long=chain.out;GEO.loop=long-ink.height;}paint();}
     function print(d){
       wait=null;cancelAnimationFrame(run);var me=++job;
       if(still){set(d);return Promise.resolve();}
       function go(){
         if(me!==job)return;
-        ink=burn(d);var all=size(),LINE=24,each=d.fast?20:30,t0=0,n=Math.ceil(all/LINE);long=0;paint();lid.classList.add('work');box.classList.add('busy');busy=true;
+        ink=burn(d);var all=size(),LINE=24,each=d.fast?26:38,t0=0,n=Math.ceil(all/LINE);long=BIT;chain=strip(rest);paint();lid.classList.add('work');box.classList.add('busy');busy=true;
         return new Promise(function(done){(function tick(t){
           if(me!==job)return done();if(!t0)t0=t||.001;var k=(t-t0)/each,r=Math.floor(k),f=Math.min(1,(k-r)*1.6);long=Math.min(all,(r+f*f*(3-2*f))*LINE);
-          if(r<n){paint(Math.sin(t/90)*.10);run=requestAnimationFrame(tick);return;}
-          long=all;lid.classList.remove('work');box.classList.remove('busy');busy=false;if(wait)set(wait);
-          var s0=t;(function rest(q){if(me!==job)return;var p=(q-s0)/1500;paint(p<1?Math.exp(-p*4.2)*Math.cos(p*17)*.9:0);if(p<1)run=requestAnimationFrame(rest);})(t);done();
+          if(r<n){long=Math.max(BIT,long);var gone=long/all;chain.pull=gone>.72?.010*(gone-.72)/.28:0;feed(chain,long);move(chain);paint();run=requestAnimationFrame(tick);return;}
+          long=all;feed(chain,long);lid.classList.remove('work');box.classList.remove('busy');busy=false;if(wait)set(wait);
+          /* printed: the paper goes on moving until it has settled */
+          var s0=t,was=t;(function rest(q){if(me!==job)return;var k=Math.max(1,Math.min(6,Math.round((q-was)/4)));was=q;var g=Math.min(1,(q-s0)/1500);chain.pull=.010+.030*g*g;chain.air=1-g;while(k--)move(chain);paint();if(q-s0<5200&&!still_(chain))run=requestAnimationFrame(rest);})(t);done();
         })(performance.now());});
       }
       if(long>40&&hang.animate)return new Promise(function(done){hang.animate([{transform:'none',opacity:1},{transform:'translate(6%,-10%) rotate(7deg)',opacity:0}],{duration:240,easing:'cubic-bezier(.5,0,.9,.5)'}).onfinish=function(){done(go());};});
@@ -139,5 +192,5 @@ window.TXR=(function(){
     addEventListener('resize',function(){paint();});
     return {print:print,set:function(d){if(busy)wait=d;else set(d);},get busy(){return busy;},el:r};
   }
-  return {rig:rig,still:still,sheet:sheet,burn:burn};
+  return {rig:rig,still:still,sheet:sheet,burn:burn,strip:strip,feed:feed,move:move};
 })();
