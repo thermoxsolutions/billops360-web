@@ -6,7 +6,7 @@ I='/home/claude/ic/node_modules/@phosphor-icons/core/assets/fill/'
 K,T,R,PK,B='/kirana-shop-billing-software','/takeaway-delivery-billing-software','/restaurant-billing-software','/parking-ticket-software','/bus-ticket-software'
 N=[('Retail mart','shopping-cart',K,'#1d63d8','Barcode, stock, khata and GST bills'),('Medical shop','first-aid-kit',K,'#c62828','Batch and expiry on every bill'),('Parking','car-profile',PK,'#5a3bdc','Slip at the gate, right charge at the exit'),
    ('Ticketing','bus',B,'#0b7285','Two stops, one tap, one ticket'),('Hotel','bed','/hotel-software','#8a4b12','Rooms, check-in and one bill. Made to order'),('School','graduation-cap','/school-erp-software','#2b6e3f','Admissions, fees and attendance. Made to order'),
-   ('Restaurant','fork-knife',R,'#c93206','Tables, KOT to the kitchen, split bills'),('Vegetable shop','carrot',K,'#3c7a10','Loose items, quick bills and daily cash'),('Footwear shop','sneaker',K,'#a3195b','Quick bills, and returns with the bill number'),
+   ('Restaurant','fork-knife',R,'#c93206','Captain order, KOT, kitchen screen, split bills'),('Vegetable shop','carrot',K,'#3c7a10','Loose items, quick bills and daily cash'),('Footwear shop','sneaker',K,'#a3195b','Quick bills, and returns with the bill number'),
    ('Cloth shop','t-shirt',K,'#7a2fb5','Tags, discounts and returns'),('Delivery','moped',T,'#b35c00','Token, rider and delivery charge'),('Your work','storefront','#enquiry','#3d4450','Tell us how you work. Made to order')]
 def icon(n): return re.sub(r'<svg [^>]*>','<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">',open(I+n+'-fill.svg').read()).strip()
 W,H=1200,640; P=[]

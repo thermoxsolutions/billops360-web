@@ -56,6 +56,12 @@ def how(title, items, img, alt):
     pic = f'<img class="pic rise" src="{IMG[img]}" alt="{alt}" loading="lazy"/>' if img else ''
     return part('How it works', 'how', f'<div class="duo"><div class="o_colored_level"><h2>{title}</h2><ol class="way3">{li}</ol></div>{pic}</div>')
 
+KDS = part('Captain, KOT, KDS', 'how kds', '''<h2>Captain order, KOT and kitchen screen</h2><ol class="line3">
+<li class="rise a"><div class="see"><div class="ph"><img src="{{rest-captain}}" alt="Captain order screen: table T3, dishes added, Send KOT button" width="640" height="1138" loading="lazy"/></div></div><h3>Captain order</h3><p>The captain or waiter opens the table on a phone, taps the dishes and adds a note such as less spicy.</p></li>
+<li class="rise b"><div class="see"><div class="slip"><b>KOT</b><p><span>Table T3</span><span>4 guests</span></p><ul><li><b>1</b>Butter naan</li><li><b>1</b>Masala chai</li><li><b>1</b>Paneer butter masala</li><li><b>1</b>Veg thali</li></ul><p><span>Captain</span><span>Ravi</span></p></div></div><h3>KOT</h3><p>It prints by itself. Kitchen, tandoor and bar can each have their own printer.</p></li>
+<li class="rise c"><div class="see"><div class="tab"><img src="{{rest-kds}}" alt="Kitchen screen with orders by table, Start cooking and Mark ready buttons" width="1235" height="720" loading="lazy"/></div></div><h3>Kitchen screen (KDS)</h3><p>The cook sees every order and how long it has waited, then taps Start cooking and Mark ready.</p></li></ol>
+<p class="then">When the guest is done, every order of that table is already on the bill. Split it if friends pay separately.</p>''')
+
 def can(title, items, shot=None, alt=''):
     li = ''.join(f'<li class="rise">{TICK}{x}</li>' for x in items)
     if not shot:
@@ -105,7 +111,7 @@ LAY = {'restaurant': 'a', 'takeaway': 'c', 'shop': 'b', 'parking': 'b', 'bus': '
 
 def ready(url, name, title, desc, h1, lead, img, alt, st, dtitle, ditems, shot, salt, model, why, qs, biz):
     opening = (top_b if LAY[img] == 'b' else top)(img, h1, lead, img, alt, GO, TRY)
-    a, b = how(*st, img, alt), can(dtitle, ditems, shot, salt)
+    a, b = KDS if img == 'restaurant' else how(*st, img, alt), can(dtitle, ditems, shot, salt)
     return dict(url=url, name=name, title=title, description=desc, look=f't-{img} lay-{LAY[img]}', body=opening + (b + a if LAY[img] == 'c' else a + b)
         + price(model, why, ONE.get(img)) + faq(qs) + form('Get a price on a call', 'Leave your number. We tell you which printer and plan fit your work, and what they cost.',
         [(n, n) for n in NAMES], biz, NEEDS, f'Hello ThermoX, please tell me the price. My business is: {biz}') + others(url))
@@ -123,10 +129,10 @@ GOODS = [['Portable printer', IMG['g-portable']], ['2 inch printer', IMG['g-two'
 SHARE = '''<div class="share"><div class="you rise"><h2>What you do</h2><ul><li>Show the demo to shops you already know</li><li>Take the order and place it with us</li><li>Stay the customer’s person for the next printer, rolls and renewals</li></ul></div><div class="us rise"><h2>What we do</h2><ul><li>Give you the dealer rate on a call</li><li>Send the goods across India</li><li>Set up the software with your customer</li><li>Help when there is a question</li></ul></div></div>'''
 
 OUT = [
- ready('/restaurant-billing-software', 'Restaurant billing software', 'Restaurant Billing Software with KOT and Printer | ThermoX', 'Restaurant billing software with tables, KOT to the kitchen, split bills and GST. Works on phone and computer. Free for 7 days. Set with 3 inch printer ₹10,499.',
-  'Restaurant billing software', 'The waiter takes the order on a phone. The kitchen gets it at once. The bill is ready when the guest is.', 'restaurant', 'Restaurant cashier making a bill on a touch screen',
+ ready('/restaurant-billing-software', 'Restaurant billing software', 'Restaurant Billing Software: KOT, KDS, Captain Order | ThermoX', 'Restaurant billing software with captain order, KOT, kitchen screen (KDS) and GST. For phone and computer. Free for 7 days. Set with 3 inch printer ₹10,499.',
+  'Restaurant billing software', 'The captain takes the order on a phone. The KOT reaches the kitchen at once. The bill is ready when the guest is.', 'restaurant', 'Restaurant cashier making a bill on a touch screen',
   ('One order, from the table to the bill', [('Take the order', 'Open the table on a phone and tap the dishes.'), ('Send it to the kitchen', 'The KOT prints in the kitchen, or shows on a kitchen screen.'), ('Make the bill', 'All the orders of that table are already on it. Take cash, UPI or card.')]),
-  'What you can do', ['See which tables are free, seated or waiting for a bill', 'Print each KOT on the kitchen’s own printer', 'Split the bill when friends pay separately', 'Give each waiter a PIN to sign in', 'Bill dine-in, takeaway and delivery in one place', 'See the day’s sales and GST in one report'],
+  'What you can do', ['See which tables are free, seated or waiting for a bill', 'Split the bill when friends pay separately', 'Give each waiter a PIN to sign in', 'Bill dine-in, takeaway and delivery in one place', 'Reprint a KOT when the kitchen loses it', 'See the day’s sales and GST in one report'],
   's-restaurant', 'TX360 tables and kitchen display on two phones', 'TX101', 'The 3 inch printer is fast and cuts its own paper, so it suits a busy counter.',
   [('Can the kitchen have its own printer?', 'Yes. Bills print at the counter and KOTs print in the kitchen.'), OFFLINE, START, SEND], 'Restaurant and cafe'),
  ready('/kirana-shop-billing-software', 'Kirana and shop billing software', 'Kirana Shop Billing Software and Bill Printer | ThermoX', 'Billing software for kirana, grocery, medical and retail shops. Barcode, stock, khata and GST bills. Free for 7 days. Set with bill printer ₹6,499.',

@@ -249,3 +249,20 @@
 .top .tx-prn.pos{max-width:none;align-self:center;padding-top:34px}.top .tx-prn.pos .rig{width:100%}
 .t-bus .top,.t-parking .top{padding:34px 0 40px}
 }
+
+/* Restaurant: captain order, KOT and kitchen screen, side by side */
+.line3{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,3fr) minmax(0,3fr) minmax(0,6fr);gap:28px 30px}
+.line3>li{display:flex;flex-direction:column}.line3>li>p{margin:0;font-size:1.06rem}
+.line3 .see{height:400px;margin-bottom:20px;border-radius:14px;background:var(--bg);overflow:hidden;display:flex;justify-content:center}
+.line3 h3{font-size:1.5rem}
+.line3 .ph{width:78%;max-width:230px;height:max-content;margin-top:32px;border:7px solid #0e0c0b;border-radius:26px;overflow:hidden;box-shadow:0 18px 40px rgba(0,0,0,.4)}
+.line3 .a .see{align-items:flex-end}.line3 .a .ph{margin:0 0 24px;flex:none}.line3 .a img{height:auto}
+.line3 img{display:block;width:100%;height:auto}
+.line3 .slip{width:80%;max-width:236px;align-self:flex-start;background:#fdfdfb;color:#1b1a1d;padding:34px 18px 26px;box-shadow:0 18px 34px rgba(0,0,0,.35);font-size:1rem;clip-path:polygon(0 0,100% 0,100% calc(100% - 6px),95% 100%,90% calc(100% - 6px),85% 100%,80% calc(100% - 6px),75% 100%,70% calc(100% - 6px),65% 100%,60% calc(100% - 6px),55% 100%,50% calc(100% - 6px),45% 100%,40% calc(100% - 6px),35% 100%,30% calc(100% - 6px),25% 100%,20% calc(100% - 6px),15% 100%,10% calc(100% - 6px),5% 100%,0 calc(100% - 6px))}
+.line3 .slip>b{display:block;text-align:center;font-size:2.1rem;line-height:1.1;margin-bottom:14px}
+.line3 .slip p{display:flex;justify-content:space-between;margin:0;font-weight:600}
+.line3 .slip ul{list-style:none;margin:10px 0;padding:10px 0;border:dashed #1b1a1d;border-width:2px 0}.line3 .slip li{padding:4px 0;font-weight:600}.line3 .slip li b{display:inline-block;width:1.5em}
+.line3 .tab{align-self:center;width:calc(100% - 48px);border:9px solid #0e0c0b;border-radius:16px;overflow:hidden;box-shadow:0 18px 40px rgba(0,0,0,.4)}
+.txp .then{margin:34px 0 0;font-size:1.25rem;font-weight:600;max-width:none}
+@media (min-width:768px) and (max-width:991px){.line3{grid-template-columns:repeat(2,minmax(0,1fr))}.line3 .c{grid-column:1/-1}}
+@media (max-width:767px){.line3{grid-template-columns:minmax(0,1fr);gap:34px}.line3 .see{height:360px}.line3 .c .see{height:auto;padding:26px 0}.line3 .tab{width:calc(100% - 28px);border-width:6px}.line3 .c .tab{overflow:hidden}.line3 .c img{width:165%;max-width:none!important}}

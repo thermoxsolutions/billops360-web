@@ -45,7 +45,7 @@
     document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!p.hidden){open(false);a.focus();}});
     document.addEventListener('pointerdown',function(e){if(!p.hidden&&!p.contains(e.target)&&!a.contains(e.target)&&!bar.contains(e.target))open(false);});
     /* on a phone the same two ways sit at the bottom of the screen */
-    bar.className='tx-bar';bar.innerHTML='<a target="_blank" rel="noopener"><i class="fa fa-whatsapp" aria-hidden="true"></i>WhatsApp, 24x7</a><button type="button">Get a price</button>';bar.firstChild.href=CHAT+encodeURIComponent(say());bar.lastChild.addEventListener('click',function(){open(true);});
+    bar.className='tx-bar';bar.innerHTML='<a target="_blank" rel="noopener"><i class="fa fa-whatsapp" aria-hidden="true"></i>WhatsApp</a><button type="button">Get a price</button>';bar.firstChild.href=CHAT+encodeURIComponent(say());bar.lastChild.addEventListener('click',function(){open(true);});
     document.body.append(a,p,bar);if(!document.querySelector('.txc'))document.documentElement.classList.add('tx-hasbar');
     /* one quiet word beside the button, once in a visit, when the page has been read for a while */
     var seen=false;try{seen=sessionStorage.getItem('tx-said');}catch(e){}

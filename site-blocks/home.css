@@ -315,3 +315,34 @@
 }
 @media (max-width:400px){.gift .gt span{display:none}}
 @media (max-width:400px){.gift .tx-lead .r button,.gift .tx-lead.ok .r button{padding:0 14px;font-size:1rem}.gift .tx-lead label{padding-left:12px}.gift .tx-lead .c{margin-right:6px}.gift .tx-lead input{font-size:1rem!important}.gift .gt b{font-size:1.02rem}}
+
+/* ---------- Parking and bus: the handheld takes the printer's place ---------- */
+.pb .tx-prn{transition:opacity .35s ease,transform .5s cubic-bezier(.2,.8,.2,1)}
+.pb .tx-prn.away{opacity:0;transform:translateX(9%) rotate(3deg);pointer-events:none;visibility:hidden;transition:opacity .22s ease,transform .3s ease,visibility 0s .22s}
+.tx-prn.pos .cast{-webkit-mask:none;mask:none;clip-path:none}
+.pb .tx-prn.pos{--w:min(calc(var(--hh)*.67),31vw);left:40%;margin-left:calc(var(--w)*-.5);bottom:calc(var(--w)*-.24)}
+/* ---------- Restaurant: the order on its way ---------- */
+.hall[hidden]{display:none}
+.hall{position:absolute;right:2.5%;top:calc(var(--hh)*.09);width:236px;z-index:2}
+.hall ol{list-style:none;margin:0 0 10px;padding:0}
+.hall li{position:relative;padding:0 0 18px 40px;color:#6a625b;transition:color .3s}
+.hall li:before{content:"";position:absolute;left:0;top:0;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:inset 0 0 0 2px #b9b2aa;transition:background-color .3s,box-shadow .3s}
+.hall li:after{content:"";position:absolute;left:12px;top:26px;bottom:0;width:2px;background:#cfc9c2}
+.hall li:last-child:after{display:none}
+.hall i{font-style:normal}.hall b{display:block;font-size:1.16rem;line-height:26px;letter-spacing:-.01em}.hall span{display:block;font-size:1rem;line-height:1.35}
+.hall li.now,.hall li.done{color:var(--ink)}
+.hall li.now:before{background:#ffb547;box-shadow:inset 0 0 0 2px #ffb547,0 0 0 6px rgba(255,181,71,.32)}
+.hall li.done:before{background:#128c4b url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E") center/18px no-repeat;box-shadow:none}
+.hall li.done:after{background:#128c4b}
+.hall a{display:inline-block;padding:8px 0;color:var(--ink);font-weight:700;text-underline-offset:4px}
+@media (min-width:992px){.in:has(.hall:not([hidden])) .tx-prn:not(.pos){transform:translateX(-17%) scale(.94);transform-origin:50% 100%}}
+@media (min-width:992px) and (max-width:1240px){.in:has(.hall:not([hidden])) .tx-prn:not(.pos){transform:translateX(-13%) scale(.8)}.hall{width:190px;right:1.5%}.hall span{font-size:.94rem}}
+@media (max-width:991px){
+.pb .tx-prn.pos{--w:min(46vw,calc((var(--hh) - 400px)*.66));left:50%;margin-left:calc(var(--w)*-.5);bottom:0}
+.hall{top:0;right:18px;left:18px;width:auto}
+.hall ol{display:flex;justify-content:space-between;margin:0;padding:0 2px}.hall li{padding:0 0 0 24px}.hall li:after,.hall span,.hall i,.hall a{display:none}
+.hall li:before{width:18px;height:18px;top:3px}.hall li.now:before{box-shadow:inset 0 0 0 2px #ffb547,0 0 0 4px rgba(255,181,71,.32)}.hall li.done:before{background-size:13px}
+.hall b{font-size:1rem;line-height:24px}
+.in:has(.hall:not([hidden])) .tx-prn:not(.pos){transform:scale(.88);transform-origin:50% 100%}
+}
+@media (min-width:768px) and (max-width:991px){.hall{max-width:560px;margin:0 auto}.hall i{display:inline}.hall b{font-size:1.1rem}}

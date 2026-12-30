@@ -11,26 +11,49 @@
   var KINDS=[
     ['Kirana','Shop and kirana',[['Atta 5 kg',245],['Toor dal 1 kg',165],['Tea 250 g',135],['Bath soap',38]],'Your Shop Name','Bill'],
     ['Restaurant','Restaurant and cafe',[['Paneer tikka',220],['Butter naan',40],['Veg biryani',160],['Sweet lassi',60]],'Your Restaurant','Bill'],
-    ['Parking','Parking',[['Car, 2 hours',40],['Bike, 2 hours',20],['Car, full day',120],['Monthly pass',900]],'Your Parking','Slip'],
-    ['Bus','Bus ticketing',[['Delhi to Jaipur',380],['Delhi to Ajmer',520],['Delhi to Udaipur',890],['Luggage',50]],'Your Bus Service','Ticket']];
+    ['Parking','Parking',[['Car, 2 hours',40],['Bike, 2 hours',20],['Car, full day',120],['Monthly pass',900]],'Your Parking','Slip',['RJ 14 AB 1234'],'data-pos-park'],
+    ['Bus','Bus ticketing',[['Delhi to Jaipur',380],['Delhi to Ajmer',520],['Delhi to Udaipur',890],['Luggage',50]],'Your Bus Service','Ticket',['Seat 7, one adult'],'data-pos-bus']];
   var till=hm.querySelector('.till');
   if(till)(function(){
     var name=till.querySelector('input'),kinds=till.querySelector('.kinds'),goods=till.querySelector('.goods4'),go=till.querySelector('.b1');
-    var box=hm.querySelector('.tx-prn'),out=window.TXR.rig(box),next=hm.querySelector('.next');
-    var k=0,qty=[1,1,0,0],no=41,sold=null;
+    var main=hm.querySelector('.tx-prn'),box=main,out=window.TXR.rig(main),next=hm.querySelector('.next');
+    var rigs={},turn=0,k=0,qty=[1,1,0,0],no=41,sold=null;
     function shop(){return name.value.replace(/\s+/g,' ').trim();}
     function total(){return KINDS[k][2].reduce(function(a,g,i){return a+g[1]*qty[i];},0);}
     function draw(){
       kinds.replaceChildren.apply(kinds,KINDS.map(function(x,i){
         var b=el('button','',x[0]);b.type='button';b.setAttribute('aria-pressed',String(i===k));
-        b.addEventListener('click',function(){k=i;qty=[1,1,0,0];draw();print();kinds.children[i].focus({preventScroll:true});});return b;}));
+        b.addEventListener('click',function(){k=i;qty=KINDS[i][5]?[1,0,0,0]:[1,1,0,0];draw();machine();if(k===1)order();else{turn++;hall.hidden=true;print();}kinds.children[i].focus({preventScroll:true});});return b;}));
       go.textContent='Print';
     }
     function bill(){
       var x=KINDS[k],now=new Date();
-      return {name:x[3],left:x[4]+' '+(++no),right:now.toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'2-digit'})+' '+now.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}),
+      return {name:x[3],sub:x[5],left:x[4]+' '+(++no),right:now.toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'2-digit'})+' '+now.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}),
         head:['Item','Qty','Amount'],rows:x[2].map(function(g,i){return [g[0],String(qty[i]),(g[1]*qty[i]).toLocaleString('en-IN')];}).filter(function(r){return r[1]!=='0';}),total:['Total',rs(total())],qr:true,note:['Thank you. Visit again.']};
     }
+    /* parking and bus: the machine in the hand, with their own screen on it */
+    function machine(){
+      var w=KINDS[k][6],src=w&&main.getAttribute(w);
+      if(src&&!rigs[k]){var b=el('div','tx-prn pos');b.setAttribute('role','img');b.setAttribute('data-model','tx501');b.setAttribute('data-printer',src);main.after(b);rigs[k]={box:b,out:window.TXR.rig(b)};b.offsetWidth;}
+      var use=src?rigs[k]:{box:main,out:null};
+      if(!main.rigged)main.rigged=out;
+      box=use.box;out=use.out||main.rigged;
+      [main].concat(Object.keys(rigs).map(function(i){return rigs[i].box;})).forEach(function(b){b.classList.toggle('away',b!==box);if(b===box)b.removeAttribute('aria-hidden');else b.setAttribute('aria-hidden','true');});
+    }
+    /* a restaurant: the captain, the KOT, the kitchen screen and the bill, one after the other */
+    var hall=el('div','hall'),steps=[['Captain','On the phone, at the table','order'],['KOT','Prints in the kitchen'],['Kitchen','KDS shows what to cook','screen'],['Bill','Split it if friends pay apart']].map(function(s){var p=el('li');var b=el('b','',s[0]);if(s[2])b.append(el('i','',' '+s[2]));p.append(b,el('span','',s[1]));return p;});
+    (function(){var l=el('ol'),a=el('a','','See the restaurant software');a.href='/restaurant-billing-software';l.append.apply(l,steps);hall.append(l,a);hall.hidden=true;main.after(hall);})();
+    function at(n){steps.forEach(function(s,i){s.className=i<n?'done':i===n?'now':'';});box.dispatchEvent(new Event('input',{bubbles:true}));}
+    function pause(ms){return new Promise(function(d){setTimeout(d,ms);});}
+    function order(){
+      var me=++turn,mine=function(){return me===turn;};hall.hidden=false;sold=null;
+      if(still){at(4);return print();}
+      at(0);var t=new Date().toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'});
+      pause(1300).then(function(){if(!mine())return;at(1);return out.print({name:'KOT 17',sub:['Table 4, Captain Ravi'],left:'Kitchen',right:t,head:['Item','','Qty'],rows:KINDS[1][2].slice(0,2).map(function(g){return [g[0],'','1'];}),note:['Less spicy'],fast:true});})
+      .then(function(){if(mine())return pause(900);}).then(function(){if(!mine())return;at(2);return pause(1900);})
+      .then(function(){if(!mine())return;at(3);return print();}).then(function(){if(mine())return pause(600);}).then(function(){if(mine())at(4);});
+    }
+    function skip(){turn++;if(k===1)at(4);}
     function named(){var d=Object.assign({},sold);d.name=shop()||d.name;box.setAttribute('aria-label','Bill for '+d.name+', total '+d.total[1]);return d;}
     function print(){sold=bill();carry();return out.print(named());}
     function carry(){
@@ -43,9 +66,9 @@
 if(next&&window.TXASK){var card=el('div','gift'),top=el('div','gt'),words=el('div');top.innerHTML='<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M216,72H180.92c.39-.33.79-.65,1.17-1A29.53,29.53,0,0,0,192,49.57,32.62,32.62,0,0,0,158.44,16,29.53,29.53,0,0,0,137,25.91a54.94,54.94,0,0,0-9,14.48,54.94,54.94,0,0,0-9-14.48A29.53,29.53,0,0,0,97.56,16,32.62,32.62,0,0,0,64,49.57,29.53,29.53,0,0,0,73.91,71c.38.33.78.65,1.17,1H40A16,16,0,0,0,24,88v32a16,16,0,0,0,16,16v64a16,16,0,0,0,16,16h60a4,4,0,0,0,4-4V120H40V88h80v32h16V88h80v32H136v92a4,4,0,0,0,4,4h60a16,16,0,0,0,16-16V136a16,16,0,0,0,16-16V88A16,16,0,0,0,216,72ZM84.51,59a13.69,13.69,0,0,1-4.5-10A16.62,16.62,0,0,1,96.59,32h.49a13.69,13.69,0,0,1,10,4.5c8.39,9.48,11.35,25.2,12.39,34.92C109.71,70.39,94,67.43,84.51,59Zm87,0c-9.49,8.4-25.24,11.36-35,12.4C137.7,60.89,141,45.5,149,36.51a13.69,13.69,0,0,1,10-4.5h.49A16.62,16.62,0,0,1,176,49.08,13.69,13.69,0,0,1,171.49,59Z"/></svg>';title=el('b','','Use TX360 free for 7 days');words.append(title,el('span','','We send you the login and the printer\u2019s price.'));top.append(words);card.append(top,window.TXASK({go:'Start free',what:function(){return ['Free 7 days',KINDS[k][1]].concat(shop()?['Shop '+shop()]:[]);},say:want}));next.replaceWith(card);}
     var pill=el('div','namebar');name.before(pill);pill.append(name,go);if(till.querySelector('.do'))till.querySelector('.do').remove();goods.remove();
     function ask(){hm.querySelector('.deck').classList.add('sold');}
-    name.addEventListener('input',function(){if(shop().length>1)ask();carry();if(sold)out.set(named());});
-    name.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();print();ask();}});
-    go.addEventListener('click',function(){print();ask();var b=box.getBoundingClientRect();if(b.top<-40||b.top>innerHeight*.7)box.parentElement.scrollIntoView({block:'center',behavior:still?'auto':'smooth'});});
+    name.addEventListener('input',function(e){e.stopPropagation();if(shop().length>1)ask();if(k===1&&!sold){skip();print();}carry();if(sold)out.set(named());});
+    name.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();skip();print();ask();}});
+    go.addEventListener('click',function(){skip();print();ask();var b=box.getBoundingClientRect();if(b.top<-40||b.top>innerHeight*.7)box.parentElement.scrollIntoView({block:'center',behavior:still?'auto':'smooth'});});
     till.hidden=false;draw();
     var begin=function(){if(still)print();else setTimeout(print,500);};
     if(document.fonts&&document.fonts.load)Promise.race([document.fonts.load('800 40px Inter'),new Promise(function(r){setTimeout(r,900);})]).then(begin,begin);else begin();
