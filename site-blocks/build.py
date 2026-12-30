@@ -8,11 +8,14 @@ On 29 Dec 2026 the owner took the prices off the three slides at the top of the
 home page; they now carry Shop now and Send an enquiry. The live page is ahead
 of home.html here, so read it back from Odoo before putting this one up.
 
-On 30 Dec 2026 a TX360 slide went in front of those three (tx360-hero.webp) and
-a section, anchor business, with the kinds of software: the owner's own photos
-(txb-*.webp) in a grid on black. Hotel and school are not built yet and say Made
-to order. Its look (software-grid.css) and the magnetic buttons (magnetic.js) sit in
-Odoo under Website, Settings, Custom code, head: one block below the older lines.
+On 30 Dec 2026 the home page was made shorter. home_sections.py builds the five
+new sections (slide with printer and software, what do you need, what is your
+business, printer and software set, enquiry form) into sections.json. The business
+photos are txb-*.webp and the slide picture is tx-hero-set.webp. The look (site.css)
+and the script (site.js: enquiry form, WhatsApp button, small button movement) sit in
+Odoo under Website, Settings, Custom code, head, below the older lines. Enquiries go
+to the TX360 worker and show in Admin, Demo leads. The page as it was before is kept
+in Odoo as the view "Home backup 30 Dec 2026 (photo grid, long page)".
 """
 import json, os, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))
