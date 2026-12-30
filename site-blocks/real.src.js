@@ -152,6 +152,8 @@ window.TXR=(function(){
     var r=el('div','rig'),lid=el('img','prn'),sh=el('canvas','cast'),hang=el('div','hang'),cv=el('canvas','sheet');
     lid.src=box.getAttribute('data-printer');lid.alt=M.alt;lid.width=1000;lid.height=Math.round(1000*M.H/M.W);lid.onload=function(){if(!busy)paint();};
     [sh,hang].forEach(function(e){e.style.width=100*(M.W+M.right)/M.W+'%';e.style.aspectRatio=(M.W+M.right)+'/'+(UP+BELOW+M.y);e.style.bottom=100*(1-(M.y+BELOW)/M.H)+'%';});
+    /* the handheld: its shadow keeps the shape of the picture, so it stays on the machine */
+    if(M===MODEL.tx501){sh.style.height='auto';sh.style.clipPath='none';sh.style.webkitMask=sh.style.mask='none';}
     hang.append(cv);r.append(lid,sh,hang);box.replaceChildren(r);
     var ink=null,long=0,run=0,job=0,wait=null,busy=false,chain=null;
     function paint(){
