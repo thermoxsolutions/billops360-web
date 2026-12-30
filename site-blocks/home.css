@@ -271,3 +271,25 @@
 }
 .lead1>b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lead1:has(.done)>b{display:none}
 @media (max-width:400px){.lead1 .tx-lead .r button{padding:0 13px;font-size:.95rem}.lead1 .tx-lead label{padding-left:12px}.lead1 .tx-lead .c{margin-right:6px}}
+
+/* ---------- The first slide, calm: a name and one button. The number is asked after the bill is out ---------- */
+.pb .till>label{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.pb .till>.goods4,.pb .till>.do{display:none}
+.pb .namebar{display:flex;align-items:center;gap:6px;padding:7px;border-radius:99px;background:#fff;box-shadow:0 0 0 1px rgba(21,17,14,.14),0 16px 34px -18px rgba(21,17,14,.42)}
+.pb .namebar:focus-within{box-shadow:0 0 0 2px var(--ink),0 16px 34px -18px rgba(21,17,14,.42)}
+.pb .namebar input,.pb .namebar input:focus{flex:1 1 0;min-width:0;height:54px;padding:0 12px 0 22px;border-radius:99px;background:none;box-shadow:none;font-size:1.22rem}
+.pb .namebar .b1{flex:none;min-height:54px;padding:0 36px;background:var(--red);border-color:var(--red);font-size:1.14rem}.pb .namebar .b1:hover{background:#a92803;border-color:#a92803}
+.pb .kinds{margin:16px 0 0;gap:28px;padding-left:22px}
+.lead1{margin-top:26px}
+.deck:not(.sold) .lead1>b,.deck:not(.sold) .lead1 .r{display:none}.deck:not(.sold) .lead1{margin-top:18px}.deck:not(.sold) .lead1 .w{padding-left:22px}
+@media (prefers-reduced-motion:no-preference){.deck.sold .lead1{animation:tx-in .4s cubic-bezier(.2,.8,.2,1)}}
+@keyframes tx-in{from{opacity:0;transform:translateY(12px)}}
+@media (min-width:992px){.pb h1{font-size:clamp(2.6rem,min(4.7vw,calc(var(--hh)*.135)),4.4rem)!important;margin:0 0 .5em!important;max-width:9.5em}}
+@media (max-width:991px){
+.pb .namebar{padding:5px}.pb .namebar input,.pb .namebar input:focus{height:48px;font-size:1.08rem;padding-left:18px}.pb .namebar .b1{min-height:48px;padding:0 26px;flex:none}
+.pb .kinds{margin:6px 0 2px;padding:0 8px;gap:0}.deck.sold .pb .kinds{display:flex}
+.lead1,.deck.sold .lead1{margin-top:6px}
+}
+@media (min-width:992px){.lead1{min-height:112px}}
+@media (max-width:991px){.pb .lead1{max-width:560px;align-self:center}}
+@media (max-width:400px){.pb .namebar input,.pb .namebar input:focus{font-size:1rem;padding:0 4px 0 14px}.pb .namebar .b1{padding:0 20px}}

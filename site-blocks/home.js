@@ -15,8 +15,8 @@
     ['Bus','Bus ticketing',[['Delhi to Jaipur',380],['Delhi to Ajmer',520],['Delhi to Udaipur',890],['Luggage',50]],'Your Bus Service','Ticket']];
   var till=hm.querySelector('.till');
   if(till)(function(){
-    var name=till.querySelector('input'),kinds=till.querySelector('.kinds'),goods=till.querySelector('.goods4'),go=till.querySelector('.b1'),wipe=till.querySelector('.wipe');
-    var box=hm.querySelector('.tx-prn'),out=window.TXR.rig(box),next=hm.querySelector('.next'),mine=false;
+    var name=till.querySelector('input'),kinds=till.querySelector('.kinds'),goods=till.querySelector('.goods4'),go=till.querySelector('.b1');
+    var box=hm.querySelector('.tx-prn'),out=window.TXR.rig(box),next=hm.querySelector('.next');
     var k=0,qty=[1,1,0,0],no=41,sold=null;
     function shop(){return name.value.replace(/\s+/g,' ').trim();}
     function total(){return KINDS[k][2].reduce(function(a,g,i){return a+g[1]*qty[i];},0);}
@@ -24,11 +24,7 @@
       kinds.replaceChildren.apply(kinds,KINDS.map(function(x,i){
         var b=el('button','',x[0]);b.type='button';b.setAttribute('aria-pressed',String(i===k));
         b.addEventListener('click',function(){k=i;qty=[1,1,0,0];draw();print();kinds.children[i].focus({preventScroll:true});});return b;}));
-      goods.replaceChildren.apply(goods,KINDS[k][2].map(function(g,i){
-        var b=el('button',qty[i]?'on':'');b.type='button';b.append(el('b','',g[0]),el('i','',(qty[i]?qty[i]+' \u00d7 ':'')+rs(g[1])));
-        b.setAttribute('aria-label','Add '+g[0]+', '+rs(g[1])+(qty[i]?', '+qty[i]+' on the bill':''));
-        b.addEventListener('click',function(){qty[i]=qty[i]>8?0:qty[i]+1;draw();goods.children[i].focus({preventScroll:true});});return b;}));
-      var t=total();go.textContent=t?'Print '+rs(t):'Tap an item first';go.disabled=!t;wipe.style.visibility=t?'':'hidden';
+      go.textContent='Print';
     }
     function bill(){
       var x=KINDS[k],now=new Date();
@@ -44,11 +40,12 @@
     }
     /* the price of what they just saw: one box, or one tap */
     var title=null,want=function(){return 'Hello ThermoX, '+(shop()?'my shop is '+shop()+' ('+KINDS[k][0]+'). ':'I have a '+KINDS[k][0]+' business. ')+'I printed a sample bill on your website. Please send me the price of the printer and TX360.';};
-    if(next&&window.TXASK){var card=el('div','lead1');title=el('b','','Like it? Get the price');card.append(title,window.TXASK({go:'Get the price',wa:'Or one tap on WhatsApp',what:function(){return ['Sample bill',KINDS[k][1]].concat(shop()?['Shop '+shop()]:[]);},say:want}));next.replaceWith(card);}
-    name.addEventListener('input',function(){carry();if(sold)out.set(named());});
-    name.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();if(total())print();}});
-    go.addEventListener('click',function(){print();hm.querySelector('.deck').classList.add('sold');var b=box.getBoundingClientRect();if(b.top<-40||b.top>innerHeight*.7)box.parentElement.scrollIntoView({block:'center',behavior:still?'auto':'smooth'});});
-    wipe.addEventListener('click',function(){qty=[0,0,0,0];draw();});
+    if(next&&window.TXASK){var card=el('div','lead1');title=el('b','','Like it? Get the price');card.append(title,window.TXASK({go:'Get the price',wa:'Ask the price on WhatsApp',what:function(){return ['Sample bill',KINDS[k][1]].concat(shop()?['Shop '+shop()]:[]);},say:want}));next.replaceWith(card);}
+    var pill=el('div','namebar');name.before(pill);pill.append(name,go);if(till.querySelector('.do'))till.querySelector('.do').remove();goods.remove();
+    function ask(){hm.querySelector('.deck').classList.add('sold');}
+    name.addEventListener('input',function(){if(shop().length>1)ask();carry();if(sold)out.set(named());});
+    name.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();print();ask();}});
+    go.addEventListener('click',function(){print();ask();var b=box.getBoundingClientRect();if(b.top<-40||b.top>innerHeight*.7)box.parentElement.scrollIntoView({block:'center',behavior:still?'auto':'smooth'});});
     till.hidden=false;draw();
     var begin=function(){if(still)print();else setTimeout(print,500);};
     if(document.fonts&&document.fonts.load)Promise.race([document.fonts.load('800 40px Inter'),new Promise(function(r){setTimeout(r,900);})]).then(begin,begin);else begin();
