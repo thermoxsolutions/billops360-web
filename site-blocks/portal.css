@@ -24,7 +24,7 @@
 .tx-acct #portal_alert_category .alert-link{flex:1;color:#15171c;font-size:1.2rem;font-weight:700;display:flex;align-items:center;justify-content:space-between;gap:10px}
 .tx-acct #portal_alert_category .btn,.tx-acct .go{margin-left:auto;flex:none;display:inline-flex;align-items:center;min-height:46px;padding:0 24px;border-radius:99px;background:#15171c;border:0;color:#fff;font-weight:600;font-size:1rem}
 .tx-acct .o_portal_docs>*{padding-left:0;padding-right:0}
-.tx-acct .o_portal_index_card>a>div:not(.alert-link) *{color:inherit!important;opacity:1!important}.tx-acct .o_portal_index_card .tt{font-size:1.25rem!important;font-weight:700;letter-spacing:-.02em;color:#15171c!important}
+.tx-acct .o_portal_index_card>a>div:not(.alert-link) *{color:inherit!important;opacity:1!important}.tx-acct .o_portal_docs .o_portal_index_card>a>div:not(.alert-link) .tt{font-size:1.25rem!important;font-weight:700;letter-spacing:-.02em;color:#15171c!important}
 .tx-more{order:9;grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px;padding-top:28px;border-top:1px solid #e6e6e3}
 .tx-more b,.tx-help a b{display:block;font-size:1.25rem;letter-spacing:-.02em}.tx-more a span:not(.ti){color:#525863}
 .tx-acct .tx-more a:last-child .ti,.tx-help a .ti{background:#ddf3e6;color:#0f7a41}
@@ -42,7 +42,6 @@
 .tx-acct .o_list_table td:first-child a{font-weight:700;color:#15171c;text-decoration:none}.tx-acct tr.open{cursor:pointer}.tx-acct tr.open:hover td{background:#ececea!important}.tx-acct tr.open:hover td:first-child a{text-decoration:underline}
 .tx-acct .badge.rounded-pill{font-size:.94rem;font-weight:700;padding:.5em .95em}
 .tx-none{text-align:center;padding:64px 20px;background:#f6f6f4;border-radius:22px}.tx-none .ti{margin:0 auto 16px;width:76px;height:76px}.tx-none .ti svg{width:42px;height:42px}.tx-none b{font-size:1.5rem}.tx-none p{color:#525863;margin:6px auto 20px}.tx-none a{display:inline-flex;align-items:center;min-height:50px;padding:0 28px;border-radius:99px;background:#15171c;color:#fff!important;font-weight:600;text-decoration:none}
-.tx-acct .o_list_table td[data-l='Order Date']>span+span{display:none}
 /* one order, one invoice */
 .tx-acct .o_portal_sidebar{padding:0;max-width:none}.tx-acct .o_portal_sidebar .vr{display:none}
 .tx-acct .o_portal_sidebar_content .position-relative h2{font-size:clamp(2.1rem,3.4vw,2.9rem);margin:0}
@@ -77,4 +76,4 @@
 .tx-acct .o_portal_details .btn{width:100%;justify-content:center;margin:0 0 10px}
 }
 .tx-acct .btn-group .btn-light,.tx-acct .o_portal_record_nav .btn{background:#f1f1ef;border-color:#f1f1ef}
-.tx-acct .badge.rounded-pill .d-none{display:inline!important}.tx-acct .tx-hello .btn{display:none}
+.tx-acct .badge.rounded-pill .d-none{display:inline!important}.tx-acct .o_portal_wrap .hide{display:none!important}
