@@ -9,9 +9,9 @@ home page; they now carry Shop now and Send an enquiry. The live page is ahead
 of home.html here, so read it back from Odoo before putting this one up.
 
 On 30 Dec 2026 a TX360 slide went in front of those three (tx360-hero.webp) and
-a section, anchor business, with the kinds of software (software-*.webp, drawn in
-art/software-art.html; photo-*.webp are the owner's own pictures, cropped).
-Hotel and school are not built yet and say so.
+a section, anchor business, with the kinds of software: the owner's own photos
+(tx-*.webp) on black, two large, three, then hotel and school, which are not
+built yet and say Made to order.
 """
 import json, os, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))
