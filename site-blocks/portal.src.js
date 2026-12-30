@@ -3,7 +3,7 @@ document.addEventListener('DOMContentLoaded',function(){
   var w=document.querySelector('.o_portal_wrap');if(!w||!/\/my(\/|$)/.test(location.pathname))return;
   document.body.classList.add('tx-acct');
   var I=__ICONS__,path=location.pathname.replace(/^\/(?!my\b)[a-z]{2}(_[A-Z]{2})?(?=\/)/,''),inside=!document.querySelector('header#top a[href*="/web/login"]');
-  var TRACK='https://wwwthermoxsolutionscomshopconfirmation.shipway.com/track';
+  var TRACK='/track';
   function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e;}
   function ico(n){var s=el('span','ti');s.setAttribute('aria-hidden','true');s.innerHTML='<svg viewBox="0 0 256 256" fill="currentColor">'+I[n]+'</svg>';return s;}
   function link(href,icon,title,text,c){var a=el('a',c||'');a.href=href;var d=el('div');d.append(el('b','',title));if(text)d.append(el('span','',text));a.append(ico(icon),d);if(/^http/.test(href)){a.target='_blank';a.rel='noopener';}return a;}
@@ -57,7 +57,8 @@ document.addEventListener('DOMContentLoaded',function(){
   if(side){
     var inv=/invoices/.test(path),ref=((w.querySelector('#intro_row h2 em')||w.querySelector('.breadcrumb-item.active')||{}).textContent||'').replace(/^\s*(Sales Order|Quotation)\s*/,'').trim();
     side.querySelectorAll('.o_print_btn').forEach(function(b){b.lastChild.textContent=' Print or save as PDF';});
-    var help=el('div','tx-help');help.append(el('b','ht',inv?'A question about this bill?':'A question about this order?'),link(chat('Hello ThermoX, I have a question about '+(inv?'invoice ':'order ')+ref+'.'),'whatsapp-logo','Ask on WhatsApp','The number is already in the message'),link(TRACK,'truck','Track your parcel',''));
+    var tel=w.querySelector('#customer_info [itemprop="telephone"], .o_portal_address [itemprop="telephone"]'),four=tel?tel.textContent.replace(/\D/g,'').slice(-4):'';
+    var help=el('div','tx-help');help.append(el('b','ht',inv?'A question about this bill?':'A question about this order?'),link(chat('Hello ThermoX, I have a question about '+(inv?'invoice ':'order ')+ref+'.'),'whatsapp-logo','Ask on WhatsApp','The number is already in the message'),(function(){var a=link(TRACK+'?o='+encodeURIComponent(ref),'truck','Track your parcel','');if(!inv&&four.length===4)a.addEventListener('click',function(){try{sessionStorage.setItem('tx-track',JSON.stringify({ref:ref,last4:four}));}catch(e){}});return a;})());
     var small=side.querySelector('.small');if(small)small.before(help);else side.append(help);
     var terms=w.querySelector('#terms'),em=terms&&terms.querySelector('em');
     if(em&&em.textContent.length>300){var d=el('details'),sm=el('summary','','Terms and conditions');em.before(d);d.append(sm,em);var th=terms.querySelector('h4,h3');if(th&&!d.contains(th))th.remove();var hr=terms.querySelector('hr');if(hr&&!d.contains(hr))hr.remove();}

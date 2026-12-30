@@ -110,7 +110,7 @@ document.addEventListener('DOMContentLoaded',function(){
       top.append(ico('check-circle'),(function(){var d=el('div');d.append(el('h1','','Thank you. We have your order.'),el('p','',ref.replace(/\s+/g,' ').trim()));return d;})());
       main.prepend(top);main.classList.add('has');
       var nx=el('ol','tx-next');(physical?[['We pack it','In 1 to 2 working days'],['The courier takes it','We send you the tracking number'],['It reaches you','In 3 to 7 working days']]:[['We set it up','Our team makes your account'],['You get the login','On WhatsApp and email'],['You start billing','On your phone or computer']]).forEach(function(s,i){var li=el('li');li.append(el('i','',String(i+1)),el('b','',s[0]),el('span','',s[1]));nx.append(li);});
-      top.after(nx);
+      top.after(nx);if(physical){var tr=el('a','tx-follow','Track this order');tr.href='/track?o='+encodeURIComponent(ref.replace(/^\s*Order\s*/,'').trim());nx.after(tr);}
       main.querySelectorAll('.oe_website_sale_tx_status .card *').forEach(function(x){if(!x.children.length&&/^\s*Communication:/.test(x.textContent)){var p=x.closest('div,p');if(p)p.classList.add('tx-gone');}});
     }
   }

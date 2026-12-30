@@ -6,5 +6,5 @@ j=open('portal.src.js').read().replace('__ICONS__',ic(['house','package','file-t
 b=open('buy.src.js').read().replace('__ICONS__',ic(['truck','shield-check','whatsapp-logo','credit-card','money','check-circle']))
 open('portal.js','w').write(j);open('buy.js','w').write(b);p,c=open('portal.css').read(),open('buy.css').read()
 assert '</' not in p+c and '</script' not in j+b
-o='/home/claude/kat/up13';os.makedirs(o,exist_ok=True)
+o='/home/claude/kat/up14';os.makedirs(o,exist_ok=True)
 json.dump({'block':'<!-- ThermoX account --><style>'+p+c+'</style><script>'+j+b+'</script>\n','css':c,'js':b},open(o+'/block.txt','w'))

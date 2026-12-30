@@ -130,7 +130,7 @@ if(next&&window.TXASK){var card=el('div','gift'),top=el('div','gt'),words=el('di
     /* someone is using a slide: wait until they have been quiet for a while */
     ['pointerdown','keydown','input','touchstart'].forEach(function(n){track.addEventListener(n,function(){left=12;},{passive:true});});
     addEventListener('resize',function(){track.scrollTo({left:slides[Math.max(0,now)].offsetLeft,behavior:'auto'});});
-    mark();setInterval(function(){
+    track.style.scrollBehavior='auto';track.scrollLeft=0;track.style.scrollBehavior='';mark();setInterval(function(){
       if(held||document.hidden||deck.getBoundingClientRect().bottom<120)return;
       var f=document.activeElement;if(f&&f.tagName==='INPUT'&&deck.contains(f)&&f.value)return;
       if(--left<=0){left=5;go(now+1);}

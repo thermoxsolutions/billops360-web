@@ -262,3 +262,6 @@ header#top .o_header_hide_on_scroll a[href*="/web/login"]:hover{text-decoration:
 header#top .o_header_mobile .tx-me a{position:relative;width:46px;height:46px;display:grid;place-content:center;border-radius:14px;background:#f1f1ef;color:#15171c!important;font-size:1.25rem}
 header#top .tx-me u{position:absolute;right:8px;top:8px;width:10px;height:10px;border-radius:50%;background:#128c4b;border:2px solid #f1f1ef}
 @media (max-width:991px){header#top .o_header_mobile .navbar-brand.logo{margin-right:4px}header#top .o_header_mobile_buttons_wrap{gap:7px!important}}
+/* the menu shows at once; Odoo keeps it hidden until everything has loaded */
+header#top .o_menu_loading,header#top #top_menu{visibility:visible!important;opacity:1!important}
+header#top .o_header_hide_on_scroll~* .btn[href$="/contactus"],header#top a.btn[href$="/contactus"]{background:#128c4b!important;border-color:#128c4b!important;color:#fff!important;border-radius:11px!important}
