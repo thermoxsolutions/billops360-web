@@ -30,3 +30,14 @@
 .tx-enq{padding:18px}
 }
 @media (prefers-reduced-motion:reduce){.tx-mag{transition:none}}
+
+/* Going to another page: the new page feeds out like paper while the menu stays. The page is ready first, so this adds no waiting. */
+@media (prefers-reduced-motion:no-preference){
+@view-transition{navigation:auto}
+header#top{view-transition-name:tx-menu}
+::view-transition-group(tx-menu){animation-duration:.2s;z-index:2}
+::view-transition-old(root){animation:tx-back .4s ease-out both;mix-blend-mode:normal}
+::view-transition-new(root){animation:tx-feed .42s cubic-bezier(.22,.8,.3,1) both;mix-blend-mode:normal}
+}
+@keyframes tx-back{to{transform:translateY(26px);filter:brightness(.55)}}
+@keyframes tx-feed{from{clip-path:inset(0 0 100% 0);transform:translateY(-26px)}to{clip-path:inset(0 0 0 0);transform:none}}

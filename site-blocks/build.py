@@ -21,6 +21,9 @@ The same day business_pages.py added a page for each kind of business and /deale
 Each business on the home page links to its own page. Cash on delivery is hidden at
 checkout when the cart holds a software plan: Odoo view "Software: no cash on
 delivery" (website_sale.tx_no_cod_software). Delivery is 3 to 7 working days on every page.
+Those pages have their own look (pages.css) and a working scene each (pages.js).
+site.css also holds the movement between pages, and prefetch.json tells the browser
+to fetch a page when the pointer rests on its link. Both sit in the same custom head code.
 """
 import json, os, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))

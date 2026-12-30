@@ -27,7 +27,7 @@
       var need=f.querySelector('input[name=need]:checked').value,biz=f.elements.biz.value;
       msg.textContent='';go.disabled=true;go.textContent='Sending';
       fetch(SERVER,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'demo_lead',payload:{
-        mobile:d,visit:true,asked:true,looked_at:['Website form',biz,need]}})})
+        mobile:d,visit:true,asked:true,looked_at:['Website form',biz,need].concat((f.getAttribute('data-items')||'').split('|').filter(Boolean))}})})
       .then(function(r){return r.json();}).then(function(a){
         if(!a.ok)throw new Error(a.message);
         var ok=document.createElement('div');ok.className='tx-done';ok.setAttribute('role','status');

@@ -1,9 +1,13 @@
 """One page for each kind of business, and the dealer page.
 
 Run python3 site-blocks/business_pages.py: it writes business_pages.json, a list of
-{url, name, title, description, arch}. Each goes into Odoo as a website page. The
+{url, name, title, description, arch}. Each goes into Odoo as a website page.
+In the arch, {{css}} and {{js}} stand for pages.css and pages.js, kept in Odoo as public
+attachments: /web/content/ID/tx-pages.css?unique=(start of its checksum). After a change,
+make a new attachment and point the pages to it; writing over the old one loses its file type.
+Write the arch in both languages, en_US and en_IN. Visitors see en_IN. The
 enquiry form is the one from the home page; site.js runs it on every page."""
-import json, os, urllib.parse
+import html, json, os, urllib.parse
 from xml.dom import minidom
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEMO = 'https://tx360.thermoxsolutions.in/demo/'
@@ -12,7 +16,8 @@ IMG = {k: '/web/image/' + v for k, v in {
     'takeaway': '4718-5b39ebc1/txb-takeaway.webp', 'parking': '4719-a460e02d/txb-parking.webp',
     'bus': '4720-0e367ba1/txb-bus.webp', 'hotel': '4721-6d1a51d4/txb-hotel.webp',
     'school': '4724-9795b8d4/txb-school-2.webp', 'machines': '4657-89a49e24/tx-door-hardware.webp',
-    's-shop': '4660-02c5498e/tx-tab-shop.webp', 's-restaurant': '4661-2355fb8a/tx-tab-restaurant.webp',
+    'g-portable': '4686-264b1ce0/tx-portable-hero.webp', 'g-two': '4655-a3df65ac/tx-printer-2-inch.webp', 'g-three': '4656-f0c62083/tx-printer-3-inch.webp',
+    'machines-soft': '4659-0493562b/tx-door-software.webp', 'g-spares': '4658-3ef44934/tx-door-spares.webp', 's-shop': '4660-02c5498e/tx-tab-shop.webp', 's-restaurant': '4661-2355fb8a/tx-tab-restaurant.webp',
     's-parking': '4662-fdde1d58/tx-tab-parking.webp', 's-reports': '4663-1322a3aa/tx-tab-reports.webp'}.items()}
 PRINTERS = {
     'TX103': ('Portable printer TX103', '₹2,499', '₹5,999', '/shop/portable-bluetooth-printer-2-inch-58mm-tx103-85'),
@@ -26,63 +31,87 @@ def sec(snippet, name, cls, inner, anchor=''):
     a = f' id="{anchor}" data-anchor="true"' if anchor else ''
     return f'<section class="{snippet} {cls} o_colored_level" data-snippet="{snippet}" data-name="{name}"{a}><div class="container">{inner}</div></section>'
 
-def hero(h1, lead, img, alt, demo, note, ask='Get a price'):
-    first = f'<a href="{DEMO}" target="_blank" class="btn btn-primary btn-lg mb-2">Try the demo</a> ' if demo else ''
-    cls = 'btn-outline-primary' if demo else 'btn-primary'
-    return sec('s_text_image', 'Text - Image', 'pt32 pb40 o_cc o_cc1', f'''<div class="row align-items-center g-4 g-lg-5"><div class="col-lg-6 o_colored_level pt0 pb0"><h1 class="display-4-fs mb-3"><strong>{h1}</strong></h1><p class="lead mb-4">{lead}</p><p class="d-grid d-sm-block mb-2">{first}<a href="#enquiry" class="btn {cls} btn-lg mb-2">{ask}</a></p><p class="mb-0"><small>{note}</small></p></div><div class="col-lg-6 o_colored_level pt0 pb0"><img src="{IMG[img]}" class="img img-fluid d-block w-100" style="aspect-ratio:3/2;object-fit:{'contain' if img == 'machines' else 'cover'};border-radius:18px !important" alt="{alt}" loading="eager"/></div></div>''')
+GO = f'<a class="bt one" href="{DEMO}" target="_blank">Try the demo</a><a class="bt two" href="#enquiry">Get a price</a>'
+TICK = '<svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 15l6 6L23 8"/></svg>'
 
-def steps(title, items):
-    cols = ''.join(f'<div class="col-lg-4 o_colored_level pt0 pb0"><p class="h2-fs mb-1 text-o-color-1"><strong>{i}</strong></p><h3 class="h4-fs mb-1"><strong>{h}</strong></h3><p class="mb-0">{p}</p></div>' for i, (h, p) in enumerate(items, 1))
-    return sec('s_three_columns', 'Columns', 'pt40 pb40 o_cc o_cc2', f'<h2 class="mb-4"><strong>{title}</strong></h2><div class="row g-4">{cols}</div>')
+def part(name, cls, inner, anchor=''):
+    a = f' id="{anchor}" data-anchor="true"' if anchor else ''
+    return f'<section class="s_text_block {cls} o_colored_level" data-snippet="s_text_block" data-name="{name}"{a}><div class="container">{inner}</div></section>'
 
-def does(title, items, shot=None, alt=''):
-    li = ''.join(f'<li>{x}</li>' for x in items)
+# 480 px copies of the photos, for the row of links at the end of a page
+SMALL = {'restaurant': '4739-95357737', 'shop': '4740-96375891', 'takeaway': '4741-80dc3116', 'parking': '4742-f22644e0',
+         'bus': '4743-2d785a75', 'hotel': '4744-ff2480cb', 'school': '4745-44e6db69'}
+def small(k): return f'/web/image/{SMALL[k]}/txs-{k}.webp'
+
+def top(scene, h1, lead, img, alt, go, note, extra=''):
+    """The big opening: words on one side, the working scene on the other. The photo
+    inside the scene shows until pages.js has built it."""
+    return part('Opening', 'top', f'''<div class="duo"><div class="o_colored_level"><h1>{h1}</h1><p class="say">{lead}</p>''' + (f'<p class="go">{go}</p><p class="mb-0"><small>{note}</small></p></div>') + f'''<div class="scene o_not_editable" data-scene="{scene}"{extra}><img src="{IMG[img]}" alt="{alt}"/></div></div>''')
+
+def top_b(scene, h1, lead, img, alt, go, note, extra=''):
+    return part('Opening', 'top', f'''<div class="duo"><h1 class="mb-0">{h1}</h1><div class="side"><p class="say">{lead}</p><p class="go">{go}</p><p class="mb-0"><small>{note}</small></p></div><div class="scene o_not_editable" data-scene="{scene}"{extra}><img src="{IMG[img]}" alt="{alt}"/></div></div>''')
+
+def how(title, items, img, alt):
+    li = ''.join(f'<li class="rise"><h3>{h}</h3><p>{p}</p></li>' for h, p in items)
+    pic = f'<img class="pic rise" src="{IMG[img]}" alt="{alt}" loading="lazy"/>' if img else ''
+    return part('How it works', 'how', f'<div class="duo"><div class="o_colored_level"><h2>{title}</h2><ol class="way3">{li}</ol></div>{pic}</div>')
+
+def can(title, items, shot=None, alt=''):
+    li = ''.join(f'<li class="rise">{TICK}{x}</li>' for x in items)
     if not shot:
-        half = (len(items) + 1) // 2
-        cols = ''.join(f'<div class="col-lg-6 o_colored_level pt0 pb0"><ul class="tx-ticks mb-0">{"".join(f"<li>{x}</li>" for x in part)}</ul></div>' for part in (items[:half], items[half:]))
-        return sec('s_text_block', 'Text', 'pt40 pb40 o_cc o_cc1', f'<h2 class="mb-3"><strong>{title}</strong></h2><div class="row gx-lg-5">{cols}</div>')
-    return sec('s_text_image', 'Text - Image', 'pt40 pb40 o_cc o_cc1', f'<div class="row align-items-center g-4 g-lg-5"><div class="col-lg-7 o_colored_level pt0 pb0"><h2 class="mb-3"><strong>{title}</strong></h2><ul class="tx-ticks mb-0">{li}</ul></div><div class="col-lg-5 o_colored_level pt0 pb0"><img src="{IMG[shot]}" class="img img-fluid d-block mx-auto" style="max-width:420px;width:100%" alt="{alt}" loading="lazy"/></div></div>')
+        return part('What it does', 'can2 cols2', f'<h2>{title}</h2><ul class="can">{li}</ul>')
+    return part('What it does', 'can2', f'<div class="duo"><div class="o_colored_level"><h2>{title}</h2><ul class="can">{li}</ul></div><div class="shotbox rise"><img class="shot" src="{IMG[shot]}" alt="{alt}" loading="lazy"/></div></div>')
 
 def price(model, why):
     name, alone, both, url = PRINTERS[model]
-    row = lambda n, x, p, u, b: f'<div class="row mx-0 align-items-center tx-setrow"><div class="col-7 col-sm-6 px-0"><p class="mb-0"><strong>{n}</strong><small class="d-block">{x}</small></p></div><div class="col-5 col-sm-3 px-0 text-end text-sm-start"><p class="h4-fs mb-0"><strong>{p}</strong></p></div><div class="col-12 col-sm-3 px-0 pt-2 pt-sm-0 text-sm-end"><a href="{u}" class="btn btn-primary">{b}</a></div></div>'
-    return sec('s_text_block', 'Text', 'pt40 pb40 o_cc o_cc5', f'<h2 class="mb-2"><strong>What it costs</strong></h2><p class="lead mb-3">{why}</p>'
-        + row('Printer and software', f'{name} with TX360 for 2 years', both, url + '#attribute_values=2', 'Buy the set')
-        + row('Software only', 'TX360 for 1 year, every feature', '₹1,999', '/shop/tx360-billing-software-1-year-81', 'Buy software')
-        + row('Printer only', name, alone, url, 'Buy printer')
-        + '<p class="mt-3 mb-0"><small>GST included. <a href="/#plans">See monthly and lifetime plans</a></small></p>', 'price')
+    li = lambda n, x, p, u, b, c='': f'<li{c}><div><strong>{n}</strong>{x}</div><span class="amt">{p}</span><a class="buy" href="{u}">{b}</a></li>'
+    return part('Price', 'cost', f'<h2>What it costs</h2><p class="lead">{why}</p><ul>'
+        + li('Printer and software', f'{name} with TX360 for 2 years', both, url + '#attribute_values=2', 'Buy the set', ' class="best"')
+        + li('Software only', 'TX360 for 1 year, every feature', '₹1,999', '/shop/tx360-billing-software-1-year-81', 'Buy software')
+        + li('Printer only', name, alone, url, 'Buy printer')
+        + '</ul><p class="mt-3 mb-0"><small>GST included. <a href="/#plans">See monthly and lifetime plans</a></small></p>', 'price')
 
 def faq(items, title='Before you buy'):
-    cols = ''.join(f'<div class="col-lg-6 o_colored_level pt0 pb0"><h3 class="h5-fs mb-1"><strong>{q}</strong></h3><p class="mb-0">{a}</p></div>' for q, a in items)
-    return sec('s_text_block', 'Text', 'pt40 pb40 o_cc o_cc1', f'<h2 class="mb-4"><strong>{title}</strong></h2><div class="row g-4">{cols}</div>')
+    d = ''.join(f'<details{" open=" + chr(34) + "open" + chr(34) if i == 0 else ""}><summary>{q}</summary><p>{a}</p></details>' for i, (q, a) in enumerate(items))
+    return part('Questions', 'ask', f'<div class="duo"><h2>{title}</h2><div>{d}</div></div>')
 
 def form(title, lead, options, chosen, needs, chat, who='Your business'):
     opts = ''.join(f'<option value="{v}"{" selected=" + chr(34) + "selected" + chr(34) if v == chosen else ""}>{t}</option>' for v, t in options)
     radios = ''.join(f'<label class="tx-opt"><input type="radio" name="need" value="{v}"{" checked=" + chr(34) + "checked" + chr(34) if i == 0 else ""}/><span>{t}</span></label>' for i, (v, t) in enumerate(needs))
-    return sec('s_text_block', 'Enquiry', 'pt48 pb48 o_cc o_cc2', f'''<div class="row align-items-center g-4 g-lg-5"><div class="col-lg-6 o_colored_level pt0 pb0"><h2 class="mb-2"><strong>{title}</strong></h2><p class="lead mb-3">{lead}</p><p class="mb-1">Rather talk now?</p><p class="mb-0"><a href="{wa(chat)}" target="_blank" class="btn btn-outline-primary mb-1 me-1">WhatsApp us</a><a href="tel:+919934408002" class="btn btn-outline-primary mb-1">Call us</a></p></div><div class="col-lg-6 o_colored_level pt0 pb0"><form class="tx-enq o_not_editable" novalidate="novalidate"><label for="tx_mobile">Your mobile number</label><input id="tx_mobile" name="mobile" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="98765 43210" maxlength="16"/><label for="tx_biz">{who}</label><select id="tx_biz" name="biz">{opts}</select><fieldset><legend>What do you need?</legend>{radios}</fieldset><p class="tx-msg" role="alert"></p><button type="submit" class="btn btn-primary btn-lg w-100">Ask for a call</button><p class="mt-2 mb-0"><small>We use your number only to talk to you about this.</small></p></form></div></div>''', 'enquiry')
+    return part('Enquiry', 'want', f'''<div class="duo"><div class="o_colored_level"><h2>{title}</h2><p class="lead">{lead}</p><p class="talk mb-0"><a href="{wa(chat)}" target="_blank" class="btn btn-outline-primary">WhatsApp us</a><a href="tel:+919934408002" class="btn btn-outline-primary">Call us</a></p><p class="picked" aria-live="polite"></p></div><form class="tx-enq o_not_editable" novalidate="novalidate"><label for="tx_mobile">Your mobile number</label><input id="tx_mobile" name="mobile" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="98765 43210" maxlength="16"/><label for="tx_biz">{who}</label><select id="tx_biz" name="biz">{opts}</select><fieldset><legend>What do you need?</legend>{radios}</fieldset><p class="tx-msg" role="alert"></p><button type="submit" class="btn btn-primary btn-lg w-100">Ask for a call</button><p class="mt-2 mb-0"><small>We use your number only to talk to you about this.</small></p></form></div>''', 'enquiry')
 
 NEEDS = [('Printer and software', 'Both'), ('Printer only', 'Printer'), ('Software only', 'Software')]
-PAGES = [('/restaurant-billing-software', 'Restaurant'), ('/kirana-shop-billing-software', 'Shop and kirana'), ('/takeaway-delivery-billing-software', 'Takeaway and delivery'),
-         ('/parking-ticket-software', 'Parking'), ('/bus-ticket-software', 'Bus ticketing'), ('/hotel-software', 'Hotel'), ('/school-erp-software', 'School')]
-def others(url):
-    links = ''.join(f'<a href="{u}" class="btn btn-outline-primary mb-2 me-2">{n}</a>' for u, n in PAGES if u != url)
-    return sec('s_text_block', 'Text', 'pt32 pb32 o_cc o_cc1', f'<h2 class="h4-fs mb-3"><strong>Another kind of business?</strong></h2><p class="mb-0">{links}</p>')
+PAGES = [('/restaurant-billing-software', 'Restaurant', 'restaurant'), ('/kirana-shop-billing-software', 'Shop and kirana', 'shop'), ('/takeaway-delivery-billing-software', 'Takeaway and delivery', 'takeaway'),
+         ('/parking-ticket-software', 'Parking', 'parking'), ('/bus-ticket-software', 'Bus ticketing', 'bus'), ('/hotel-software', 'Hotel', 'hotel'), ('/school-erp-software', 'School', 'school')]
+def others(url, title='Another kind of business?', only=None):
+    links = ''.join(f'<a href="{u}"><span class="cut"><img src="{small(k)}" alt="" loading="lazy" width="480" height="320"/></span>{n}</a>' for u, n, k in PAGES if u != url and (not only or k in only))
+    return part('Other pages', 'rest', f'<h2>{title}</h2><div class="more">{links}</div>')
 
 TRY = 'Free for 7 days. Works on your phone, tablet or computer.'
 OFFLINE = ('Does it work without internet?', 'Yes. You can keep billing when the internet drops. The bills are saved online when it comes back.')
 START = ('How do I get the software?', 'After you pay, our team sets up your account and sends you the login. Nothing is shipped for software.')
 SEND = ('When will the printer reach me?', 'We pack it in 1 to 2 working days. Delivery takes 3 to 7 working days anywhere in India.')
 
+LAY = {'restaurant': 'a', 'takeaway': 'c', 'shop': 'b', 'parking': 'b', 'bus': 'a', 'hotel': 'c', 'school': 'b'}
+
 def ready(url, name, title, desc, h1, lead, img, alt, st, dtitle, ditems, shot, salt, model, why, qs, biz):
-    return dict(url=url, name=name, title=title, description=desc, body=hero(h1, lead, img, alt, True, TRY) + steps(*st) + does(dtitle, ditems, shot, salt)
+    opening = (top_b if LAY[img] == 'b' else top)(img, h1, lead, img, alt, GO, TRY)
+    a, b = how(*st, img, alt), can(dtitle, ditems, shot, salt)
+    return dict(url=url, name=name, title=title, description=desc, look=f't-{img} lay-{LAY[img]}', body=opening + (b + a if LAY[img] == 'c' else a + b)
         + price(model, why) + faq(qs) + form('Get a price on a call', 'Leave your number. We tell you which printer and plan fit your work, and what they cost.',
         [(n, n) for n in NAMES], biz, NEEDS, f'Hello ThermoX, please tell me the price. My business is: {biz}') + others(url))
 
 def made(url, name, title, desc, h1, lead, img, alt, items, qs, biz):
-    return dict(url=url, name=name, title=title, description=desc, body=hero(h1, lead, img, alt, False, 'Made to order. You tell us what you need and we give you a price first.', 'Talk to us')
-        + does('What it can have', items) + steps('How we make it', [('You tell us how you work', 'We call you and write down what you do on paper today.'), ('We give you a plan and a price', 'You see what will be made, how long it takes and what it costs.'), ('We make it and set it up', 'It runs on your phone and computer, and prints on a bill printer.')])
+    opening = (top_b if LAY[img] == 'b' else top)(img, h1, lead, img, alt, '<a class="bt one" href="#enquiry">Talk to us</a>', 'Made to order. What you see here is an example of what we can make.')
+    return dict(url=url, name=name, title=title, description=desc, look=f't-{img} lay-{LAY[img]}', body=opening
+        + can('What it can have', items) + how('How we make it', [('You tell us how you work', 'We call you and write down what you do on paper today.'), ('We give you a plan and a price', 'You see what will be made, how long it takes and what it costs.'), ('We make it and set it up', 'It runs on your phone and computer, and prints on a bill printer.')], img, alt)
         + faq(qs) + form('Tell us what you need', 'Leave your number. We call you, listen and give you a price. There is no charge for this.', [(n, n) for n in NAMES], biz,
         [('Software only', 'Software'), ('Printer and software', 'Both')], f'Hello ThermoX, I want software for: {biz}') + others(url))
+
+GOODS = [['Portable printer', IMG['g-portable']], ['2 inch printer', IMG['g-two']], ['3 inch printer', IMG['g-three']],
+         ['Barcode scanner', '/web/image/product.template/3/image_512'], ['Cash drawer', '/web/image/product.template/6/image_512'], ['TX360 software', IMG['machines-soft']],
+         ['Paper rolls', '/web/image/product.template/34/image_512'], ['WeP spare parts', IMG['g-spares']], ['Label printer', '/web/image/product.template/4/image_512']]
+SHARE = '''<div class="share"><div class="you rise"><h2>What you do</h2><ul><li>Show the demo to shops you already know</li><li>Take the order and place it with us</li><li>Stay the customer’s person for the next printer, rolls and renewals</li></ul></div><div class="us rise"><h2>What we do</h2><ul><li>Give you the dealer rate on a call</li><li>Send the goods across India</li><li>Set up the software with your customer</li><li>Help when there is a question</li></ul></div></div>'''
 
 OUT = [
  ready('/restaurant-billing-software', 'Restaurant billing software', 'Restaurant Billing Software with KOT and Printer | ThermoX', 'Restaurant billing software with tables, KOT to the kitchen, split bills and GST. Works on phone and computer. Free for 7 days. Set with 3 inch printer ₹10,499.',
@@ -124,9 +153,10 @@ OUT = [
   ['Admissions and student records', 'Fees and dues', 'Printed fee receipts', 'Attendance', 'Classes and sections', 'Daily collection report'],
   [('Is it ready now?', 'No. We make it for you after we know what you need. That is why we talk first.'), ('Can receipts print on a small printer?', 'Yes. They can print on a 2 inch or 3 inch bill printer, or on A4 paper.')], 'School ERP'),
  dict(url='/dealer', name='Become a dealer', title='Become a Dealer: Bill Printers and Billing Software | ThermoX', description='Sell ThermoX bill printers, TX360 billing software and WeP billing machine spares from your shop. Ask for dealer rates.',
-  body=hero('Sell our printers and software from your shop', 'For computer shops, CCTV and POS dealers, and anyone who already serves shops and restaurants.', 'machines', 'Cash drawer, bill printer and barcode scanner', False, 'You get dealer rates on a call.', 'Ask for dealer rates')
-  + does('What you can sell', ['Bill printers, 2 inch and 3 inch', 'Barcode scanners and cash drawers', 'TX360 billing software for shops, restaurants, parking and buses', 'Printer and software sets', 'Thermal paper rolls', 'Spare parts for WeP billing machines'])
-  + steps('How it works', [('Leave your number', 'Tell us what kind of shop you have.'), ('We call you with the rates', 'You hear the dealer price, how payment works and how we send goods.'), ('You sell, we help', 'We set up the software for your customer and help when there is a question.')])
+  look='t-dealer lay-a', body=top('dealer', 'Sell bill printers and software from your shop', 'For computer shops, CCTV and POS dealers, and anyone who already serves shops and restaurants. Choose what you want to sell and we call you with the dealer rate.', 'machines', 'Cash drawer, bill printer and barcode scanner', '<a class="bt one" href="#enquiry">Ask for dealer rates</a>', 'Your choice goes with your enquiry.', ' data-goods="' + html.escape(json.dumps(GOODS), quote=True) + '"')
+  + others('', 'Who you can sell to', ('restaurant', 'shop', 'takeaway', 'parking', 'bus'))
+  + part('Who does what', 'who', SHARE)
+  + how('How to start', [('Leave your number', 'Tell us what kind of shop you have.'), ('We call you with the rates', 'You hear the dealer price, how payment works and how we send goods.'), ('Sell your first one', 'We set up the software with your customer on a call.')], None, '')
   + faq([('What do I show my customer?', f'Open the <a href="{DEMO}" target="_blank">live demo</a> on your phone. Make a sample bill with your customer and show how it prints.'), ('Do I need to know software?', 'No. We do the setup with your customer on a call.')], 'Common questions')
   + form('Ask for dealer rates', 'Leave your number and we will call you.', [('Dealer - Computer shop', 'Computer shop'), ('Dealer - CCTV or POS', 'CCTV or POS dealer'), ('Dealer - Stationery or mobile shop', 'Stationery or mobile shop'), ('Dealer - Other', 'Something else')], None,
     [('Printers and software', 'Both'), ('Printers', 'Printers'), ('Software', 'Software')], 'Hello ThermoX, I want to become a dealer. My shop is: ', 'Your shop'))]
@@ -134,7 +164,7 @@ OUT = [
 for p in OUT:
     key = 'website.' + p['url'].strip('/').replace('-', '_')
     p['key'] = key
-    p['arch'] = f'<t t-name="{key}"><t t-call="website.layout"><div id="wrap" class="oe_structure oe_empty">{esc(p.pop("body"))}</div></t></t>'
+    p['arch'] = f'<t t-name="{key}"><t t-call="website.layout"><link rel="stylesheet" href="{{{{css}}}}"/><div id="wrap" class="oe_structure oe_empty txp {p.pop("look")}">{esc(p.pop("body")).replace("&amp;quot;", "&quot;").replace("&amp;#x27;", "&#39;")}</div><script src="{{{{js}}}}" defer="defer"></script></t></t>'
     minidom.parseString(p['arch'].encode())
     assert len(p['title']) < 66 and len(p['description']) < 170, (p['url'], len(p['title']), len(p['description']))
 json.dump(OUT, open(os.path.join(HERE, 'business_pages.json'), 'w'), ensure_ascii=False)
