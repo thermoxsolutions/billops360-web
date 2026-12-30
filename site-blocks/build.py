@@ -24,6 +24,11 @@ delivery" (website_sale.tx_no_cod_software). Delivery is 3 to 7 working days on 
 Those pages have their own look (pages.css) and a working scene each (pages.js).
 site.css also holds the movement between pages, and prefetch.json tells the browser
 to fetch a page when the pointer rests on its link. Both sit in the same custom head code.
+
+Later on 30 Dec the top of the home page was made again: home_page.py builds it, with
+home.css and home.js. The visitor types a shop name and a photo of the TX103 prints
+the bill. The name goes along with the enquiry. home_sections.py is the version before;
+that page is kept in Odoo as "Home backup 30 Dec 2026 (before print your own bill)".
 """
 import json, os, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))

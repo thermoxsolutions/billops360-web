@@ -39,3 +39,4 @@ keystore.properties
 site/dist/
 business_pages.json
 __pycache__/
+home_page.json

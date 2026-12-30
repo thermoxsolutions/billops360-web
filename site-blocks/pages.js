@@ -20,14 +20,14 @@
       print:function(html){
         var next=el('div','slip',html);
         feed.replaceChildren(next);slip=next;
-        if(!still&&next.animate){next.animate([{transform:'translateY(100%)'},{transform:'none'}],{duration:650,easing:'steps(16,end)'});busy(650);}
+        if(!still&&next.animate){next.animate([{transform:'translateY(100%)'},{transform:'none'}],{duration:950,easing:'steps(30,end)'});busy(950);}
       },
       add:function(html,sum){
         if(!slip||!slip.querySelector('.sum'))return;
         var was=slip.offsetHeight,s=slip.querySelector('.sum');
         s.insertAdjacentHTML('beforebegin',html);s.lastChild.textContent=sum;
         var by=slip.offsetHeight-was;
-        if(!still&&by>0&&slip.animate){slip.animate([{transform:'translateY('+by+'px)'},{transform:'none'}],{duration:260,easing:'steps(6,end)'});busy(300);}
+        if(!still&&by>0&&slip.animate){slip.animate([{transform:'translateY('+by+'px)'},{transform:'none'}],{duration:360,easing:'steps(9,end)'});busy(380);}
       }
     };
   }
@@ -71,7 +71,7 @@
         else p.add(row(g[0]+' '+g[1],g[2]),rs(sum));
       }
       w.append(shelf);var q=[0,4,1,3,2,5],k=0;
-      return {hint:'Tap an item to scan it',first:3,pace:1100,next:function(){act(q[k++%q.length]);}};
+      return {hint:'Tap an item to scan it',first:3,pace:1600,next:function(){act(q[k++%q.length]);}};
     },
     takeaway:function(w,p){
       var names=['Cooking','Packed','On the way'],food=['Veg biryani','Paneer roll','Masala dosa','Chole kulche','Thali'],riders=['Anil','Ravi','Sunil'];
@@ -91,7 +91,7 @@
         if(x.at===2){bags.splice(bags.indexOf(x),1);x.b.remove();fresh();return;}
         var a=x.b.getBoundingClientRect();x.at++;col[x.at].append(x.b);label(x);
         var z=x.b.getBoundingClientRect();
-        if(!still&&x.b.animate)x.b.animate([{transform:'translate('+(a.left-z.left)+'px,'+(a.top-z.top)+'px)'},{transform:'none'}],{duration:520,easing:'cubic-bezier(.3,.9,.3,1)'});
+        if(!still&&x.b.animate)x.b.animate([{transform:'translate('+(a.left-z.left)+'px,'+(a.top-z.top)+'px)'},{transform:'none'}],{duration:680,easing:'cubic-bezier(.3,.9,.3,1)'});
         if(x.at===2)p.print('<b>Delivery T-'+x.no+'</b>'+row('Rider',pick(riders))+row('Food',380)+row('Delivery',30)+row('To collect',rs(410),'sum'));
       }
       make(2);make(1);make(0);make(0);
@@ -106,26 +106,26 @@
       for(var i=0;i<8;i++){var s=el('span','slot '+(i<4?'up':'dn'),(i<4?'A':'B')+(i%4+1));s.style.left=(16+(i%4)*21)+'%';slots.push(s);lot.append(s);}
       w.append(lot);
       function spot(i){var s=slots[i],c=innerWidth<=640?[42,74]:[52,88];return {x:s.offsetLeft+(s.offsetWidth-c[0])/2,y:s.offsetTop+(s.offsetHeight-c[1])/2,mid:(lot.offsetHeight-c[1])/2,t:i<4?0:180};}
-      function lift(){gate.classList.add('open');setTimeout(function(){gate.classList.remove('open');},900);}
+      function lift(){gate.classList.add('open');setTimeout(function(){gate.classList.remove('open');},1300);}
       function at(c,i){var m=spot(i);c.style.transform='translate('+m.x+'px,'+m.y+'px) rotate('+m.t+'deg)';}
       function enter(i,quiet){
         var no='JH 01 '+pick(['AB','CD','EF','GH'])+' '+(1000+Math.floor(Math.random()*8999)),c=el('button','car'),m=spot(i);
         c.style.setProperty('--c',hues[h++%hues.length]);c.setAttribute('aria-label','Car '+no+' in slot '+slots[i].textContent+'. Tap to check out');
         c.addEventListener('click',function(){leave(i);});lot.append(c);cars[i]={c:c,no:no};at(c,i);
         if(quiet)return;lift();
-        if(!still&&c.animate)c.animate([{transform:'translate(-90px,'+m.mid+'px) rotate(90deg)'},{transform:'translate('+m.x+'px,'+m.mid+'px) rotate(90deg)',offset:.62},{transform:'translate('+m.x+'px,'+m.y+'px) rotate('+m.t+'deg)'}],{duration:1150,easing:'ease-in-out'});
+        if(!still&&c.animate)c.animate([{transform:'translate(-90px,'+m.mid+'px) rotate(90deg)'},{transform:'translate('+m.x+'px,'+m.mid+'px) rotate(90deg)',offset:.62},{transform:'translate('+m.x+'px,'+m.y+'px) rotate('+m.t+'deg)'}],{duration:1500,easing:'cubic-bezier(.45,.05,.3,1)'});
         p.print('<b>Parking slip</b>'+row(no)+row('Car, slot '+slots[i].textContent)+row('In',clock()));
       }
       function leave(i){
         var x=cars[i];if(!x)return;delete cars[i];var m=spot(i),hr=1+Math.floor(Math.random()*4);x.c.disabled=true;
         p.print('<b>Exit</b>'+row(x.no)+row('Parked',hr+' h '+(5+Math.floor(Math.random()*50))+' min')+row('To pay',rs(20+hr*20),'sum'));lift();
         if(still||!x.c.animate){x.c.remove();return;}
-        x.c.animate([{transform:'translate('+m.x+'px,'+m.y+'px) rotate('+m.t+'deg)'},{transform:'translate('+m.x+'px,'+m.mid+'px) rotate(270deg)',offset:.4},{transform:'translate(-90px,'+m.mid+'px) rotate(270deg)'}],{duration:1100,easing:'ease-in-out',fill:'forwards'}).onfinish=function(){x.c.remove();};
+        x.c.animate([{transform:'translate('+m.x+'px,'+m.y+'px) rotate('+m.t+'deg)'},{transform:'translate('+m.x+'px,'+m.mid+'px) rotate(270deg)',offset:.4},{transform:'translate(-90px,'+m.mid+'px) rotate(270deg)'}],{duration:1400,easing:'cubic-bezier(.45,.05,.3,1)',fill:'forwards'}).onfinish=function(){x.c.remove();};
       }
       [1,6,3].forEach(function(i){enter(i,true);});
       addEventListener('resize',function(){Object.keys(cars).forEach(function(i){at(cars[i].c,+i);});});
       var q=[4,1,2,6,0,3,7,4,1,2,6,0,3,7],k=0;
-      return {hint:'Tap a car to check it out',first:1,pace:2300,next:function(){var i=q[k++%q.length];cars[i]?leave(i):enter(i);}};
+      return {hint:'Tap a car to check it out',first:1,pace:3000,next:function(){var i=q[k++%q.length];cars[i]?leave(i):enter(i);}};
     },
     bus:function(w,p){
       var stops=['Ranchi','Kuru','Latehar','Palamu','Garhwa'],fare=60,line=el('div','line'),coach=el('span','coach'),seats=el('div','seats'),here=0,dots=[],s=[];
@@ -168,7 +168,7 @@
       function show(){say.textContent='Present today: '+r.filter(function(x){return x.on;}).length+' of 24';r.forEach(function(x){x.b.classList.toggle('here',x.on);x.b.setAttribute('aria-label','Roll number '+x.n+(x.on?', present':', not marked'));});}
       function act(x){x.on=!x.on;show();if(x.on&&k++%3===0)p.print('<b>Fee receipt</b>'+row('Roll number',x.n)+row('Tuition',800)+row('Bus',300)+row('Paid',rs(1100),'sum'));}
       [0,1,2,4,5].forEach(function(i){r[i].on=true;});show();
-      return {hint:'Tap a roll number',first:3,pace:900,next:function(){
+      return {hint:'Tap a roll number',first:3,pace:1400,next:function(){
         var off=r.filter(function(x){return !x.on&&x.n!==4&&x.n!==17;});
         if(off.length)act(off[0]);else{r.forEach(function(x){x.on=false;});show();}
       }};
@@ -204,14 +204,14 @@
     world.addEventListener('pointerdown',function(){rest=Date.now()+7000;});
     world.addEventListener('focusin',function(e){if(e.target.matches(':focus-visible'))rest=Date.now()+15000;});
     new IntersectionObserver(function(e){on=e[0].isIntersecting;},{threshold:.25}).observe(box);
-    setInterval(function(){if(on&&!held&&!document.hidden&&Date.now()>rest)s.next();},s.pace||1900);
+    setInterval(function(){if(on&&!held&&!document.hidden&&Date.now()>rest)s.next();},s.pace||2600);
   }
 
   document.querySelectorAll('.scene').forEach(run);
   if(!still&&'IntersectionObserver' in window){
     var list=page.querySelectorAll('.rise');
     var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('seen');io.unobserve(e.target);}});},{rootMargin:'0px 0px -8% 0px'});
-    list.forEach(function(x){io.observe(x);});
+    list.forEach(function(x){x.style.setProperty('--w',Math.min([].indexOf.call(x.parentElement.children,x),5)*60+'ms');io.observe(x);});
     document.documentElement.classList.add('txgo');
   }
 })();

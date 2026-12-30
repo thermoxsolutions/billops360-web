@@ -3768,3 +3768,6 @@ button.card5:hover { border-top-color: var(--tone); }
 .went { margin-bottom: var(--sp-4); }
 
 @media (max-width: 620px) { .dash .lines > .line:nth-child(n+6), .dash .props > .props__row:nth-child(n+7) { display: none; } }
+/* The day's takings always fit their card, however good the day. */
+.dash .hero__main { container-type: inline-size; }
+.dash .hero__value { font-size: clamp(1.5rem, 11.5cqw, 2.9rem); white-space: nowrap; }
