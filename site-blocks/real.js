@@ -40,14 +40,22 @@ window.TXR=(function(){
      as a curve, a few dots at a time, and drawn from the far side to the near one.
      The picture of the printer is 1250 by 1140; its mouth runs from 330 to 762 at
      a height of 378, and everything here is in those units. */
-  var LOOP=500,K=432/ROLL,OX=330,OY=378,UP=960,RIGHT=150,STEP=3;
+  var K=432/ROLL,OX=330,OY=378,UP=960,RIGHT=150,STEP=3;
   /* where "across", "away" and "up" go in the picture, for one dot of paper */
-  var GEO={w:[K,0],d:[.56*K,-.50*K],h:[.03*K,-.80*K],lean:1.46,wide:ROLL,dots:DOTS,loop:LOOP,r:82,v:[.848,.530]};
+  var GEO={w:[K,0],d:[.56*K,-.50*K],h:[.03*K,-.80*K],lean:1.40,wide:ROLL,dots:DOTS,v:[.848,.530]};
+  /* the way the paper takes: up from the slot, over in a wide bend, down behind the printer, and a small wave where it folds.
+     Each part is a length and how fast it turns, both for a paper one unit wide. */
+  function way(tall){
+    var up=Math.max(.34,tall/ROLL-.30),over=.38;
+    return [[up,-.10/up],[over*2.62,-1/over],[.30,-.12],[.2665,1/.13],[.3875,-4],[.16,-.3]];
+  }
+  function far(path){return path.reduce(function(t,q){return t+q[0];},0)*ROLL;}
+  function turn(path,s){for(var i=0;i<path.length;i++){if(s<path[i][0])return path[i][1];s-=path[i][0];}return path[path.length-1][1];}
   function curve(L,sway,G){
     var n=Math.max(2,Math.ceil(L/STEP)),ds=L/n,th=G.lean+sway*.05,d=0,h=0,p=[{x:0,y:0,t:th,s:0,z:0}];
     for(var i=1;i<=n;i++){
-      var u=L-(i-.5)*ds,k=1/(G.r+.045*u)/(1+Math.exp((u-G.loop+26)/34))*(1+sway*.12)+1/5200;
-      th-=k*ds;d+=Math.cos(th)*ds;h+=Math.sin(th)*ds;
+      var s=(i-.5)*ds/G.wide,k=0;for(var j=-3;j<=3;j++)k+=turn(G.path,Math.max(0,s+j*.013));
+      th+=k/7/G.wide*(1+sway*.10)*ds;d+=Math.cos(th)*ds;h+=Math.sin(th)*ds;
       p.push({x:d*G.d[0]+h*G.h[0],y:d*G.d[1]+h*G.h[1],t:th,s:i*ds,z:d*G.v[0]-h*G.v[1]});
     }
     return p;
@@ -69,7 +77,7 @@ window.TXR=(function(){
         q.addColorStop(0,tone(v*.965,[251,251,250]));q.addColorStop(.12,tone(v,[251,251,250]));q.addColorStop(.7,tone(v,[251,251,250]));q.addColorStop(1,tone(v*.95,[249,250,252]));g.fillStyle=q;g.fill();
         inks.push([i,x0,y0,vx,vy]);
       }else{                                             /* the back of the paper, seen into the loop */
-        var deep=.76+.17*Math.max(0,-lam)+.05*Math.max(0,lam),o=g.createLinearGradient(x0,y0,x0+wx,y0+wy);
+        var deep=.70+.17*Math.max(0,-lam)+.05*Math.max(0,lam),o=g.createLinearGradient(x0,y0,x0+wx,y0+wy);
         o.addColorStop(0,tone(deep*.80,[236,239,247]));o.addColorStop(.6,tone(deep*.93,[240,242,249]));o.addColorStop(1,tone(Math.min(1,deep*1.08),[246,247,251]));g.fillStyle=o;g.fill();
       }
     });
@@ -110,14 +118,14 @@ window.TXR=(function(){
         P.forEach(function(p,i){g[i?'lineTo':'moveTo'](P.ox+p.x*u-far,P.oy+p.y*u);});for(var i=P.length-1;i>=0;i--)g.lineTo(P.ox+P[i].x*u+P.wx-far,P.oy+P[i].y*u);g.closePath();g.fill();g.restore();
       });
     }
-    function size(){return LOOP+ink.height;}
+    function size(){GEO.path=way(ink.height);var all=far(GEO.path);GEO.loop=all-ink.height;return all;}
     function set(d){wait=null;ink=burn(d);long=size();paint();}
     function print(d){
       wait=null;cancelAnimationFrame(run);var me=++job;
       if(still){set(d);return Promise.resolve();}
       function go(){
         if(me!==job)return;
-        ink=burn(d);var all=size(),LINE=24,each=d.fast?24:38,t0=0,n=Math.ceil(all/LINE);long=0;paint();lid.classList.add('work');box.classList.add('busy');busy=true;
+        ink=burn(d);var all=size(),LINE=24,each=d.fast?20:30,t0=0,n=Math.ceil(all/LINE);long=0;paint();lid.classList.add('work');box.classList.add('busy');busy=true;
         return new Promise(function(done){(function tick(t){
           if(me!==job)return done();if(!t0)t0=t||.001;var k=(t-t0)/each,r=Math.floor(k),f=Math.min(1,(k-r)*1.6);long=Math.min(all,(r+f*f*(3-2*f))*LINE);
           if(r<n){paint(Math.sin(t/90)*.10);run=requestAnimationFrame(tick);return;}

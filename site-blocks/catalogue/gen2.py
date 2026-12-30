@@ -128,9 +128,16 @@ from PIL import Image
 for f in names:
     p=pikepdf.open(f,allow_overwriting_input=True)
     for o in p.objects:
-        if isinstance(o,pikepdf.Stream) and o.get('/Subtype')=='/Image' and o.get('/ColorSpace')=='/DeviceRGB' and o.get('/BitsPerComponent')==8 and o.get('/Filter')=='/FlateDecode' and int(o.Width)*int(o.Height)>40000:
-            i=Image.frombytes('RGB',(int(o.Width),int(o.Height)),o.read_bytes()); b=io.BytesIO(); i.save(b,'JPEG',quality=88,subsampling=0)
-            if b.tell()<len(o.read_raw_bytes()): o.write(b.getvalue(),filter=pikepdf.Name.DCTDecode)
+        if isinstance(o,pikepdf.Stream) and o.get('/Subtype')=='/Image' and o.get('/BitsPerComponent')==8 and o.get('/Filter')=='/FlateDecode' and int(o.Width)*int(o.Height)>40000:
+            w,h=int(o.Width),int(o.Height); raw=o.read_bytes()
+            if len(raw)!=w*h*3: continue
+            i=Image.frombytes('RGB',(w,h),raw); m=o.get('/SMask')
+            if m is not None and len(m.read_bytes())==w*h:             # carry the edge colours outwards, so that JPEG leaves no halo
+                import numpy as np; from scipy import ndimage as nd
+                al=np.frombuffer(m.read_bytes(),np.uint8).reshape(h,w); k=nd.distance_transform_edt(al<40,return_distances=False,return_indices=True); i=Image.fromarray(np.asarray(i)[k[0],k[1]])
+            b=io.BytesIO(); i.save(b,'JPEG',quality=88,subsampling=0,optimize=True)
+            if b.tell()<len(o.read_raw_bytes()):
+                o.write(b.getvalue(),filter=pikepdf.Name.DCTDecode)
     t=os.path.basename(f)[:-4]; 
     with p.open_metadata() as md: md['dc:title']=t
     p.docinfo['/Title']=t; p.save(f,object_stream_mode=pikepdf.ObjectStreamMode.generate); p.close(); print(f,os.path.getsize(f))
