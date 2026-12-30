@@ -7,6 +7,10 @@ in Odoo's media library when a page is put up. Run: python3 site-blocks/build.py
 On 29 Dec 2026 the owner took the prices off the three slides at the top of the
 home page; they now carry Shop now and Send an enquiry. The live page is ahead
 of home.html here, so read it back from Odoo before putting this one up.
+
+On 30 Dec 2026 a TX360 slide went in front of those three (tx360-hero.webp) and
+a section, anchor business, with the kinds of software (software-*.webp, drawn in
+art/software-art.html). Hotel and school are not built yet and say so.
 """
 import json, os, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))
