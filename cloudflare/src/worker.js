@@ -14,6 +14,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { installShims } from './appsscript-shims.js';
 import * as backend from './backend-bundle.js';
+import { ParcelBook } from './parcels.js';
 import {
   ADMIN_TENANT, JSON_HEADERS, ADMIN_PREFIX, dir, routeOf, placeRequest, adminRoute, reply,
   splitToken, joinToken, ANSWERED_ANYWAY
@@ -755,6 +756,15 @@ function followUpLetter(to, rows) {
            htmlBody: html, body: rows.map((r) => r.business_name + ' (' + r.tenant_id + ') ' + said(r.days)).join('\n') };
 }
 
+/* Parcels sent to the website's customers. One object, one small book. */
+export class Parcels extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.book = new ParcelBook(ctx.storage.sql);
+  }
+  ask(what) { return this.book.call(what); }
+}
+
 export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(morningRound(env));
@@ -822,6 +832,17 @@ export default {
          want while a shop's object is briefly unreachable. */
       return new Response(answer && answer.ok ? 'ok' : 'retry',
                           { status: answer && answer.ok ? 200 : 500 });
+    }
+
+    if (url.pathname === '/__parcel' && request.method === 'POST') {
+      const text = await request.text();
+      let asked = null;
+      try { asked = text.length <= 6000 ? JSON.parse(text) : null; } catch (err) { asked = null; }
+      if (!asked || typeof asked !== 'object') {
+        return new Response(JSON.stringify({ ok: false, code: 'VALIDATION_ERROR', message: 'That did not arrive whole. Try again.' }), { headers: JSON_HEADERS });
+      }
+      const said = await env.PARCELS.get(env.PARCELS.idFromName('main'), HOME).ask(asked);
+      return new Response(JSON.stringify(said), { headers: JSON_HEADERS });
     }
 
     if ((url.pathname === '/__move/put' || url.pathname === '/__move/take')

@@ -54,6 +54,7 @@ jobs:
           node tools/t-login.mjs
           node tools/t-photos.mjs
           node tools/t-catalog.mjs
+          node tools/t-parcels.mjs
 
       - name: Run the real Worker and use it the way a phone does
         working-directory: cloudflare
