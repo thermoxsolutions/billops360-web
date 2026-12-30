@@ -10,8 +10,9 @@ of home.html here, so read it back from Odoo before putting this one up.
 
 On 30 Dec 2026 a TX360 slide went in front of those three (tx360-hero.webp) and
 a section, anchor business, with the kinds of software: the owner's own photos
-(tx-*.webp) on black, two large, three, then hotel and school, which are not
-built yet and say Made to order.
+(txb-*.webp) in a grid on black. Hotel and school are not built yet and say Made
+to order. Its look (software-grid.css) and the magnetic buttons (magnetic.js) sit in
+Odoo under Website, Settings, Custom code, head: one block below the older lines.
 """
 import json, os, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))
