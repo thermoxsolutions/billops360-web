@@ -1,5 +1,5 @@
 /* Where is my order */
-.txk{color:#15171c;background:#fff;border-radius:12px;overflow:hidden;min-height:70vh}
+.txk{color:#15171c;background:#fff;border-radius:12px;overflow:hidden;overflow:clip;min-height:70vh}
 .txk h1{font-weight:700;letter-spacing:-.04em;line-height:1.04;font-size:clamp(2.1rem,4.2vw,3.5rem);margin:0 0 .3em;color:inherit;text-wrap:balance}
 .k-lead{font-size:clamp(1.08rem,1.5vw,1.25rem);line-height:1.5;color:#474c57;margin:0;max-width:32em}
 .k-wait{padding:90px 24px;text-align:center;font-size:1.2rem;color:#474c57}
@@ -32,6 +32,6 @@
 .k-got{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:12px 0 0;padding:16px 20px;border-radius:18px;background:#e5f5ec}.k-got b{font-size:1.1rem}.k-got button{background:#128c4b}
 .k-help{display:flex;flex-wrap:wrap;gap:8px 24px;margin:24px 0 0}.k-help a,.k-help button{border:0;background:none;padding:8px 0;font-weight:700;color:#0f7a41!important;text-decoration:underline}.k-help button{color:#15171c!important}
 .txk a:focus-visible,.txk button:focus-visible{outline:3px solid #ff9a78;outline-offset:3px}
-@media (min-width:992px){.k-see .k-map{align-items:flex-start;padding:0}.k-see .k-map svg{max-height:none}.k-see .k-map svg{position:sticky;top:90px}}
+@media (min-width:992px){.k-see .k-map{align-items:flex-start;padding:0}.k-see .k-map svg{position:sticky;top:90px;height:100%;max-height:none}.txk{background:linear-gradient(90deg,#fff 50%,#0c0c0d 50%)}}
 @media (max-width:991px){.k-start,.k-see{grid-template-columns:minmax(0,1fr);min-height:0}.k-start>div:first-child{padding:32px 18px}.k-see{display:flex;flex-direction:column}.k-see .k-info{display:contents}.k-head{order:0;padding:30px 18px 22px}.k-see .k-map{order:1;padding:0}.k-see .k-map svg{max-height:none}.k-map svg{max-height:min(62vh,460px)}.k-steps{order:2;padding:30px 18px 0;margin:0}.k-courier{order:3;margin:0 18px}.k-got{order:4;margin:12px 18px 0}.k-help{order:5;padding:0 18px 30px}}
 @media (prefers-reduced-motion:reduce){.k-far,.k-went{animation:none;stroke-dashoffset:0}.k-left.go,.k-ring{animation:none}}

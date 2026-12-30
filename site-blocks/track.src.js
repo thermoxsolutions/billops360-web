@@ -31,7 +31,7 @@
   function map(d){
     var W=548,H=618,fig=el('div','k-map'),NS='http://www.w3.org/2000/svg';
     function s(t,o,p){var e=document.createElementNS(NS,t);for(var k in o)e.setAttribute(k,o[k]);if(p)p.append(e);return e;}
-    var v=s('svg',{viewBox:'0 0 '+W+' '+H,role:'img','aria-label':d?'Map of the way from Panki to '+(d.city||'you'):'Map of India'}),df=s('defs',{},v);
+    var v=s('svg',{viewBox:'0 0 '+W+' '+H,preserveAspectRatio:d?'xMidYMid slice':'xMidYMid meet',role:'img','aria-label':d?'Map of the way from Panki to '+(d.city||'you'):'Map of India'}),df=s('defs',{},v);
     var pt=s('pattern',{id:'kd',width:7,height:7,patternUnits:'userSpaceOnUse'},df);s('circle',{cx:3.5,cy:3.5,r:1.25,class:'k-dot'},pt);
     s('path',{d:G.out,class:'k-land'},v);s('path',{d:G.out,fill:'url(#kd)'},v);
     if(!d){fig.append(v);
@@ -45,7 +45,7 @@
     var side=Math.max(x1-x0,(y1-y0)*.9,120)*1.62,vw=Math.min(W,side),vh=vw*H/W,cx=(x0+x1)/2,cy=(y0+y1)/2-side*.03,vx=Math.max(0,Math.min(W-vw,cx-vw/2)),vy=Math.max(0,Math.min(H-vh,cy-vh/2)),u=vw/W;
     if(end&&!home&&at!==end)s('path',{d:bow(at,end),class:'k-left'+(went&&last!=='back'?' go':''),'stroke-width':3*u,'stroke-dasharray':(1*u)+' '+(9*u),style:'--s:'+(-10*u)+'px'},v);
     for(var i=1;i<pts.length;i++)s('path',{d:bow(pts[i-1],pts[i]),class:'k-went','stroke-width':4.5*u,pathLength:1,style:'--d:'+(.5+(i-1)*.7)+'s'},v);
-    function name(p,t,c,low){var g=s('g',{class:'k-name '+c},v);s('circle',{cx:p[0],cy:p[1],r:(c==='via'?4.5:7)*u},g);var tx=s('text',{x:p[0],y:p[1]+(low?38:-28)*u,'font-size':17*u,'stroke-width':5*u},g);tx.textContent=t;var hw=t.length*4.9*u;if(p[0]-hw<vx+8*u)tx.setAttribute('x',vx+hw+10*u);if(p[0]+hw>vx+vw-8*u)tx.setAttribute('x',vx+vw-hw-10*u);}
+    function name(p,t,c,low){var g=s('g',{class:'k-name '+c},v);s('circle',{cx:p[0],cy:p[1],r:(c==='via'?4.5:7)*u},g);var tx=s('text',{x:p[0],y:p[1]+(low?38:-28)*u,'font-size':17*u,'stroke-width':5*u},g);tx.textContent=t;var hw=t.length*4.9*u;if(p[0]-hw<vx+46*u)tx.setAttribute('x',vx+hw+48*u);if(p[0]+hw>vx+vw-46*u)tx.setAttribute('x',vx+vw-hw-48*u);}
     var under=end&&end[1]>HOME[1];name(HOME,'Panki','from',!under);via.forEach(function(x,i){if(i<via.length-1)name(x.p,cap(x.n),'via',true);});if(end)name(end,cap(d.city||'You'),'to',under);
     if(went||last==='packed'){var g=s('g',{class:'k-box',transform:'translate('+at[0]+' '+at[1]+') scale('+u+')'},v);if(last!=='done')s('circle',{r:20,class:'k-ring'},g);s('circle',{r:19,class:'k-disc'},g);var ic=s('g',{transform:'translate(-12.5 -12.5) scale(.0977)',class:'k-ic'},g);ic.innerHTML=I[last==='done'?'check':went?'truck':'package'];}
     fig.append(v);
