@@ -2,11 +2,10 @@
 .rig .prn{display:block;width:100%;height:auto!important;max-width:none!important}
 .rig .prn.work{animation:tx-hum .09s linear infinite}
 @keyframes tx-hum{0%{transform:translate(0,0)}50%{transform:translate(.3px,.5px)}100%{transform:translate(-.3px,0)}}
-.rig .cast,.rig .hang{position:absolute;left:0;width:100%;aspect-ratio:1250/1160;bottom:64.9%;pointer-events:none}
+.rig .cast,.rig .hang{position:absolute;left:0;width:112%;aspect-ratio:1400/1360;bottom:64.9%;pointer-events:none}
 .rig .hang{transform-origin:44% 98%}
-.rig .sheet{filter:brightness(1.07)}
 .rig canvas{display:block;width:100%;height:100%}
-.rig .cast{height:auto;-webkit-mask:linear-gradient(0deg,#000 28%,transparent 35.5%),linear-gradient(90deg,transparent 14%,#000 36%);-webkit-mask-composite:source-in;mask:linear-gradient(0deg,#000 28%,transparent 35.5%),linear-gradient(90deg,transparent 14%,#000 36%);mask-composite:intersect;clip-path:polygon(0 0,83% 0,72% 100%,0 100%)}
+.rig .cast{-webkit-mask:linear-gradient(0deg,#000 23%,transparent 30%),linear-gradient(90deg,transparent 13%,#000 31%);-webkit-mask-composite:source-in;mask:linear-gradient(0deg,#000 23%,transparent 30%),linear-gradient(90deg,transparent 13%,#000 31%);mask-composite:intersect;clip-path:polygon(0 0,75% 0,65% 100%,0 100%)}
 @media (prefers-reduced-motion:reduce){.rig .prn.work{animation:none}}
 /* Business pages and the dealer page. Each page sets its own colours with .t-NAME. */
 .txp{--bg:#3b0f14;--on:#fff;--pop:#ffb454;--soft:#fbeee6;--world:#53181f;--ink:#1f1a16;--red:#e33b0b;color:var(--ink);overflow:hidden}
@@ -133,6 +132,10 @@
 .good[aria-pressed=true]:after{border-color:#1c7c43;background:#1c7c43 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 13l5 5L19 7'/%3E%3C/svg%3E") center/16px no-repeat}
 
 @media (min-width:992px){.t-dealer .world{align-self:stretch;display:flex}.t-dealer .goods{flex:1}.t-dealer .good img{height:150px;margin-bottom:12px}.t-dealer .under{display:none}}
+
+.txp .cat{display:flex;flex-wrap:wrap;align-items:center;gap:6px 22px;margin:18px 0 0;max-width:none}
+.txp .cat .tx-wa{background:#fff;color:#0c6b39!important}
+.txp .cat .pdf{color:inherit;text-decoration:underline;font-weight:600;padding:12px 0}
 
 /* How it works */
 .txp .how{background:var(--soft)}

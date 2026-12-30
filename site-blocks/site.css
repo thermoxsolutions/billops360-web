@@ -14,6 +14,14 @@
 .tx-done{text-align:center;padding:24px 8px}
 .tx-mag{transition:transform .4s cubic-bezier(.2,.7,.2,1),background-color .2s,color .2s,border-color .2s}
 .tx-chat{position:fixed;right:18px;bottom:18px;z-index:1020;display:flex;align-items:center;justify-content:center;width:58px;height:58px;border-radius:50%;background:#1c9c50;color:#fff!important;font-size:1.9rem;box-shadow:0 6px 18px rgba(0,0,0,.28);text-decoration:none!important}
+/* WhatsApp, with the number written on it */
+.tx-wa{white-space:nowrap;display:inline-flex!important;align-items:center;justify-content:center;gap:10px;min-height:54px;padding:0 26px;border-radius:99px;background:#128c4b;color:#fff!important;font-weight:700;font-size:1.12rem;text-decoration:none!important;transition:background-color .2s}
+.tx-wa:hover{background:#0d7a40}.tx-wa:focus-visible{outline:3px solid #15110e;outline-offset:3px}
+.tx-wa .fa{font-size:1.6rem}
+#product_details .tx-wa{margin:14px 0 6px}
+header#top .btn.tx-top{background:#128c4b!important;border-color:#128c4b!important;color:#fff!important;display:inline-flex;align-items:center;gap:8px;font-weight:700;white-space:nowrap}
+header#top .btn.tx-top .fa{font-size:1.35rem}
+@media (max-width:767px){#product_details .tx-wa{width:100%}}
 @media (max-width:991px){
 .tx-enq{padding:18px}
 }

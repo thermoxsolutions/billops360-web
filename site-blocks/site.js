@@ -1,7 +1,7 @@
 (function(){
   if(window.self!==window.top)return;
   var CHAT='https://wa.me/917070372411?text=',SERVER='https://billops360.thermoxsolutions.workers.dev/';
-  function ready(){chat();form();magnet();}
+  function ready(){chat();order();form();magnet();}
 
   function chat(){
     if(/^\/(shop\/(cart|checkout|payment|address|confirm)|web|my)/.test(location.pathname))return;
@@ -11,6 +11,14 @@
     a.setAttribute('aria-label','Chat with ThermoX on WhatsApp');
     a.innerHTML='<i class="fa fa-whatsapp" aria-hidden="true"></i>';
     document.body.appendChild(a);
+  }
+
+  /* The number, where people look for it: beside Add to cart, and in the menu. */
+  function order(){
+    function dress(a,what,words){a.href=CHAT+encodeURIComponent(what);a.target='_blank';a.rel='noopener';a.innerHTML='<i class="fa fa-whatsapp" aria-hidden="true"></i><span></span>';a.lastChild.textContent=words;}
+    var buy=document.querySelector('#product_details #o_wsale_cta_wrapper'),name=document.querySelector('#product_details h1');
+    if(buy&&name){var a=document.createElement('a');a.className='tx-wa';dress(a,'Hello ThermoX, I want to know about: '+name.textContent.replace(/\s+/g,' ').trim(),'WhatsApp 70703 72411');buy.insertAdjacentElement('afterend',a);}
+    document.querySelectorAll('header#top a.btn[href$="/contactus"]').forEach(function(b){b.classList.add('tx-top');dress(b,'Hello ThermoX, I have a question.','70703 72411');b.setAttribute('aria-label','Message ThermoX on WhatsApp, 70703 72411');});
   }
 
   function form(){

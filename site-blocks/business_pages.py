@@ -162,16 +162,16 @@ OUT = [
     [('Printers and software', 'Both'), ('Printers', 'Printers'), ('Software', 'Software')], 'Hello ThermoX, I want to become a dealer. My shop is: ', 'Your shop'))]
 
 # The catalogue of each page, public attachments in Odoo. Made by catalogue/gen.py.
-CAT = {'restaurant': '4835/TX360-Software-for-Restaurants-Catalogue.pdf?unique=32343249', 'takeaway': '4835/TX360-Software-for-Restaurants-Catalogue.pdf?unique=32343249', 'shop': '4834/TX360-Software-for-Retail-Shops-Catalogue.pdf?unique=2747b2a0',
-       'parking': '4837/TX360-Software-for-Parking-Catalogue.pdf?unique=4dc8f665', 'bus': '4836/TX360-Software-for-Bus-Tickets-Catalogue.pdf?unique=f80c0d6e', 'hotel': '4838/ThermoX-Software-Made-for-You-Catalogue.pdf?unique=d3aa4cbd',
-       'school': '4838/ThermoX-Software-Made-for-You-Catalogue.pdf?unique=d3aa4cbd', 'dealer': '4839/ThermoX-Complete-Catalogue.pdf?unique=8442d7ae'}
+CAT = {'restaurant': '4849/TX360-Software-for-Restaurants-Catalogue.pdf?unique=5638b9db', 'takeaway': '4849/TX360-Software-for-Restaurants-Catalogue.pdf?unique=5638b9db', 'shop': '4848/TX360-Software-for-Retail-Shops-Catalogue.pdf?unique=f703ddad',
+       'parking': '4851/TX360-Software-for-Parking-Catalogue.pdf?unique=9108babb', 'bus': '4850/TX360-Software-for-Bus-Tickets-Catalogue.pdf?unique=1cd12f8f', 'hotel': '4852/ThermoX-Software-Made-for-You-Catalogue.pdf?unique=353d50c9',
+       'school': '4852/ThermoX-Software-Made-for-You-Catalogue.pdf?unique=353d50c9', 'dealer': '4853/ThermoX-Complete-Catalogue.pdf?unique=8dd2c3e9'}
 REAL = json.load(open(os.path.join(HERE, 'real.json')))   # written by real_scenes.py
 for p in OUT:
     key = 'website.' + p['url'].strip('/').replace('-', '_')
     p['key'] = key
     p['arch'] = f'<t t-name="{key}"><t t-call="website.layout"><link rel="stylesheet" href="{{{{css}}}}"/><div id="wrap" class="oe_structure oe_empty txp {p.pop("look")}">{esc(p.pop("body")).replace("&amp;quot;", "&quot;").replace("&amp;#x27;", "&#39;")}</div><script src="{{{{real}}}}" defer="defer"></script><script src="{{{{js}}}}" defer="defer"></script></t></t>'
     kind = re.search(r'data-scene="(\w+)"', p['arch']).group(1)
-    p['arch'] = p['arch'].replace('</small></p>', '</small></p><p class="cat"><a style="color:inherit;text-decoration:underline;font-weight:600;display:inline-block;padding:10px 0" href="/web/content/' + CAT[kind] + '" target="_blank" rel="noopener">Download the catalogue (PDF)</a></p>', 1)
+    p['arch'] = p['arch'].replace('</small></p>', '</small></p><p class="cat"><a class="tx-wa" href="' + esc(wa('Hello ThermoX, I want to know about: ' + p['name'])) + '" target="_blank" rel="noopener"><i class="fa fa-whatsapp" aria-hidden="true"></i><span>70703 72411</span></a><a class="pdf" href="/web/content/' + CAT[kind] + '" target="_blank" rel="noopener">Download the catalogue (PDF)</a></p>', 1)
     p['arch'] = re.sub(r'data-scene="(\w+)"', lambda m: m.group(0) + ' data-real="' + html.escape(json.dumps(REAL[m.group(1)], separators=(',', ':')), quote=True) + '"', p['arch'])
     minidom.parseString(p['arch'].encode())
     assert len(p['title']) < 66 and len(p['description']) < 170, (p['url'], len(p['title']), len(p['description']))
