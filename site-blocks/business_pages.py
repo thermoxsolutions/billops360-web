@@ -1,0 +1,141 @@
+"""One page for each kind of business, and the dealer page.
+
+Run python3 site-blocks/business_pages.py: it writes business_pages.json, a list of
+{url, name, title, description, arch}. Each goes into Odoo as a website page. The
+enquiry form is the one from the home page; site.js runs it on every page."""
+import json, os, urllib.parse
+from xml.dom import minidom
+HERE = os.path.dirname(os.path.abspath(__file__))
+DEMO = 'https://tx360.thermoxsolutions.in/demo/'
+IMG = {k: '/web/image/' + v for k, v in {
+    'shop': '4716-2c4c856f/txb-shop.webp', 'restaurant': '4717-82845a88/txb-restaurant.webp',
+    'takeaway': '4718-5b39ebc1/txb-takeaway.webp', 'parking': '4719-a460e02d/txb-parking.webp',
+    'bus': '4720-0e367ba1/txb-bus.webp', 'hotel': '4721-6d1a51d4/txb-hotel.webp',
+    'school': '4724-9795b8d4/txb-school-2.webp', 'machines': '4657-89a49e24/tx-door-hardware.webp',
+    's-shop': '4660-02c5498e/tx-tab-shop.webp', 's-restaurant': '4661-2355fb8a/tx-tab-restaurant.webp',
+    's-parking': '4662-fdde1d58/tx-tab-parking.webp', 's-reports': '4663-1322a3aa/tx-tab-reports.webp'}.items()}
+PRINTERS = {
+    'TX103': ('Portable printer TX103', '₹2,499', '₹5,999', '/shop/portable-bluetooth-printer-2-inch-58mm-tx103-85'),
+    'TX102': ('2 inch printer TX102', '₹2,999', '₹6,499', '/shop/thermal-printer-2-inch-58mm-tx102-84'),
+    'TX101': ('3 inch printer TX101', '₹6,999', '₹10,499', '/shop/thermal-printer-3-inch-80mm-tx101-2')}
+NAMES = ['Shop and kirana', 'Restaurant and cafe', 'Takeaway and delivery', 'Parking', 'Bus ticketing', 'Hotel rooms', 'School ERP', 'Another business']
+
+def wa(text): return 'https://wa.me/917070372411?text=' + urllib.parse.quote(text)
+def esc(t): return t.replace('&', '&amp;')
+def sec(snippet, name, cls, inner, anchor=''):
+    a = f' id="{anchor}" data-anchor="true"' if anchor else ''
+    return f'<section class="{snippet} {cls} o_colored_level" data-snippet="{snippet}" data-name="{name}"{a}><div class="container">{inner}</div></section>'
+
+def hero(h1, lead, img, alt, demo, note, ask='Get a price'):
+    first = f'<a href="{DEMO}" target="_blank" class="btn btn-primary btn-lg mb-2">Try the demo</a> ' if demo else ''
+    cls = 'btn-outline-primary' if demo else 'btn-primary'
+    return sec('s_text_image', 'Text - Image', 'pt32 pb40 o_cc o_cc1', f'''<div class="row align-items-center g-4 g-lg-5"><div class="col-lg-6 o_colored_level pt0 pb0"><h1 class="display-4-fs mb-3"><strong>{h1}</strong></h1><p class="lead mb-4">{lead}</p><p class="d-grid d-sm-block mb-2">{first}<a href="#enquiry" class="btn {cls} btn-lg mb-2">{ask}</a></p><p class="mb-0"><small>{note}</small></p></div><div class="col-lg-6 o_colored_level pt0 pb0"><img src="{IMG[img]}" class="img img-fluid d-block w-100" style="aspect-ratio:3/2;object-fit:{'contain' if img == 'machines' else 'cover'};border-radius:18px !important" alt="{alt}" loading="eager"/></div></div>''')
+
+def steps(title, items):
+    cols = ''.join(f'<div class="col-lg-4 o_colored_level pt0 pb0"><p class="h2-fs mb-1 text-o-color-1"><strong>{i}</strong></p><h3 class="h4-fs mb-1"><strong>{h}</strong></h3><p class="mb-0">{p}</p></div>' for i, (h, p) in enumerate(items, 1))
+    return sec('s_three_columns', 'Columns', 'pt40 pb40 o_cc o_cc2', f'<h2 class="mb-4"><strong>{title}</strong></h2><div class="row g-4">{cols}</div>')
+
+def does(title, items, shot=None, alt=''):
+    li = ''.join(f'<li>{x}</li>' for x in items)
+    if not shot:
+        half = (len(items) + 1) // 2
+        cols = ''.join(f'<div class="col-lg-6 o_colored_level pt0 pb0"><ul class="tx-ticks mb-0">{"".join(f"<li>{x}</li>" for x in part)}</ul></div>' for part in (items[:half], items[half:]))
+        return sec('s_text_block', 'Text', 'pt40 pb40 o_cc o_cc1', f'<h2 class="mb-3"><strong>{title}</strong></h2><div class="row gx-lg-5">{cols}</div>')
+    return sec('s_text_image', 'Text - Image', 'pt40 pb40 o_cc o_cc1', f'<div class="row align-items-center g-4 g-lg-5"><div class="col-lg-7 o_colored_level pt0 pb0"><h2 class="mb-3"><strong>{title}</strong></h2><ul class="tx-ticks mb-0">{li}</ul></div><div class="col-lg-5 o_colored_level pt0 pb0"><img src="{IMG[shot]}" class="img img-fluid d-block mx-auto" style="max-width:420px;width:100%" alt="{alt}" loading="lazy"/></div></div>')
+
+def price(model, why):
+    name, alone, both, url = PRINTERS[model]
+    row = lambda n, x, p, u, b: f'<div class="row mx-0 align-items-center tx-setrow"><div class="col-7 col-sm-6 px-0"><p class="mb-0"><strong>{n}</strong><small class="d-block">{x}</small></p></div><div class="col-5 col-sm-3 px-0 text-end text-sm-start"><p class="h4-fs mb-0"><strong>{p}</strong></p></div><div class="col-12 col-sm-3 px-0 pt-2 pt-sm-0 text-sm-end"><a href="{u}" class="btn btn-primary">{b}</a></div></div>'
+    return sec('s_text_block', 'Text', 'pt40 pb40 o_cc o_cc5', f'<h2 class="mb-2"><strong>What it costs</strong></h2><p class="lead mb-3">{why}</p>'
+        + row('Printer and software', f'{name} with TX360 for 2 years', both, url + '#attribute_values=2', 'Buy the set')
+        + row('Software only', 'TX360 for 1 year, every feature', '₹1,999', '/shop/tx360-billing-software-1-year-81', 'Buy software')
+        + row('Printer only', name, alone, url, 'Buy printer')
+        + '<p class="mt-3 mb-0"><small>GST included. <a href="/#plans">See monthly and lifetime plans</a></small></p>', 'price')
+
+def faq(items, title='Before you buy'):
+    cols = ''.join(f'<div class="col-lg-6 o_colored_level pt0 pb0"><h3 class="h5-fs mb-1"><strong>{q}</strong></h3><p class="mb-0">{a}</p></div>' for q, a in items)
+    return sec('s_text_block', 'Text', 'pt40 pb40 o_cc o_cc1', f'<h2 class="mb-4"><strong>{title}</strong></h2><div class="row g-4">{cols}</div>')
+
+def form(title, lead, options, chosen, needs, chat, who='Your business'):
+    opts = ''.join(f'<option value="{v}"{" selected=" + chr(34) + "selected" + chr(34) if v == chosen else ""}>{t}</option>' for v, t in options)
+    radios = ''.join(f'<label class="tx-opt"><input type="radio" name="need" value="{v}"{" checked=" + chr(34) + "checked" + chr(34) if i == 0 else ""}/><span>{t}</span></label>' for i, (v, t) in enumerate(needs))
+    return sec('s_text_block', 'Enquiry', 'pt48 pb48 o_cc o_cc2', f'''<div class="row align-items-center g-4 g-lg-5"><div class="col-lg-6 o_colored_level pt0 pb0"><h2 class="mb-2"><strong>{title}</strong></h2><p class="lead mb-3">{lead}</p><p class="mb-1">Rather talk now?</p><p class="mb-0"><a href="{wa(chat)}" target="_blank" class="btn btn-outline-primary mb-1 me-1">WhatsApp us</a><a href="tel:+919934408002" class="btn btn-outline-primary mb-1">Call us</a></p></div><div class="col-lg-6 o_colored_level pt0 pb0"><form class="tx-enq o_not_editable" novalidate="novalidate"><label for="tx_mobile">Your mobile number</label><input id="tx_mobile" name="mobile" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="98765 43210" maxlength="16"/><label for="tx_biz">{who}</label><select id="tx_biz" name="biz">{opts}</select><fieldset><legend>What do you need?</legend>{radios}</fieldset><p class="tx-msg" role="alert"></p><button type="submit" class="btn btn-primary btn-lg w-100">Ask for a call</button><p class="mt-2 mb-0"><small>We use your number only to talk to you about this.</small></p></form></div></div>''', 'enquiry')
+
+NEEDS = [('Printer and software', 'Both'), ('Printer only', 'Printer'), ('Software only', 'Software')]
+PAGES = [('/restaurant-billing-software', 'Restaurant'), ('/kirana-shop-billing-software', 'Shop and kirana'), ('/takeaway-delivery-billing-software', 'Takeaway and delivery'),
+         ('/parking-ticket-software', 'Parking'), ('/bus-ticket-software', 'Bus ticketing'), ('/hotel-software', 'Hotel'), ('/school-erp-software', 'School')]
+def others(url):
+    links = ''.join(f'<a href="{u}" class="btn btn-outline-primary mb-2 me-2">{n}</a>' for u, n in PAGES if u != url)
+    return sec('s_text_block', 'Text', 'pt32 pb32 o_cc o_cc1', f'<h2 class="h4-fs mb-3"><strong>Another kind of business?</strong></h2><p class="mb-0">{links}</p>')
+
+TRY = 'Free for 7 days. Works on your phone, tablet or computer.'
+OFFLINE = ('Does it work without internet?', 'Yes. You can keep billing when the internet drops. The bills are saved online when it comes back.')
+START = ('How do I get the software?', 'After you pay, our team sets up your account and sends you the login. Nothing is shipped for software.')
+SEND = ('When will the printer reach me?', 'We pack it in 1 to 2 working days. Delivery takes 3 to 7 working days anywhere in India.')
+
+def ready(url, name, title, desc, h1, lead, img, alt, st, dtitle, ditems, shot, salt, model, why, qs, biz):
+    return dict(url=url, name=name, title=title, description=desc, body=hero(h1, lead, img, alt, True, TRY) + steps(*st) + does(dtitle, ditems, shot, salt)
+        + price(model, why) + faq(qs) + form('Get a price on a call', 'Leave your number. We tell you which printer and plan fit your work, and what they cost.',
+        [(n, n) for n in NAMES], biz, NEEDS, f'Hello ThermoX, please tell me the price. My business is: {biz}') + others(url))
+
+def made(url, name, title, desc, h1, lead, img, alt, items, qs, biz):
+    return dict(url=url, name=name, title=title, description=desc, body=hero(h1, lead, img, alt, False, 'Made to order. You tell us what you need and we give you a price first.', 'Talk to us')
+        + does('What it can have', items) + steps('How we make it', [('You tell us how you work', 'We call you and write down what you do on paper today.'), ('We give you a plan and a price', 'You see what will be made, how long it takes and what it costs.'), ('We make it and set it up', 'It runs on your phone and computer, and prints on a bill printer.')])
+        + faq(qs) + form('Tell us what you need', 'Leave your number. We call you, listen and give you a price. There is no charge for this.', [(n, n) for n in NAMES], biz,
+        [('Software only', 'Software'), ('Printer and software', 'Both')], f'Hello ThermoX, I want software for: {biz}') + others(url))
+
+OUT = [
+ ready('/restaurant-billing-software', 'Restaurant billing software', 'Restaurant Billing Software with KOT and Printer | ThermoX', 'Restaurant billing software with tables, KOT to the kitchen, split bills and GST. Works on phone and computer. Free for 7 days. Set with 3 inch printer ₹10,499.',
+  'Restaurant billing software', 'The waiter takes the order on a phone. The kitchen gets it at once. The bill is ready when the guest is.', 'restaurant', 'Restaurant cashier making a bill on a touch screen',
+  ('One order, from the table to the bill', [('Take the order', 'Open the table on a phone and tap the dishes.'), ('Send it to the kitchen', 'The KOT prints in the kitchen, or shows on a kitchen screen.'), ('Make the bill', 'All the orders of that table are already on it. Take cash, UPI or card.')]),
+  'What you can do', ['See which tables are free, seated or waiting for a bill', 'Print each KOT on the kitchen’s own printer', 'Split the bill when friends pay separately', 'Give each waiter a PIN to sign in', 'Bill dine-in, takeaway and delivery in one place', 'See the day’s sales and GST in one report'],
+  's-restaurant', 'TX360 tables and kitchen display on two phones', 'TX101', 'The 3 inch printer is fast and cuts its own paper, so it suits a busy counter.',
+  [('Can the kitchen have its own printer?', 'Yes. Bills print at the counter and KOTs print in the kitchen.'), OFFLINE, START, SEND], 'Restaurant and cafe'),
+ ready('/kirana-shop-billing-software', 'Kirana and shop billing software', 'Kirana Shop Billing Software and Bill Printer | ThermoX', 'Billing software for kirana, grocery, medical and retail shops. Barcode, stock, khata and GST bills. Free for 7 days. Set with bill printer ₹6,499.',
+  'Billing software for kirana and retail shops', 'Scan, bill and print. Your stock and khata stay right without a register.', 'shop', 'Kirana shop owner scanning an item at the counter',
+  ('A sale takes three taps', [('Add the items', 'Scan the barcode with a scanner or your phone, or pick from the list.'), ('Take the money', 'Cash, UPI, card or khata. The UPI code shows the exact amount.'), ('Give the bill', 'Print it, or send it on WhatsApp.')]),
+  'What you can do', ['Stock goes down with every sale', 'Get a warning when an item is running low', 'Keep batch number and expiry date', 'Keep khata for customers who pay later', 'Take back an item and fix the stock', 'See sales, profit and GST reports'],
+  's-shop', 'TX360 billing and payment on two phones', 'TX102', 'The 2 inch printer is small, prints without ink and suits most shop counters.',
+  [('Do I need a computer?', 'No. A phone and a Bluetooth printer are enough.'), ('Do I need a barcode scanner?', 'No. Your phone camera can scan. A scanner is quicker when you have many customers.'), OFFLINE, SEND], 'Shop and kirana'),
+ ready('/takeaway-delivery-billing-software', 'Takeaway and delivery billing software', 'Takeaway and Home Delivery Billing Software | ThermoX', 'Software for takeaway counters, cloud kitchens and home delivery. Token numbers, riders, delivery charges and KOT. Free for 7 days.',
+  'Takeaway and delivery billing software', 'Every order has a number and a rider, so nothing is missed when it gets busy.', 'takeaway', 'Takeaway counter handing over an order',
+  ('From the call to the door', [('Take the order', 'Write the name, number and address with the order.'), ('Cook and pack', 'The kitchen gets a KOT with the token number.'), ('Send it out', 'Choose the rider and see which orders are still on the way.')]),
+  'What you can do', ['Give a token number to each order', 'Choose the rider for each delivery', 'Add a delivery charge to the bill', 'Cancel an order and keep the reason', 'See the list of deliveries for any day', 'Take cash, UPI or card'],
+  's-restaurant', 'TX360 orders and kitchen display on two phones', 'TX101', 'The 3 inch printer is fast and cuts its own paper, so it suits a busy counter.',
+  [('Can I also bill tables with it?', 'Yes. Dine-in, takeaway and delivery are in the same app.'), OFFLINE, START, SEND], 'Takeaway and delivery'),
+ ready('/parking-ticket-software', 'Parking ticket software', 'Parking Ticket Machine and Software in India | ThermoX', 'Parking software with a portable ticket printer. Entry slip, hourly charge, monthly passes and collection report. Free for 7 days. Set ₹5,999.',
+  'Parking ticket software and printer', 'Print a slip at the gate from your phone. The charge is worked out for you at the exit.', 'parking', 'Parking attendant giving a slip to a driver',
+  ('At the gate', [('Vehicle comes in', 'Type the number, choose car or bike, and print the slip.'), ('Vehicle is parked', 'You always see how many are inside and since when.'), ('Vehicle goes out', 'Find the vehicle, take the amount shown and let it go.')]),
+  'What you can do', ['Set hourly rates for each kind of vehicle', 'See every vehicle that is inside now', 'Sell monthly passes', 'See which slots are free', 'Hand over the gate at the end of a shift', 'See the day’s collection'],
+  's-parking', 'TX360 list of parked vehicles and dashboard on two phones', 'TX103', 'The portable printer runs on a battery, so the attendant can carry it.',
+  [('Do I need a barrier or a big machine?', 'No. A phone and the portable printer are enough to start.'), ('Can two people work at two gates?', 'Yes. Each person signs in on their own phone and both see the same vehicles.'), OFFLINE, SEND], 'Parking'),
+ ready('/bus-ticket-software', 'Bus ticket software', 'Bus Ticket Machine and Software in India | ThermoX', 'Bus ticket software with a portable printer. Routes, stops, fares, seats and the day’s collection. Free for 7 days. Set ₹5,999.',
+  'Bus ticket software and printer', 'The conductor makes and prints the ticket on a phone. You see the collection of each trip.', 'bus', 'Bus conductor printing a ticket for a passenger',
+  ('A ticket in the bus', [('Set the route once', 'Your own stops and the fare between them.'), ('Give the ticket', 'Choose where the passenger gets on and off, pick a seat and print.'), ('Close the trip', 'The tickets and the money of that trip are added up.')]),
+  'What you can do', ['Keep your buses, routes, stops and fares', 'See which seats are taken', 'See the passenger list of a trip', 'Cancel a ticket', 'See the collection of each trip', 'Take cash or UPI'],
+  's-reports', 'TX360 dashboard and sales report on two phones', 'TX103', 'The portable printer runs on a battery, so the conductor can carry it.',
+  [('Does it work where there is no network?', 'Call us about your route. We will tell you what works without a network and what does not.'), ('Can I use it for more than one bus?', 'Yes. Add all your buses and give each conductor a sign-in.'), START, SEND], 'Bus ticketing'),
+ made('/hotel-software', 'Hotel software', 'Hotel Software Made for Your Hotel or Lodge | ThermoX', 'Hotel software made to order for small hotels, lodges and guest houses. Room booking, check-in, check-out and one bill. Talk to us for a price.',
+  'Hotel software, made for the way you work', 'For small hotels, lodges and guest houses that keep bookings in a register today.', 'hotel', 'Hotel reception with a guest checking in',
+  ['Room booking', 'Check-in and check-out', 'Which rooms are free today', 'Guest details', 'One bill for the whole stay', 'GST bill and daily report'],
+  [('Is it ready now?', 'No. We make it for you after we know what you need. That is why we talk first.'), ('My hotel has a restaurant. What about that?', 'Our <a href="/restaurant-billing-software">restaurant billing software</a> is ready. You can start with it today.')], 'Hotel rooms'),
+ made('/school-erp-software', 'School ERP software', 'School ERP Software Made for Your School | ThermoX', 'School software made to order. Admissions, fees with printed receipts, attendance and reports. Talk to us for a price.',
+  'School software, made for the way you work', 'For schools and coaching centres that keep fees and attendance in registers today.', 'school', 'School office staff at a computer',
+  ['Admissions and student records', 'Fees and dues', 'Printed fee receipts', 'Attendance', 'Classes and sections', 'Daily collection report'],
+  [('Is it ready now?', 'No. We make it for you after we know what you need. That is why we talk first.'), ('Can receipts print on a small printer?', 'Yes. They can print on a 2 inch or 3 inch bill printer, or on A4 paper.')], 'School ERP'),
+ dict(url='/dealer', name='Become a dealer', title='Become a Dealer: Bill Printers and Billing Software | ThermoX', description='Sell ThermoX bill printers, TX360 billing software and WeP billing machine spares from your shop. Ask for dealer rates.',
+  body=hero('Sell our printers and software from your shop', 'For computer shops, CCTV and POS dealers, and anyone who already serves shops and restaurants.', 'machines', 'Cash drawer, bill printer and barcode scanner', False, 'You get dealer rates on a call.', 'Ask for dealer rates')
+  + does('What you can sell', ['Bill printers, 2 inch and 3 inch', 'Barcode scanners and cash drawers', 'TX360 billing software for shops, restaurants, parking and buses', 'Printer and software sets', 'Thermal paper rolls', 'Spare parts for WeP billing machines'])
+  + steps('How it works', [('Leave your number', 'Tell us what kind of shop you have.'), ('We call you with the rates', 'You hear the dealer price, how payment works and how we send goods.'), ('You sell, we help', 'We set up the software for your customer and help when there is a question.')])
+  + faq([('What do I show my customer?', f'Open the <a href="{DEMO}" target="_blank">live demo</a> on your phone. Make a sample bill with your customer and show how it prints.'), ('Do I need to know software?', 'No. We do the setup with your customer on a call.')], 'Common questions')
+  + form('Ask for dealer rates', 'Leave your number and we will call you.', [('Dealer - Computer shop', 'Computer shop'), ('Dealer - CCTV or POS', 'CCTV or POS dealer'), ('Dealer - Stationery or mobile shop', 'Stationery or mobile shop'), ('Dealer - Other', 'Something else')], None,
+    [('Printers and software', 'Both'), ('Printers', 'Printers'), ('Software', 'Software')], 'Hello ThermoX, I want to become a dealer. My shop is: ', 'Your shop'))]
+
+for p in OUT:
+    key = 'website.' + p['url'].strip('/').replace('-', '_')
+    p['key'] = key
+    p['arch'] = f'<t t-name="{key}"><t t-call="website.layout"><div id="wrap" class="oe_structure oe_empty">{esc(p.pop("body"))}</div></t></t>'
+    minidom.parseString(p['arch'].encode())
+    assert len(p['title']) < 66 and len(p['description']) < 170, (p['url'], len(p['title']), len(p['description']))
+json.dump(OUT, open(os.path.join(HERE, 'business_pages.json'), 'w'), ensure_ascii=False)
+print(len(OUT), os.path.getsize(os.path.join(HERE, 'business_pages.json')))

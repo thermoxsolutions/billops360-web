@@ -37,3 +37,4 @@ package-lock.json
 *.jks.base64
 keystore.properties
 site/dist/
+business_pages.json

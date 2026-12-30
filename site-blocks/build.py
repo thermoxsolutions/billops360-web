@@ -16,6 +16,11 @@ and the script (site.js: enquiry form, WhatsApp button, small button movement) s
 Odoo under Website, Settings, Custom code, head, below the older lines. Enquiries go
 to the TX360 worker and show in Admin, Demo leads. The page as it was before is kept
 in Odoo as the view "Home backup 30 Dec 2026 (photo grid, long page)".
+
+The same day business_pages.py added a page for each kind of business and /dealer.
+Each business on the home page links to its own page. Cash on delivery is hidden at
+checkout when the cart holds a software plan: Odoo view "Software: no cash on
+delivery" (website_sale.tx_no_cod_software). Delivery is 3 to 7 working days on every page.
 """
 import json, os, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))
