@@ -4757,10 +4757,22 @@ function dashboardMore_(ctx, range, bills, billItems, billIds, products, custome
 
   /* ---- who bought ---- */
   var buyers = {}, staff = {}, walkIns = 0, done = [], newBills = 0, repeatBills = 0;
+  /* Bills by weekday and hour, Monday first. It takes a week for the days
+     to be worth comparing. */
+  var rush = null;
+  if (daysBetweenStr_(range.from, range.to) >= 6) {
+    rush = [];
+    for (i = 0; i < 7; i++) { rush.push([]); for (var hr = 0; hr < 24; hr++) rush[i].push(0); }
+  }
   for (i = 0; i < bills.length; i++) {
     var b = bills[i];
     if (!billIds[str_(b.bill_id)]) continue;
     done.push(b);
+    if (rush) {
+      var hh = parseInt(str_(b.bill_time).slice(0, 2), 10);
+      var wd = new Date(str_(b.bill_date).slice(0, 10) + 'T00:00:00Z').getUTCDay();
+      if (hh >= 0 && hh <= 23 && wd >= 0) rush[(wd + 6) % 7][hh]++;
+    }
     var cid = str_(b.customer_id);
     if (!cid) walkIns++;
     else {
@@ -4774,6 +4786,8 @@ function dashboardMore_(ctx, range, bills, billItems, billIds, products, custome
     staff[who].net = round2_(staff[who].net + num_(b.net_amount));
   }
   var fresh = 0, back = 0, debtors = [], khataDue = 0, owing = 0;
+  /* What is owed, by the days since each customer's last bill. */
+  var age = { week: 0, month: 0, two: 0, older: 0 }, oldest = 0;
   for (i = 0; i < customers.length; i++) {
     var c = customers[i];
     if (buyers[str_(c.customer_id)]) {
@@ -4785,6 +4799,11 @@ function dashboardMore_(ctx, range, bills, billItems, billIds, products, custome
     if (num_(c.balance_due) > 0) {
       owing++;
       khataDue = round2_(khataDue + num_(c.balance_due));
+      var last = str_(c.last_bill_at).substring(0, 10) || str_(c.created_at).substring(0, 10);
+      var old = last ? Math.max(0, daysBetweenStr_(last, todayStr_(ctx.now))) : 0;
+      var slot = old <= 7 ? 'week' : (old <= 30 ? 'month' : (old <= 60 ? 'two' : 'older'));
+      age[slot] = round2_(age[slot] + num_(c.balance_due));
+      if (old > oldest) oldest = old;
       debtors.push({ customer_id: str_(c.customer_id), name: str_(c.name),
                      balance: num_(c.balance_due), last_bill_at: str_(c.last_bill_at) });
     }
@@ -4852,6 +4871,7 @@ function dashboardMore_(ctx, range, bills, billItems, billIds, products, custome
     stock: { items: active, low_count: low.length, out_count: out, low: low.slice(0, 6),
              expiring_count: expiring.length, expiring: expiring.slice(0, 6) },
     recent_bills: latest,
+    rush: rush,
     books: null
   };
   if (!seesBooks_(ctx.session)) return more;
@@ -4891,6 +4911,7 @@ function dashboardMore_(ctx, range, bills, billItems, billIds, products, custome
     profit: profit,
     purchases: { value: bought, entries: entries },
     khata_due: khataDue, khata_customers: owing, debtors: debtors.slice(0, 5),
+    khata_age: age, khata_oldest_days: oldest,
     supplier_due: supplierDue, creditors: creditors.slice(0, 5),
     stock_value: stockValue, drawer: drawer, staff: topOf_(staff, 'net', 6)
   };

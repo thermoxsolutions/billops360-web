@@ -21,7 +21,9 @@ import {
 } from './core.js';
 import { icon } from './icons.js';
 import { drawChart } from './charts.js';
-import { sparkline, hourBars, columnChart, propBars, trendChart, splitBar, deltaOf, deltaChip } from './spark.js';
+import {
+  sparkline, hourBars, columnChart, propBars, trendChart, splitBar, ringChart, rushGrid, stepBars, deltaOf, deltaChip
+} from './spark.js';
 import { outputButtons, offerOutputs } from './outputs.js';
 import { fromNode, leadColumn } from './papers.js';
 
@@ -128,42 +130,20 @@ async function renderDashboard(mount, params, ctx) {
     stamp.textContent = data.server_time
       ? tr('Updated {t}', { t: String(data.server_time).slice(11, 16) }) : '';
 
-    /* ---- what needs attention, before anything else ---- */
-    const notes = [];
-    const stockLow = Number(alerts.low_stock) || 0;
-    if (stockLow) {
-      notes.push(noteRow('box', 'warn', Number(stock.out_count)
-        ? tr('{n} products are low, {o} of them finished', { n: stockLow, o: stock.out_count })
-        : tr('{n} products are low on stock', { n: stockLow }),
-        tr('View'), () => go('PRODUCTS', { tab: 'lowstock' })));
-    }
-    if (Number(stock.expiring_count)) {
-      notes.push(noteRow('clock', 'warn',
-        tr('{n} products expire within 30 days', { n: stock.expiring_count }),
-        tr('View'), () => go('PRODUCTS', { tab: 'lowstock' })));
-    }
-    if (Number(alerts.khata_due)) {
-      notes.push(noteRow('people', 'info',
-        tr('{amt} is owed on khata', { amt: money(alerts.khata_due) }),
-        tr('Collect'), () => go('CUSTOMERS', { dues: '1' })));
-    }
-    if (notes.length) body.appendChild(el('div', { class: 'notes' }, notes));
-
-    /* ---- the headline, and the figures that qualify it ---- */
+    /* ---- the five figures looked at first ---- */
     const days = data.revenue_trend || [];
     const trend = (days.length > 1 ? days : (data.lead_up || []).slice(-7)).map((p) => Number(p.net) || 0);
-    const minis = [
-      miniStat(tr('Bills'), String(t.bills || 0), deltaOf(t.bills, cmp.bills), against),
-      miniStat(tr('Average bill'), money(t.average), deltaOf(t.average, cmp.average), against),
-      books ? miniStat(tr('Profit'), money(books.profit.net_profit), null, against, false,
-                       tr('after expenses')) : null,
-      books ? miniStat(tr('Expenses'), money(books.profit.expenses), null, against) : null,
-      books ? miniStat(tr('Purchases'), money(books.purchases.value), null, against) : null,
-      miniStat(tr('GST payable'), money(t.gst_liability), deltaOf(t.gst_liability, cmp.gst_liability), against),
-      miniStat(tr('Discount given'), money(t.discount), deltaOf(t.discount, cmp.discount), against, true),
-      miniStat(tr('Returns'), money(t.returns), deltaOf(t.returns, cmp.returns), against, true),
-      miniStat(tr('Void bills'), String(t.voids || 0), deltaOf(t.voids, cmp.voids), against, true)
-    ].filter(Boolean);
+    const cards = [
+      card(1, tr('Bills'), String(t.bills || 0), deltaChip(deltaOf(t.bills, cmp.bills), '')),
+      card(2, tr('Average bill'), money(t.average), deltaChip(deltaOf(t.average, cmp.average), '')),
+      books ? card(3, tr('Profit'), money(books.profit.net_profit), word(tr('after expenses')),
+                   () => go('REPORTS', { report: 'report_profit_loss' }))
+            : card(3, tr('GST payable'), money(t.gst_liability), deltaChip(deltaOf(t.gst_liability, cmp.gst_liability), '')),
+      books ? card(4, tr('To collect'), money(books.khata_due),
+                   word(tr('{n} customers on khata', { n: books.khata_customers || 0 })),
+                   () => go('CUSTOMERS', { dues: '1' }))
+            : card(4, tr('Discount given'), money(t.discount), deltaChip(deltaOf(t.discount, cmp.discount), '', true))
+    ];
     body.appendChild(el('div', { class: 'hero' }, [
       el('div', { class: 'hero__main' }, [
         el('p', { class: 'hero__label', text: tr('Net sale') }),
@@ -171,12 +151,9 @@ async function renderDashboard(mount, params, ctx) {
         el('div', { class: 'hero__delta' },
            [deltaChip(deltaOf(t.net, cmp.net), against)].filter(Boolean)),
         trend.length > 1 ? el('div', { class: 'hero__spark' },
-                              [sparkline(trend, { label: tr('Net sale') })]) : null,
-        el('p', { class: 'hero__foot',
-                  text: tr('{n} bills · average {a}',
-                           { n: t.bills || 0, a: money(t.average) }) })
+                              [sparkline(trend, { label: tr('Net sale') })]) : null
       ]),
-      el('div', { class: 'hero__side' }, minis)
+      el('div', { class: 'cards' }, cards)
     ]));
 
     /* ---- what is happening on the floor this minute ---- */
@@ -191,53 +168,24 @@ async function renderDashboard(mount, params, ctx) {
       ? days.map((d, i) => ({ label: short(d.date), tip: fmtDate(d.date), value: d.net,
                               before: was[i] ? was[i].net : null }))
       : (data.lead_up || []).map((d) => ({ label: short(d.date), tip: fmtDate(d.date), value: d.net }));
-    if (series.length > 1) {
-      body.appendChild(panel(wide ? tr('Sales day by day') : tr('Last 14 days'),
-        trendChart(series, { label: tr('Sales day by day'), now: tr('This period'),
-                             before: tr('The period before'), empty: tr('No bills in this period yet.') }),
-        more_(tr('Every day'), () => go('REPORTS', { report: 'report_sales_by_day' }))));
-    }
-
-    /* ---- how the day was shaped, and how it was paid for ---- */
     const mix = data.payment_mix || {};
     row([
-      panel(tr('Sales by hour'), hourBars(data.hourly_sales, { empty: tr('No bills in this period yet.') })),
-      panel(tr('How it was paid'), propBars([
+      series.length > 1 ? panel(wide ? tr('Sales day by day') : tr('Last 14 days'),
+        trendChart(series, { label: tr('Sales day by day'), now: tr('This period'),
+                             before: tr('The period before'), empty: tr('No bills in this period yet.'), height: 256 }),
+        more_(tr('Every day'), () => go('REPORTS', { report: 'report_sales_by_day' }))) : null,
+      panel(tr('How it was paid'), ringChart([
         { label: tr('Cash'), value: mix.cash },
         { label: tr('UPI'), value: mix.upi },
         { label: tr('Card'), value: mix.card },
         { label: tr('Khata'), value: mix.credit }
-      ], { empty: tr('No payments in this period yet.') }))
-    ]);
+      ], { label: tr('How it was paid'), empty: tr('No payments in this period yet.') }))
+    ], 'wide');
 
-    /* ---- earned, and owed ---- */
-    if (books) {
-      const p = books.profit;
-      row([
-        panel(tr('Profit and loss'), el('div', {}, [
-          sums([
-            [tr('Sales without tax'), p.sales],
-            [tr('Cost of goods sold'), -p.cogs],
-            [tr('Gross profit'), p.gross_profit, 'sub'],
-            [tr('Expenses'), -p.expenses],
-            [tr('Net profit'), p.net_profit, 'total']
-          ]),
-          Number(p.unknown_cost_lines) ? el('p', { class: 'faint dash__hint',
-            text: tr('{n} sold items have no purchase price, so the real profit is lower. Add it in Products.',
-                     { n: p.unknown_cost_lines }) }) : null
-        ].filter(Boolean)), more_(tr('Full report'), () => go('REPORTS', { report: 'report_profit_loss' }))),
-        panel(tr('Money owed'), el('div', { class: 'owedpair' }, [
-          owed(tr('To collect'), money(books.khata_due),
-            tr('{n} customers on khata', { n: books.khata_customers || 0 }), books.debtors,
-            tr('Nobody owes you anything.'), () => go('CUSTOMERS', { dues: '1' })),
-          owed(tr('To pay'), money(books.supplier_due), tr('to suppliers'), books.creditors,
-            tr('Nothing is owed to a supplier.'),
-            can('suppliers_list') ? () => go('PRODUCTS', { tab: 'suppliers' }) : null)
-        ]))
-      ]);
-    }
+    /* ---- what the owner would ask about ---- */
+    body.appendChild(health(t, cmp, alerts, stock, books));
 
-    /* ---- what sold ---- */
+    /* ---- what kind of sale it was ---- */
     const src = data.by_source || {};
     const ot = data.order_types || {};
     const otRows = Object.keys(ot).map((k) => ({
@@ -250,6 +198,68 @@ async function renderDashboard(mount, params, ctx) {
     const plain = round2((Number(t.billed) || 0) - typed - (Number(src.PARKING) || 0));
     if (otRows.length && plain > 0) otRows.unshift({ label: tr('Counter'), value: plain });
     if (otRows.length && Number(src.PARKING) > 0) otRows.push({ label: tr('Parking'), value: src.PARKING });
+    /* Order type is the finer cut and the one a restaurant actually
+       runs on; the counter split is shown when there is no order type
+       to show, so the panel is never empty for a shop with one counter. */
+    const types = panel(otRows.length ? tr('Dine-in, takeaway, delivery') : tr('Where it came from'),
+        propBars(otRows.length ? otRows : [
+          { label: tr('Counter'), value: src.RETAIL },
+          { label: tr('Restaurant'), value: src.DINING },
+          { label: tr('Parking'), value: src.PARKING }
+        ], { empty: tr('No sales in this period yet.'), kinds: true }));
+
+    /* ---- when it is busy, and who is selling ---- */
+    const staff = (books && books.staff) || [];
+    /* One person selling everything is no comparison. */
+    const crew = staff.length > 1;
+    row([
+      more.rush ? panel(tr('When the shop is busy'), rushGrid(more.rush, { empty: tr('No bills in this period yet.') }))
+        : panel(tr('Sales by hour'), hourBars(data.hourly_sales, { empty: tr('No bills in this period yet.') })),
+      crew ? panel(tr('Staff'), staffTable(staff),
+        more_(tr('Full report'), () => go('REPORTS', { report: 'report_staff_sales' }))) : types
+    ]);
+
+    /* ---- earned, and owed ---- */
+    if (books) {
+      const p = books.profit;
+      row([
+        panel(tr('Profit and loss'), el('div', {}, [
+          Number(p.net_profit) > 0 ? el('div', { class: 'went' }, [splitBar([
+            { label: tr('Cost of goods sold'), value: p.cogs },
+            { label: tr('Expenses'), value: p.expenses },
+            { label: tr('Net profit'), value: p.net_profit }
+          ], { format: money, kinds: true })]) : null,
+          sums([
+            [tr('Sales without tax'), p.sales],
+            [tr('Cost of goods sold'), -p.cogs],
+            [tr('Gross profit'), p.gross_profit, 'sub'],
+            [tr('Expenses'), -p.expenses],
+            [tr('Net profit'), p.net_profit, 'total']
+          ]),
+          Number(p.unknown_cost_lines) ? el('p', { class: 'faint dash__hint',
+            text: tr('{n} sold items have no purchase price, so the real profit is lower. Add it in Products.',
+                     { n: p.unknown_cost_lines }) }) : null
+        ].filter(Boolean)), more_(tr('Full report'), () => go('REPORTS', { report: 'report_profit_loss' }))),
+        panel(tr('Money owed'), el('div', {}, [books.khata_age && Number(books.khata_due) > 0
+          ? el('div', { class: 'aged' }, [
+              el('p', { class: 'aged__title', text: tr('Khata, by days since the last bill') }),
+              stepBars([
+                { label: tr('Up to 7 days'), value: books.khata_age.week, tone: 'ok' },
+                { label: tr('8 to 30'), value: books.khata_age.month, tone: 'watch' },
+                { label: tr('31 to 60'), value: books.khata_age.two, tone: 'late' },
+                { label: tr('Over 60'), value: books.khata_age.older, tone: 'bad' }
+              ])]) : null, el('div', { class: 'owedpair' }, [
+          owed(tr('To collect'), money(books.khata_due),
+            tr('{n} customers on khata', { n: books.khata_customers || 0 }), books.debtors,
+            tr('Nobody owes you anything.'), () => go('CUSTOMERS', { dues: '1' })),
+          owed(tr('To pay'), money(books.supplier_due), tr('to suppliers'), books.creditors,
+            tr('Nothing is owed to a supplier.'),
+            can('suppliers_list') ? () => go('PRODUCTS', { tab: 'suppliers' }) : null)
+        ])].filter(Boolean)))
+      ]);
+    }
+
+    /* ---- what sold ---- */
     const top = (data.top_items || []).slice(0, 8);
     const cats = more.categories || [];
     row([
@@ -258,23 +268,14 @@ async function renderDashboard(mount, params, ctx) {
         : nothing(tr('Nothing sold in this period yet.')),
         top.length ? more_(tr('All items'), () => go('REPORTS', { report: 'report_item_sales' })) : null),
       panel(tr('By category'), cats.length
-        ? propBars(cats.map((c) => ({ label: tr(c.name), value: c.net })))
+        ? ringChart(cats.map((c) => ({ label: tr(c.name), value: c.net })), { label: tr('By category') })
         : nothing(tr('Nothing sold in this period yet.'))),
-      /* Order type is the finer cut and the one a restaurant actually
-         runs on; the counter split is shown when there is no order type
-         to show, so the panel is never empty for a shop with one counter. */
-      panel(otRows.length ? tr('Dine-in, takeaway, delivery') : tr('Where it came from'),
-        propBars(otRows.length ? otRows : [
-          { label: tr('Counter'), value: src.RETAIL },
-          { label: tr('Restaurant'), value: src.DINING },
-          { label: tr('Parking'), value: src.PARKING }
-        ], { empty: tr('No sales in this period yet.') }))
+      crew ? types : null
     ]);
 
     /* ---- the last few bills, and the people behind them ---- */
     const cust = more.customers || {};
     const best = cust.top || [];
-    const staff = (books && books.staff) || [];
     const low = stock.low || [];
     const ending = stock.expiring || [];
     const recent = more.recent_bills || [];
@@ -300,10 +301,8 @@ async function renderDashboard(mount, params, ctx) {
       ].filter(Boolean)), can('customers_list') ? more_(tr('All customers'), () => go('CUSTOMERS')) : null)
     ]);
 
-    /* ---- who sold, and what is running out ---- */
+    /* ---- what is running out ---- */
     row([
-      staff.length > 1 ? panel(tr('Staff'), propBars(staff.map((x) => ({
-        label: x.name, sub: tr('{n} bills', { n: x.bills }), value: x.net })))) : null,
       low.length ? panel(tr('Running out'), el('div', { class: 'lines' }, low.map((x) => line(x.name,
         tr('Alert at {n}', { n: fmtQty(x.alert_at) }),
         `${fmtQty(x.stock)} ${x.unit || ''}`.trim(), Number(x.stock) <= 0 ? 'is-bad' : ''))),
@@ -316,9 +315,10 @@ async function renderDashboard(mount, params, ctx) {
 
   const PAID_BY = { CASH: 'Cash', UPI: 'UPI', CARD: 'Card', KHATA: 'Khata' };
 
-  function row(panels) {
+  function row(panels, shape = '') {
     const on = panels.filter(Boolean);
-    if (on.length) body.appendChild(el('div', { class: `dash__row dash__row--${on.length}` }, on));
+    if (on.length) body.appendChild(el('div', {
+      class: `dash__row dash__row--${on.length}${shape && on.length > 1 ? ' dash__row--' + shape : ''}` }, on));
   }
 
   function more_(label, onClick) {
@@ -377,12 +377,71 @@ async function renderDashboard(mount, params, ctx) {
 
   /* ---- small pieces ---- */
 
-  function miniStat(label, value, d, against, goodDown = false, foot = '') {
-    return el('div', { class: 'mini' }, [
-      el('p', { class: 'mini__label', text: label }),
-      el('p', { class: 'mini__value', text: value }),
-      el('div', { class: 'mini__delta' }, [deltaChip(d, '', goodDown),
-        foot ? el('span', { class: 'faint', text: foot }) : null].filter(Boolean))
+  function word(text) { return el('span', { class: 'faint', text }); }
+
+  /** One of the big figures. Those that lead somewhere are buttons. */
+  function card(tone, label, value, foot, onClick = null) {
+    return el(onClick ? 'button' : 'div', { class: `card5 card5--${tone}`, type: onClick ? 'button' : null, onClick }, [
+      el('span', { class: 'card5__value', text: value }),
+      el('span', { class: 'card5__label', text: label }),
+      el('span', { class: 'card5__foot' }, [foot].filter(Boolean))
+    ]);
+  }
+
+  /**
+   * The questions an owner asks when he walks in, each as one figure. Red
+   * and amber are kept for the ones that want something done, and those say
+   * so in words too.
+   */
+  function health(t, cmp, alerts, stock, books) {
+    const lowN = Number(alerts.low_stock) || 0, out = Number(stock.out_count) || 0;
+    const ends = Number(stock.expiring_count) || 0, voids = Number(t.voids) || 0;
+    const oldest = books ? Number(books.khata_oldest_days) || 0 : 0;
+    const share = (n) => (Number(t.billed || t.net) > 0
+      ? tr('{p}% of the sale', { p: round2((Number(n) || 0) * 100 / Number(t.billed || t.net)) }) : '');
+    const shelf = () => go('PRODUCTS', { tab: 'lowstock' });
+    const all = [
+      [String(lowN), tr('Low on stock'), out ? 'bad' : lowN ? 'watch' : 'ok',
+       out ? tr('{n} finished', { n: out }) : lowN ? tr('Order soon') : tr('All in stock'), lowN ? shelf : null],
+      [String(ends), tr('Expiring in 30 days'), ends ? 'watch' : 'ok',
+       ends ? tr('Sell these first') : tr('Nothing expiring'), ends ? shelf : null],
+      books && Number(books.khata_due) > 0 ? [tr('{n} days', { n: oldest }), tr('Oldest khata'),
+        oldest > 60 ? 'bad' : oldest > 30 ? 'watch' : 'ok', oldest > 30 ? tr('Remind them') : tr('Still fresh'),
+        () => go('CUSTOMERS', { dues: '1' })] : null,
+      [String(voids), tr('Void bills'), voids > (Number(cmp.voids) || 0) && voids > 2 ? 'watch' : '',
+       tr('{n} before this', { n: Number(cmp.voids) || 0 }), null],
+      [money(t.discount), tr('Discount given'), '', share(t.discount), null],
+      [money(t.returns), tr('Returns'), '', share(t.returns), null],
+      [money(t.gst_liability), tr('GST payable'), '', tr('to the government'), null],
+      books ? [money(books.purchases.value), tr('Purchases'), '', tr('{n} entries', { n: books.purchases.entries || 0 }), null] : null
+    ].filter(Boolean);
+    return el('section', { class: 'panel' }, [
+      el('header', { class: 'panel__head' }, [el('h3', { class: 'panel__title', text: tr('Shop health') })]),
+      el('div', { class: 'panel__body' }, [el('div', { class: 'tiles' }, all.map(([value, label, tone, hint, onClick]) =>
+        el(onClick ? 'button' : 'div', { class: `hp${tone ? ' hp--' + tone : ''}`, type: onClick ? 'button' : null, onClick }, [
+          el('span', { class: 'hp__value', text: value }),
+          el('span', { class: 'hp__label', text: label }),
+          hint ? el('span', { class: 'hp__hint', text: hint }) : null
+        ].filter(Boolean))))])
+    ]);
+  }
+
+  /** Who sold what: bills beside money, so a few large bills show as such. */
+  function staffTable(staff) {
+    const topNet = Math.max(1, ...staff.map((x) => Number(x.net) || 0));
+    const topBills = Math.max(1, ...staff.map((x) => Number(x.bills) || 0));
+    const bar = (v, top, tone) => el('span', { class: 'crew__track' }, [
+      el('span', { class: `crew__fill tone-${tone}`, style: `width:${Math.max(1, (Number(v) || 0) * 100 / top).toFixed(1)}%` })]);
+    return el('div', { class: 'crew' }, [
+      el('div', { class: 'crew__key' }, [
+        el('span', {}, [el('i', { class: 'dot tone-1' }), tr('Sale')]),
+        el('span', {}, [el('i', { class: 'dot tone-2' }), tr('Bills')])
+      ]),
+      ...staff.map((x) => el('div', { class: 'crew__one' }, [
+        el('span', { class: 'crew__name', text: x.name }),
+        el('span', { class: 'crew__bars' }, [bar(x.net, topNet, 1), bar(x.bills, topBills, 2)]),
+        el('span', { class: 'crew__fig' }, [el('b', { text: money(x.net) }), el('span', { text: tr('{n} bills', { n: x.bills }) })])
+      ]))
     ]);
   }
 
@@ -393,14 +452,6 @@ async function renderDashboard(mount, params, ctx) {
         action || null
       ]),
       el('div', { class: 'panel__body' }, [content])
-    ]);
-  }
-
-  function noteRow(iconName, tone, text, actionLabel, onAction) {
-    return el('div', { class: `note note--${tone}` }, [
-      el('span', { class: 'note__icon' }, [icon(iconName, 16)]),
-      el('span', { class: 'note__text', text }),
-      el('button', { class: 'btn btn--sm btn--ghost', text: actionLabel, onClick: onAction })
     ]);
   }
 

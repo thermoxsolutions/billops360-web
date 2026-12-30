@@ -52,7 +52,7 @@ function makeShop() {
     category_name: m.category, gst_rate: m.gst_rate, food_type: m.food_type || 'VEG', is_active: false }, t);
   for (const x of must('tables_list', {}, t).tables) ask('table_save', { table_id: x.table_id, table_name: x.table_name, section_name: x.section_name, capacity: x.capacity, is_active: false }, t);
   for (let i = 1; i <= 8; i++) must('table_save', { section_name: i < 6 ? 'Hall' : 'Terrace', table_name: 'T' + i, capacity: i % 3 ? 4 : 6 }, t);
-  for (const [full_name, role, pin] of [['Ravi', 'WAITER', '2468'], ['Meena', 'WAITER', '1357'], ['Suresh', 'CASHIER', '4321'], ['Imran', 'DELIVERY', '8642']]) {
+  for (const [full_name, role, pin] of [['Ravi', 'WAITER', '2468'], ['Meena', 'WAITER', '1357'], ['Suresh', 'CASHIER', '4321'], ['Kavita', 'CASHIER', '9753'], ['Imran', 'DELIVERY', '8642']]) {
     must('staff_create', { full_name, mobile: '90000001' + pin.slice(0, 2), role, pin }, t);
   }
   must('settings_update', { settings: { 'dining.ask_waiter': true, 'dining.table_parts': true } }, t);
@@ -62,11 +62,18 @@ function makeShop() {
   const mills = must('supplier_save', { name: 'Gupta Traders', mobile: '9000000041' }, t);
   const dairy = must('supplier_save', { name: 'Fresh Dairy Agency', mobile: '9000000042' }, t);
   const from = [mills, dairy].map((r) => (r.supplier || r).supplier_id);
+  /* The two at the counter sign in on the shop's own phone, so the bills are
+     theirs and the owner can see who sold what. */
+  const phone = must('device_join', { code: must('device_code_create', { device_name: 'Counter' }, t).code }).device_token;
+  const tills = must('device_staff', {}, phone).staff.filter((x) => x.role === 'CASHIER');
+  const pins = { Suresh: '4321', Kavita: '9753' };
   const names = Object.keys(goods), dishes = Object.keys(menu);
   for (let day = 30; day >= 1; day--) {
     at(day, 8, 0);
     t = must('login', { email: DEMO.email, password: DEMO.password }).session_token;
     must('shift_open', { opening_cash: 1000 }, t);
+    const till = {};
+    for (const x of tills) till[x.full_name] = must('device_sign_in', { user_id: x.user_id, pin: pins[x.full_name] }, phone).session_token;
     const weekday = new RealDate(RealDate.parse(today) - day * 864e5).getUTCDay();
     const count = 5 + Math.floor(rnd() * 4) + (weekday === 0 || weekday === 6 ? 4 : 0);
     for (let n = 0; n < count; n++) {
@@ -77,12 +84,14 @@ function makeShop() {
       const c = rnd() < 0.3 ? pick(people) : null;
       const how = c && total < 700 && rnd() < 0.14 ? 'credit' : rnd() < 0.55 ? 'upi' : rnd() < 0.8 ? 'cash' : 'card';
       must('bill_create', { items: Object.keys(items).map((x) => ({ product_id: goods[x].id, qty: items[x] })),
-        customer: c ? { name: c[0], mobile: c[1] } : undefined, payments: { [how]: total } }, t);
+        customer: c ? { name: c[0], mobile: c[1] } : undefined, payments: { [how]: total } },
+        how === 'credit' || rnd() < 0.18 ? t : till[rnd() < 0.62 ? 'Suresh' : 'Kavita']);
     }
     if (day % 2 === 0) {
       at(day, pick([13, 14, 20, 21]), 10);
       const plates = {}; for (let k = 0; k < 3; k++) plates[pick(dishes)] = 1 + Math.floor(rnd() * 3);
-      const o = must('kot_create', { order_type: 'TAKEAWAY', customer_name: pick(people)[0], customer_mobile: '9000000031',
+      const who = pick(people);
+      const o = must('kot_create', { order_type: 'TAKEAWAY', customer_name: who[0], customer_mobile: who[1],
         items: Object.keys(plates).map((x) => ({ item_id: menu[x].id, qty: plates[x] })) }, t);
       must('dining_settle', { order_id: o.order_id, split_mode: 'FULL', payments: { cash: 5000 } }, t);
     }

@@ -1128,6 +1128,16 @@ console.log('\n=== 11b. DATE-RANGE READS (Sheets Date coercion) ===');
   {
     const w = post('dashboard_summary',
                    { from: shiftDateStr_(today, -6), to: today }, TOKEN);
+    const rush = w.ok && w.data.more.rush;
+    check('the busy grid holds every bill of the week once',
+          rush && rush.length === 7 && rush.every((r) => r.length === 24) &&
+          rush.reduce((n, r) => n + r.reduce((x, y) => x + y, 0), 0) === w.data.totals.bills,
+          rush && JSON.stringify(rush));
+    const bk = w.ok && w.data.more.books;
+    check('the ages of the khata add up to the khata',
+          bk && Math.abs(bk.khata_age.week + bk.khata_age.month + bk.khata_age.two + bk.khata_age.older - bk.khata_due) < 0.05,
+          bk && JSON.stringify([bk.khata_age, bk.khata_due]));
+    check('a single day carries no busy grid', d.data.more.rush === null);
     check('the trend covers every day, not only the ones that sold',
           w.ok && w.data.revenue_trend.length === 7,
           w.ok ? String(w.data.revenue_trend.length) : w.code);

@@ -132,6 +132,12 @@ export function hourBars(values, opts = {}) {
   });
 }
 
+/* What is there, each keeping the colour of its place in the full list, so
+   card is the same green on a day when nobody paid cash. */
+function withTone(rows) {
+  return (rows || []).map((r, i) => Object.assign({ tone: (i % 6) + 1 }, r)).filter((r) => Number(r.value) > 0);
+}
+
 /**
  * Label, bar, amount - one row each.
  *
@@ -140,7 +146,7 @@ export function hourBars(values, opts = {}) {
  * broken; as a row it reads "cash, everything" straight away.
  */
 export function propBars(rows, opts = {}) {
-  const list = (rows || []).filter((r) => Number(r.value) > 0);
+  const list = withTone(rows);
   if (!list.length) {
     return el('p', { class: 'muted ta-c pad-y', text: opts.empty || tr('Nothing here yet.') });
   }
@@ -152,7 +158,7 @@ export function propBars(rows, opts = {}) {
         r.label, r.sub ? el('span', { class: 'props__sub', text: ' ' + r.sub }) : null
       ].filter(Boolean)),
       el('span', { class: 'props__track' }, [
-        el('span', { class: `props__fill props__fill--${(i % 6) + 1}`,
+        el('span', { class: `props__fill ${opts.kinds ? 'tone-' + r.tone : 'props__fill--' + ((i % 6) + 1)}`,
                      style: `width:${pct.toFixed(1)}%` })
       ]),
       el('span', { class: 'props__value', text: opts.format ? opts.format(r.value) : money(r.value) }),
@@ -188,7 +194,7 @@ export function trendChart(rows, opts = {}) {
     return el('p', { class: 'muted ta-c pad-y', text: opts.empty || tr('Nothing to show yet.') });
   }
 
-  const H = 210, TOP = 12, FOOT = 24, LEFT = 44, RIGHT = 10;
+  const H = opts.height || 210, TOP = 12, FOOT = 24, LEFT = 44, RIGHT = 10;
   const floor = Math.min(0, ...data.map((r) => Math.min(r.value, r.before || 0)));
   const peak = Math.max(1, ...data.map((r) => Math.max(r.value, r.before || 0)));
   const step = stepFor(peak - floor, 3);
@@ -196,7 +202,7 @@ export function trendChart(rows, opts = {}) {
   const lo = Math.floor(floor / step) * step;
 
   const tip = el('div', { class: 'trend__tip', style: 'display:none' });
-  const plot = el('div', { class: 'trend__plot', tabindex: '0', role: 'img',
+  const plot = el('div', { class: 'trend__plot', style: `height:${H}px`, tabindex: '0', role: 'img',
                            'aria-label': opts.label || tr('Trend') });
   let at = -1;
   let geo = null;
@@ -297,17 +303,19 @@ export function trendChart(rows, opts = {}) {
 /**
  * One whole in its parts, as a single thin bar with the parts named under it.
  */
-export function splitBar(parts) {
-  const list = (parts || []).filter((r) => Number(r.value) > 0);
+export function splitBar(parts, opts = {}) {
+  const list = withTone(parts);
   if (!list.length) return null;
   const total = list.reduce((a, r) => a + Number(r.value), 0);
+  const tone = (i) => (opts.kinds ? `tone-${list[i].tone}` : `props__fill--${i * 2 + 1}`);
+  const say = (v) => (opts.format ? opts.format(v) : String(v));
   return el('div', { class: 'split' }, [
     el('div', { class: 'split__bar' }, list.map((r, i) => el('span', {
-      class: `props__fill--${i * 2 + 1}`, style: `flex:${Number(r.value) / total} 1 0`, title: `${r.label}: ${r.value}`
+      class: tone(i), style: `flex:${Number(r.value) / total} 1 0`, title: `${r.label}: ${say(r.value)}`
     }))),
     el('div', { class: 'split__key' }, list.map((r, i) => el('span', {}, [
-      el('i', { class: `split__dot props__fill--${i * 2 + 1}` }),
-      el('b', { text: String(r.value) }), ' ' + r.label
+      el('i', { class: `split__dot ${tone(i)}` }),
+      el('b', { text: opts.kinds ? Math.round((Number(r.value) / total) * 100) + '%' : say(r.value) }), ' ' + r.label
     ])))
   ]);
 }
@@ -335,7 +343,7 @@ export function deltaChip(d, againstLabel, goodDown = false) {
   }
   if (d.kind === 'flat') {
     return el('span', { class: 'delta delta--flat',
-                        text: tr('level with {p}', { p: againstLabel }) });
+                        text: againstLabel ? tr('level with {p}', { p: againstLabel }) : tr('no change') });
   }
   const good = d.kind === 'up' ? !goodDown : goodDown;
   return el('span', { class: `delta delta--${good ? 'good' : 'bad'}` }, [
@@ -346,4 +354,92 @@ export function deltaChip(d, againstLabel, goodDown = false) {
     againstLabel ? el('span', { class: 'delta__vs',
                                 text: tr('vs {p}', { p: againstLabel }) }) : null
   ]);
+}
+
+/**
+ * One whole as a ring, with what it comes to in the middle and every part
+ * named beside it. A single part makes a ring that says nothing, so then it
+ * is drawn as a plain row.
+ */
+export function ringChart(parts, opts = {}) {
+  const list = withTone(parts);
+  if (list.length < 2) return propBars(list, opts);
+  const total = list.reduce((a, r) => a + Number(r.value), 0);
+  const R = 52, ROUND = 2 * Math.PI * R, GAP = 2;
+  const box = svg('svg', { class: 'ring__svg', viewBox: '0 0 130 130', role: 'img',
+                           'aria-label': opts.label || tr('Trend') });
+  let from = 0;
+  list.forEach((r, i) => {
+    const long = (Number(r.value) / total) * ROUND;
+    const arc = svg('circle', {
+      class: `ring__arc tone-${r.tone}`, cx: 65, cy: 65, r: R,
+      'stroke-dasharray': `${Math.max(1, long - GAP).toFixed(2)} ${ROUND.toFixed(2)}`,
+      'stroke-dashoffset': (-from).toFixed(2), transform: 'rotate(-90 65 65)'
+    });
+    const says = svg('title', {});
+    says.textContent = `${r.label}: ${money(r.value)}`;
+    arc.appendChild(says);
+    box.appendChild(arc);
+    from += long;
+  });
+  return el('div', { class: 'ring' }, [
+    el('div', { class: 'ring__plot' }, [box, el('div', { class: 'ring__mid' }, [
+      el('b', { text: '\u20B9' + short(total) }), el('span', { text: opts.middle || tr('Total') })])]),
+    el('div', { class: 'ring__key' }, list.map((r, i) => el('div', { class: 'ring__row' }, [
+      el('i', { class: `dot tone-${r.tone}` }),
+      el('span', { class: 'ring__name', text: r.label }),
+      el('b', { text: money(r.value) }),
+      el('span', { class: 'ring__pct', text: Math.round((Number(r.value) / total) * 100) + '%' })
+    ])))
+  ]);
+}
+
+/**
+ * The week as a grid, a row for each day and a column for each hour. The
+ * darker the square, the more bills. Only the hours the shop sells in.
+ */
+export function rushGrid(rush, opts = {}) {
+  const rows = rush || [];
+  const sum = (a) => a.reduce((x, y) => x + (Number(y) || 0), 0);
+  const total = rows.reduce((a, r) => a + sum(r), 0);
+  if (!total) return el('p', { class: 'muted ta-c pad-y', text: opts.empty || tr('Nothing sold yet.') });
+  const used = Array.from({ length: 24 }, (_, h) => rows.some((r) => Number(r[h]) > 0));
+  const first = used.indexOf(true), last = used.lastIndexOf(true);
+  const hours = Array.from({ length: last - first + 1 }, (_, i) => first + i);
+  const top = Math.max(...rows.map((r) => Math.max(...r)));
+  const days = [tr('Mon'), tr('Tue'), tr('Wed'), tr('Thu'), tr('Fri'), tr('Sat'), tr('Sun')];
+  const clock = (h) => `${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}`;
+  let best = [0, 0];
+  rows.forEach((r, d) => r.forEach((v, h) => { if (v > rows[best[0]][best[1]]) best = [d, h]; }));
+
+  const grid = el('div', { class: 'rush', role: 'img',
+    'aria-label': tr('Most bills: {d}, {h}', { d: days[best[0]], h: clock(best[1]) }),
+    style: `grid-template-columns:auto repeat(${hours.length},minmax(0,1fr))` });
+  rows.forEach((r, d) => {
+    grid.appendChild(el('span', { class: 'rush__day', text: days[d] }));
+    hours.forEach((h) => {
+      const v = Number(r[h]) || 0;
+      grid.appendChild(el('span', { class: 'rush__cell' + (v ? '' : ' is-none'),
+        style: v ? `--much:${Math.round(18 + (v / top) * 82)}%` : null,
+        title: `${days[d]}, ${clock(h)}: ${tr('{n} bills', { n: v })}` }));
+    });
+  });
+  grid.appendChild(el('span', {}));
+  const every = Math.max(1, Math.ceil(hours.length / 6));
+  hours.forEach((h, i) => grid.appendChild(el('span', { class: 'rush__hour', text: i % every ? '' : clock(h) })));
+  return el('div', {}, [grid, el('p', { class: 'hours__note muted',
+    text: tr('Most bills: {d}, {h}', { d: days[best[0]], h: clock(best[1]) }) })]);
+}
+
+/** A few columns side by side with the figure on top of each. */
+export function stepBars(items, opts = {}) {
+  const list = items || [];
+  const top = Math.max(...list.map((r) => Number(r.value) || 0));
+  if (!(top > 0)) return el('p', { class: 'muted ta-c pad-y', text: opts.empty || tr('Nothing to show yet.') });
+  return el('div', { class: 'steps' }, list.map((r) => el('div', { class: 'steps__col' }, [
+    el('span', { class: 'steps__n', text: Number(r.value) ? '\u20B9' + short(r.value) : '0' }),
+    el('span', { class: `steps__bar steps__bar--${r.tone || 'ok'}`, title: `${r.label}: ${money(r.value)}`,
+                 style: `height:${Number(r.value) ? Math.max(4, (Number(r.value) / top) * 92) : 0}px` }),
+    el('span', { class: 'steps__label', text: r.label })
+  ])));
 }
