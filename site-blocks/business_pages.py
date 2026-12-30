@@ -7,7 +7,7 @@ attachments: /web/content/ID/tx-pages.css?unique=(start of its checksum). After 
 make a new attachment and point the pages to it; writing over the old one loses its file type.
 Write the arch in both languages, en_US and en_IN. Visitors see en_IN. The
 enquiry form is the one from the home page; site.js runs it on every page."""
-import html, json, os, urllib.parse
+import html, json, os, re, urllib.parse
 from xml.dom import minidom
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEMO = 'https://tx360.thermoxsolutions.in/demo/'
@@ -161,10 +161,12 @@ OUT = [
   + form('Ask for dealer rates', 'Leave your number and we will call you.', [('Dealer - Computer shop', 'Computer shop'), ('Dealer - CCTV or POS', 'CCTV or POS dealer'), ('Dealer - Stationery or mobile shop', 'Stationery or mobile shop'), ('Dealer - Other', 'Something else')], None,
     [('Printers and software', 'Both'), ('Printers', 'Printers'), ('Software', 'Software')], 'Hello ThermoX, I want to become a dealer. My shop is: ', 'Your shop'))]
 
+REAL = json.load(open(os.path.join(HERE, 'real.json')))   # written by real_scenes.py
 for p in OUT:
     key = 'website.' + p['url'].strip('/').replace('-', '_')
     p['key'] = key
-    p['arch'] = f'<t t-name="{key}"><t t-call="website.layout"><link rel="stylesheet" href="{{{{css}}}}"/><div id="wrap" class="oe_structure oe_empty txp {p.pop("look")}">{esc(p.pop("body")).replace("&amp;quot;", "&quot;").replace("&amp;#x27;", "&#39;")}</div><script src="{{{{js}}}}" defer="defer"></script></t></t>'
+    p['arch'] = f'<t t-name="{key}"><t t-call="website.layout"><link rel="stylesheet" href="{{{{css}}}}"/><div id="wrap" class="oe_structure oe_empty txp {p.pop("look")}">{esc(p.pop("body")).replace("&amp;quot;", "&quot;").replace("&amp;#x27;", "&#39;")}</div><script src="{{{{real}}}}" defer="defer"></script><script src="{{{{js}}}}" defer="defer"></script></t></t>'
+    p['arch'] = re.sub(r'data-scene="(\w+)"', lambda m: m.group(0) + ' data-real="' + html.escape(json.dumps(REAL[m.group(1)], separators=(',', ':')), quote=True) + '"', p['arch'])
     minidom.parseString(p['arch'].encode())
     assert len(p['title']) < 66 and len(p['description']) < 170, (p['url'], len(p['title']), len(p['description']))
 json.dump(OUT, open(os.path.join(HERE, 'business_pages.json'), 'w'), ensure_ascii=False)

@@ -40,26 +40,63 @@
 .pb .next{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0 0}
 .pb .set{position:relative;align-self:stretch}
 /* the mouth of the printer is 33.2% down its picture */
-.rig{position:absolute;--w:700px;width:var(--w);left:50%;margin-left:calc(var(--w)*-.47);top:calc(468px - var(--w)*.3024)}
-.rig .prn{display:block;width:100%;height:auto!important;max-width:none!important}
-.rig .prn.work{animation:hum .09s linear infinite}
-@keyframes hum{0%{transform:translate(0,0)}50%{transform:translate(.4px,.6px)}100%{transform:translate(-.4px,0)}}
-.rig canvas{display:block;width:100%;height:100%}
-.rig .feed,.rig .cast{position:absolute;left:0;width:100%;height:466px;top:calc(var(--w)*.3024 - 465px)}
-.rig .feed{transform-origin:44% 100%}
-.rig .cast{filter:blur(9px);opacity:.5;transform:translate(20px,10px);-webkit-mask:linear-gradient(0deg,#000 0,#000 calc(var(--w)*.2),transparent calc(var(--w)*.285));mask:linear-gradient(0deg,#000 0,#000 calc(var(--w)*.2),transparent calc(var(--w)*.285));clip-path:polygon(0 0,calc(var(--w)*.75) 0,calc(var(--w)*.66) 100%,0 100%)}
+.pb .tx-prn{position:absolute;--w:700px;width:var(--w);left:50%;margin-left:calc(var(--w)*-.47);top:calc(468px - var(--w)*.3024)}
+.pb .tx-prn>img{display:block;width:100%;height:auto}
 @media (max-width:991px){
 .pb .in{display:flex;flex-direction:column;min-height:0;gap:0;padding-bottom:36px}
 .pb .say{display:contents}
 .pb h1{order:1;margin:30px 0 .3em}.pb .lead{order:2;margin:0;font-size:1.08rem}
-.pb .set{order:3;height:556px;margin:0 -16px;overflow:clip;scroll-margin-top:60px;align-self:auto;-webkit-mask:linear-gradient(0deg,transparent 0,#000 18px);mask:linear-gradient(0deg,transparent 0,#000 18px)}
+.pb .set{order:3;height:365px;margin:0 -16px;overflow:clip;scroll-margin-top:60px;align-self:auto;-webkit-mask:linear-gradient(0deg,transparent 0,#000 18px);mask:linear-gradient(0deg,transparent 0,#000 18px)}
 .pb .till{order:4;max-width:none;position:relative;margin-top:-6px}
 .pb .next{order:5}
-.rig{--w:440px;top:calc(318px - var(--w)*.3024)}
-.rig .feed,.rig .cast{height:316px;top:calc(var(--w)*.3024 - 315px)}
+.pb .tx-prn{--w:440px;top:calc(236px - var(--w)*.3024)}
 .pb .kinds{gap:0;justify-content:space-between}
 .pb .goods4 button{padding:8px 12px;font-size:.96rem}
-.pb .next .b1,.pb .next .b2{flex:1 1 100%}
+.pb .goods4,.pb .wipe,.pb .next .b2{display:none}.pb .next{margin-top:10px}.pb .next .b1{flex:1 1 100%;background:transparent;color:var(--ink)}
+.pb h1{font-size:2.2rem}.pb .lead{font-size:1rem}
+
+}
+
+/* The slides. One track that snaps, so a finger or the arrows both work. */
+.deck{position:relative;background:#e4e2e0}
+.track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain}
+.track::-webkit-scrollbar{display:none}
+.slide{position:relative;flex:0 0 100%;min-width:0;scroll-snap-align:start;scroll-snap-stop:always;overflow:hidden;min-height:700px;display:flex}
+.slide.pb{display:block}
+.slide.pb>.in{padding-left:46px;padding-right:46px}
+.slide .bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scale(1.07);transition:transform 7s cubic-bezier(.2,.6,.3,1)}
+.slide.on .bg{transform:none}
+.slide .in2{position:relative;z-index:1;align-self:flex-start;padding:88px 46px 60px;max-width:680px;color:#fff}
+.slide .in2 h2{font-size:clamp(2.3rem,4.9vw,4.1rem);line-height:1.02;letter-spacing:-.03em;margin:0 0 .3em}
+.slide .in2 p{font-size:1.2rem;line-height:1.5;max-width:30em;margin:0 0 1.4em}
+.slide .in2 a{margin:0 10px 10px 0}
+.slide .in2 .b1{background:#fff;border-color:#fff;color:var(--ink)}
+.slide .in2>*{transition:opacity .6s .15s,transform .8s .15s cubic-bezier(.2,.8,.2,1)}
+.txgo .slide:not(.on) .in2>*{opacity:0;transform:translateY(18px)}
+.s-rest:before,.s-shop:before{content:"";position:absolute;inset:0;z-index:1;background:linear-gradient(78deg,rgba(14,8,5,.88) 0,rgba(14,8,5,.55) 42%,rgba(14,8,5,.05) 75%)}
+.s-prn{background:radial-gradient(70% 90% at 74% 40%,#ef5a24 0,#cf3a0a 45%,#a92803 100%)}
+.s-prn .tx-prn{position:absolute;right:4%;bottom:-13%;width:min(52%,660px)}
+.s-prn .tx-prn>img{display:block;width:100%;height:auto}
+.s-soft{background:linear-gradient(180deg,#f7f6f5,#dbd8d5)}
+.s-soft .in2{color:var(--ink);max-width:520px}.s-soft .in2 .b1{background:var(--ink);border-color:var(--ink);color:#fff}
+.s-soft .cutout{position:absolute;right:2%;top:50%;transform:translateY(-50%);width:min(57%,760px);height:auto;mix-blend-mode:multiply}
+.deck .nav{flex-wrap:nowrap;width:max-content;position:absolute;right:24px;top:20px;z-index:3;display:flex;align-items:center;gap:2px;color:var(--ink);background:rgba(255,255,255,.88);border-radius:99px;padding:0 4px}
+.deck .nav button{border:0;background:none;color:inherit;padding:0;cursor:pointer;display:grid;place-content:center}
+.deck .prev,.deck .next1{width:46px;height:46px;border-radius:50%}
+.deck .prev:hover,.deck .next1:hover{background:rgba(130,120,110,.28)}
+.deck .nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.deck .marks{display:flex}
+.deck .marks button{width:30px;height:46px}
+.deck .marks button:after{content:"";display:block;width:22px;height:3px;border-radius:2px;background:currentColor;opacity:.35;transition:opacity .3s}
+.deck .marks button[aria-current=true]:after{opacity:1}
+@media (max-width:991px){
+.slide{min-height:0}.slide.pb>.in{padding-left:16px;padding-right:16px}
+.slide .in2{padding:482px 18px 40px}.slide.pb>.in{padding-top:70px}.slide .in2 h2{font-size:2.5rem}.slide .in2 p{font-size:1.08rem}
+.s-rest:before,.s-shop:before{background:linear-gradient(180deg,rgba(20,12,8,0) 250px,rgba(20,12,8,.55) 380px,#140c08 470px)}
+.s-prn .tx-prn{width:98%;right:-4%;bottom:auto;top:138px}
+.slide .bg{height:470px;bottom:auto}.s-rest,.s-shop{background:#140c08}
+.s-soft .cutout{width:96%;top:74px;transform:none}
+.deck .nav{left:50%;right:auto;transform:translateX(-50%);top:14px}
 }
 
 /* 2. Two ways in */
@@ -148,3 +185,14 @@
 /* The parts of the page that are edited in Odoo, in the same quiet greys */
 .hm>.o_cc2{background-color:#f4f2f0!important}
 @media (max-width:767px){.hm [id=demo] img{display:none}}
+/* The photographed printer and its paper: real.js */
+.rig{position:relative;width:100%}
+.rig .prn{display:block;width:100%;height:auto!important;max-width:none!important}
+.rig .prn.work{animation:tx-hum .09s linear infinite}
+@keyframes tx-hum{0%{transform:translate(0,0)}50%{transform:translate(.3px,.5px)}100%{transform:translate(-.3px,0)}}
+.rig .cast,.rig .hang{position:absolute;left:0;width:100%;aspect-ratio:1250/1160;bottom:64.9%;pointer-events:none}
+.rig .hang{transform-origin:44% 98%}
+.rig .sheet{filter:brightness(1.07)}
+.rig canvas{display:block;width:100%;height:100%}
+.rig .cast{height:auto;-webkit-mask:linear-gradient(0deg,#000 28%,transparent 35.5%),linear-gradient(90deg,transparent 14%,#000 36%);-webkit-mask-composite:source-in;mask:linear-gradient(0deg,#000 28%,transparent 35.5%),linear-gradient(90deg,transparent 14%,#000 36%);mask-composite:intersect;clip-path:polygon(0 0,83% 0,72% 100%,0 100%)}
+@media (prefers-reduced-motion:reduce){.rig .prn.work{animation:none}}

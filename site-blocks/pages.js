@@ -7,203 +7,160 @@
 
   function el(tag,cls,html){var e=document.createElement(tag);if(cls)e.className=cls;if(html!==undefined)e.innerHTML=html;if(tag==='button')e.type='button';return e;}
   function rs(n){return '\u20b9'+n.toLocaleString('en-IN');}
-  function row(a,b,c){return '<i'+(c?' class="'+c+'"':'')+'><span>'+a+'</span><span>'+(b===undefined?'':b)+'</span></i>';}
   function pick(a){return a[Math.floor(Math.random()*a.length)];}
   function clock(){return new Date().toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}).toUpperCase();}
 
-  function printer(box){
-    var press=el('div','press'),feed=el('div','feed'),mouth=el('div','mouth');
-    press.setAttribute('aria-hidden','true');press.append(feed,mouth);box.append(press);
-    var slip=null,timer=0;
-    function busy(ms){mouth.classList.add('busy');clearTimeout(timer);timer=setTimeout(function(){mouth.classList.remove('busy');},ms);}
-    return {
-      print:function(html){
-        var next=el('div','slip',html);
-        feed.replaceChildren(next);slip=next;
-        if(!still&&next.animate){next.animate([{transform:'translateY(100%)'},{transform:'none'}],{duration:950,easing:'steps(30,end)'});busy(950);}
-      },
-      add:function(html,sum){
-        if(!slip||!slip.querySelector('.sum'))return;
-        var was=slip.offsetHeight,s=slip.querySelector('.sum');
-        s.insertAdjacentHTML('beforebegin',html);s.lastChild.textContent=sum;
-        var by=slip.offsetHeight-was;
-        if(!still&&by>0&&slip.animate){slip.animate([{transform:'translateY('+by+'px)'},{transform:'none'}],{duration:360,easing:'steps(9,end)'});busy(380);}
-      }
-    };
+  /* ---- pieces shared by the scenes ---- */
+  /* The world is a rendered photograph. Things that change are the same photograph
+     taken again with the change made, shown through a soft-edged window. */
+  function stage(w,src,ratio,shift){
+    var st=el('div','stage'),im=el('img','base');st.style.aspectRatio=String(ratio);im.src=src;im.alt='';im.style.objectPosition='50% '+(shift||50)+'%';st.append(im);w.append(st);return st;
   }
+  function win(st,src,box,cls){                         /* box in % of the stage: x,y,w,h */
+    var d=el('span','win'+(cls?' '+cls:'')),im=el('img');im.src=src;im.alt='';im.loading='eager';
+    d.style.cssText='left:'+box[0]+'%;top:'+box[1]+'%;width:'+box[2]+'%;height:'+box[3]+'%';
+    im.style.cssText='width:'+(10000/box[2])+'%;height:'+(10000/box[3])+'%;left:'+(-box[0]*100/box[2])+'%;top:'+(-box[1]*100/box[3])+'%';
+    d.append(im);st.append(d);return d;
+  }
+  function spot(st,box,label,fn){var b=el('button','spot');b.setAttribute('aria-label',label);b.style.cssText='left:'+box[0]+'%;top:'+box[1]+'%;width:'+box[2]+'%;height:'+box[3]+'%';b.addEventListener('click',fn);st.append(b);return b;}
+  function tag(st,x,y,html,cls){var t=el('span','tag'+(cls?' '+cls:''),html);t.setAttribute('aria-hidden','true');t.style.left=x+'%';t.style.top=y+'%';st.append(t);return t;}
+  function n2(n){return n.toLocaleString('en-IN');}
 
   /* Each scene builds its world and gives back what to do next when nobody is tapping. */
   var SCENES={
-    restaurant:function(w,p){
-      var dishes=[['Paneer tikka',240],['Butter naan',45],['Dal fry',160],['Veg biryani',190],['Jeera rice',130],['Masala papad',40]];
-      var words=['Free','KOT sent','Bill printed'],floor=el('div','floor'),t=[];
-      for(var i=0;i<6;i++)(function(n){
-        var b=el('button','tbl');t.push({b:b,s:0,o:[]});
-        b.addEventListener('click',function(){act(n);});floor.append(b);show(n);
-      })(i);
-      function show(n){var x=t[n];x.b.className='tbl s'+x.s;x.b.innerHTML='T'+(n+1)+'<span>'+words[x.s]+'</span>';x.b.setAttribute('aria-label','Table '+(n+1)+', '+words[x.s]);}
+    restaurant:function(w,p,I){
+      var dishes=[['Paneer tikka',240],['Butter naan',45],['Dal fry',160],['Veg biryani',190],['Jeera rice',130],['Sweet lassi',60]],words=['Free','In the kitchen','Bill given'];
+      /* the photograph is 1000 high; the stage shows 50 to 970 */
+      var st=stage(w,I.a,1320/920),C=I.at.map(function(c){return [c[0],(c[1]-5)/.92];}),t=[];
+      C.forEach(function(c,n){
+        var big=n>2,b=[c[0]-(big?13.5:12),c[1]-(big?15:12.4),big?27:24,big?32:26.5],x={s:0,o:[]};
+        x.w=[null,win(st,I.b,b,'soft'),win(st,I.c,b,'soft')];x.t=tag(st,c[0],c[1]+(big?11.6:8.4),'');
+        x.b=spot(st,b,'',function(){act(n);});t.push(x);show(n);
+      });
+      function show(n){var x=t[n];x.w[1].classList.toggle('on',x.s===1);x.w[2].classList.toggle('on',x.s===2);x.t.className='tag s'+x.s;x.t.innerHTML='<b>T'+(n+1)+'</b> '+words[x.s];x.b.setAttribute('aria-label','Table '+(n+1)+', '+words[x.s]);}
       function act(n){
         var x=t[n];x.s=(x.s+1)%3;
-        if(x.s===1){
-          var a=Math.floor(Math.random()*6);x.o=[0,1,2].map(function(k){return {d:dishes[(a+k*2+(k>2?1:0))%6],q:1+Math.floor(Math.random()*3)};});
-          if(x.o[0].d===x.o[2].d)x.o.pop();
-          p.print('<b>Kitchen, table '+(n+1)+'</b>'+x.o.map(function(o){return row(o.d[0],'x '+o.q);}).join(''));
-        }else if(x.s===2){
-          var sum=0;p.print('<b>Bill, table '+(n+1)+'</b>'+x.o.map(function(o){sum+=o.d[1]*o.q;return row(o.q+' '+o.d[0],o.d[1]*o.q);}).join('')+row('Total',rs(sum),'sum'));
-        }
+        if(x.s===1){var a=Math.floor(Math.random()*6);x.o=[0,1,2].map(function(k){return {d:dishes[(a+k*2+(a%2&&k===2?1:0))%6],q:1+Math.floor(Math.random()*3)};}).filter(function(o,i,l){return l.findIndex(function(z){return z.d===o.d;})===i;});
+          p.print({name:'KITCHEN',left:'Table '+(n+1),right:clock(),rows:x.o.map(function(o){return [o.d[0],'',o.q+'x'];}),fast:1});
+        }else if(x.s===2){var sum=0,r=x.o.map(function(o){sum+=o.d[1]*o.q;return [o.d[0],String(o.q),n2(o.d[1]*o.q)];});
+          p.print({name:'Your Restaurant',left:'Table '+(n+1),right:clock(),head:['Item','Qty','Amount'],rows:r,total:['Total',rs(sum)],note:['Thank you. Visit again.'],fast:1});}
         show(n);
       }
-      w.append(floor);var q=[1,4,1,2,4,1,5,2,4,0,5,2,0,3,5,0,3,3],k=0;
-      return {hint:'Tap a table',first:2,next:function(){act(q[k++%q.length]);}};
+      var q=[1,4,1,2,3,4,5,2,0,3,5,0],k=0;return {hint:'Tap a table',first:2,pace:4200,next:function(){act(q[k++%q.length]);}};
     },
-    shop:function(w,p){
-      var goods=[['Atta','5 kg',245,'#a2511b'],['Tea','250 g',120,'#1d6b3a'],['Soap','4 bars',152,'#b3246b'],['Oil','1 litre',165,'#b45309'],['Biscuits','200 g',30,'#7a1f1f'],['Rice','5 kg',480,'#1f4e8c']];
-      var shelf=el('div','shelf'),sum=0,n=0,b=[];
-      goods.forEach(function(g,i){
-        var e=el('button','pack',g[0]+'<em>'+g[1]+', '+rs(g[2])+'</em>');e.style.setProperty('--c',g[3]);
-        e.setAttribute('aria-label','Scan '+g[0]+' '+g[1]);e.addEventListener('click',function(){act(i);});b.push(e);shelf.append(e);
-      });
-      function act(i){
-        var g=goods[i],e=b[i];e.classList.remove('hit');void e.offsetWidth;e.classList.add('hit');
-        if(n>=5){n=0;sum=0;}
-        sum+=g[2];n++;
-        if(n===1)p.print('<b>Your shop</b>'+row(g[0]+' '+g[1],g[2])+row('Total',rs(sum),'sum'));
-        else p.add(row(g[0]+' '+g[1],g[2]),rs(sum));
+    shop:function(w,p,I){
+      var G={tea:['Tea 250 g',120],soap:['Soap 4 bars',152],bisc:['Biscuits 200 g',30],atta:['Atta 5 kg',245],oil:['Oil 1 litre',165],rice:['Rice 5 kg',480]};
+      var st=stage(w,I.a,1320/950),keys=['tea','soap','bisc','atta','oil','rice'],sum=0,rows=[],lens=el('div','lens','<img alt=""/><i></i><b></b>');
+      keys.forEach(function(k){var z=I.at[k].z,b=[z[0],(z[1]-I.cut)/.95,z[2],z[3]/.95];G[k].box=b;G[k].w=win(st,I.a,b,'lift');spot(st,b,'Scan '+G[k][0]+', '+rs(G[k][1]),function(){act(k);});});
+      lens.setAttribute('aria-hidden','true');st.append(lens);
+      function act(k){
+        var g=G[k],b=g.box;keys.forEach(function(x){G[x].w.classList.toggle('on',x===k);});
+        lens.className='lens';void lens.offsetWidth;lens.firstChild.src=I.codes[k];lens.lastChild.textContent=g[0]+'  '+rs(g[1]);
+        lens.style.left=Math.max(17,Math.min(83,b[0]+b[2]/2))+'%';lens.style.top=(b[1]+b[3]*(b[3]>30?.60:.52))+'%';lens.classList.add('hit');
+        if(rows.length>=5){rows=[];sum=0;}
+        sum+=g[1];var had=rows.find(function(r){return r[0]===g[0];});if(had){had[1]=String(+had[1]+1);had[2]=n2(+had[1]*g[1]);}else rows.push([g[0],'1',n2(g[1])]);
+        var d={name:'Your Shop Name',left:'Bill 108',right:clock(),head:['Item','Qty','Amount'],rows:rows.slice(),total:['Total',rs(sum)],note:['Thank you. Visit again.'],fast:1};
+        if(rows.length<2)p.print(d);else p.set(d);
       }
-      w.append(shelf);var q=[0,4,1,3,2,5],k=0;
-      return {hint:'Tap an item to scan it',first:3,pace:1600,next:function(){act(q[k++%q.length]);}};
+      var q=['atta','tea','oil','bisc','rice','soap'],k=0;return {hint:'Tap an item to scan it',first:2,pace:2600,next:function(){act(q[k++%q.length]);}};
     },
-    takeaway:function(w,p){
-      var names=['Cooking','Packed','On the way'],food=['Veg biryani','Paneer roll','Masala dosa','Chole kulche','Thali'],riders=['Anil','Ravi','Sunil'];
-      var lanes=el('div','lanes'),col=[],bags=[],no=14;
-      names.forEach(function(n){var l=el('div','lane','<h4>'+n+'</h4>');col.push(l);lanes.append(l);});w.append(lanes);
-      function make(at){
-        var b=el('button','bag'),x={b:b,at:at,no:no++,f:pick(food)};
-        b.innerHTML='T-'+x.no+'<span>'+x.f+'</span>';b.addEventListener('click',function(){act(x);});
-        bags.push(x);col[at].append(b);label(x);return x;
-      }
-      function label(x){x.b.setAttribute('aria-label','Order T-'+x.no+', '+x.f+', '+(names[x.at]||'delivered'));}
-      function fresh(){
-        var x=make(0);if(!still&&x.b.animate)x.b.animate([{transform:'scale(.6)',opacity:0},{transform:'none',opacity:1}],{duration:260});
-        p.print('<b>Token T-'+x.no+'</b>'+row(x.f,'x 2')+row('Time',clock()));
-      }
+    takeaway:function(w,p,I){
+      var food=['Veg biryani','Paneer roll','Masala dosa','Chole kulche','Veg thali'],riders=['Anil','Ravi','Sunil'],st=stage(w,I.a,I.ratio),no=14,L=[];
+      ['Cooking','Packed','On the way'].forEach(function(n,i){tag(st,I.head[i][0],I.head[i][1],'<b>'+n+'</b>','lane');});
+      win(st,I.a,I.front,'front on');                       /* the side of the box stands in front of the bags in it */
+      function make(){var o=el('button','order'),x={b:o,at:-1,no:no++,f:pick(food)};o.innerHTML='<span class="chit"><b>T-'+x.no+'</b>'+x.f+'</span><span class="bagp"><img src="'+I.bag+'" alt=""/><b>T-'+x.no+'</b></span>';o.addEventListener('click',function(){act(x);});st.append(o);L.push(x);return x;}
+      function free(at){for(var i=0;i<2;i++)if(!L.some(function(x){return x.at===at&&x.slot===i;}))return i;return -1;}
+      function move(x,at){var s=free(at);if(s<0)return false;x.at=at;x.slot=s;var c=I.spots[at][s];x.b.className='order at'+at;x.b.style.left=c[0]+'%';x.b.style.top=c[1]+'%';x.b.style.zIndex=String(2+s+(at===2?0:2));x.b.setAttribute('aria-label','Order T-'+x.no+', '+x.f+', '+['cooking','packed','on the way'][at]);return true;}
+      function fresh(quiet){var x=make();if(!move(x,0)){x.b.remove();L.pop();return;}if(!quiet)p.print({name:'TOKEN T-'+x.no,left:'Takeaway',right:clock(),rows:[[x.f,'','2x']],fast:1});}
       function act(x){
-        if(x.at===2){bags.splice(bags.indexOf(x),1);x.b.remove();fresh();return;}
-        var a=x.b.getBoundingClientRect();x.at++;col[x.at].append(x.b);label(x);
-        var z=x.b.getBoundingClientRect();
-        if(!still&&x.b.animate)x.b.animate([{transform:'translate('+(a.left-z.left)+'px,'+(a.top-z.top)+'px)'},{transform:'none'}],{duration:680,easing:'cubic-bezier(.3,.9,.3,1)'});
-        if(x.at===2)p.print('<b>Delivery T-'+x.no+'</b>'+row('Rider',pick(riders))+row('Food',380)+row('Delivery',30)+row('To collect',rs(410),'sum'));
+        if(x.at===2){L.splice(L.indexOf(x),1);x.b.classList.add('gone');setTimeout(function(){x.b.remove();},600);if(free(0)>=0)fresh();return;}
+        if(!move(x,x.at+1)){var y=L.filter(function(z){return z.at===x.at+1;})[0];act(y);return;}
+        if(x.at===2)p.print({name:'DELIVERY T-'+x.no,left:'Rider '+pick(riders),right:clock(),rows:[[x.f,'','2x']],sums:[['Food','380'],['Delivery','30']],total:['Collect',rs(410)],fast:1});
+        else if(free(0)>=0)setTimeout(function(){if(free(0)>=0)fresh(true);},700);
       }
-      make(2);make(1);make(0);make(0);
-      return {hint:'Tap a bag to move it on',first:1,next:function(){
-        var one=bags.filter(function(x){return x.at===2;})[0],two=bags.filter(function(x){return x.at===1;})[0],zero=bags.filter(function(x){return x.at===0;})[0];
-        var count=function(n){return bags.filter(function(x){return x.at===n;}).length;};
-        act(count(2)>1?one:count(1)>1?two:zero||two||one);
-      }};
+      fresh(true);move(L[0],1);fresh(true);move(L[1],2);fresh(true);fresh();
+      return {hint:'Tap an order to move it on',first:0,pace:3600,next:function(){var by=function(n){return L.filter(function(x){return x.at===n;});};act(by(2).length>1?by(2)[0]:by(1).length>1?by(1)[0]:by(0)[0]||by(1)[0]||by(2)[0]);}};
     },
-    parking:function(w,p){
-      var lot=el('div','lot','<span class="way"></span><span class="gate"></span>'),gate=lot.querySelector('.gate'),slots=[],cars={},hues=['#e5484d','#f2f2f2','#3b82f6','#f59e0b','#9aa3ad','#22a06b'],h=0;
-      for(var i=0;i<8;i++){var s=el('span','slot '+(i<4?'up':'dn'),(i<4?'A':'B')+(i%4+1));s.style.left=(16+(i%4)*21)+'%';slots.push(s);lot.append(s);}
-      w.append(lot);
-      function spot(i){var s=slots[i],c=innerWidth<=640?[42,74]:[52,88];return {x:s.offsetLeft+(s.offsetWidth-c[0])/2,y:s.offsetTop+(s.offsetHeight-c[1])/2,mid:(lot.offsetHeight-c[1])/2,t:i<4?0:180};}
-      function lift(){gate.classList.add('open');setTimeout(function(){gate.classList.remove('open');},1300);}
-      function at(c,i){var m=spot(i);c.style.transform='translate('+m.x+'px,'+m.y+'px) rotate('+m.t+'deg)';}
+    parking:function(w,p,I){
+      var st=stage(w,I.a,1320/1000),cars={},h=0,S=I.at,bar=el('span','boom');st.append(bar);
+      S.forEach(function(s,i){tag(st,s[0],i<4?35:65.4,'<b>'+(i<4?'A':'B')+(i%4+1)+'</b>','bay');});
+      function lift(){bar.classList.add('up');setTimeout(function(){bar.classList.remove('up');},1900);}
+      function pose(x,y,a){return {left:x+'%',top:y+'%',transform:'translate(-50%,-50%) rotate('+a+'deg)'};}
       function enter(i,quiet){
-        var no='JH 01 '+pick(['AB','CD','EF','GH'])+' '+(1000+Math.floor(Math.random()*8999)),c=el('button','car'),m=spot(i);
-        c.style.setProperty('--c',hues[h++%hues.length]);c.setAttribute('aria-label','Car '+no+' in slot '+slots[i].textContent+'. Tap to check out');
-        c.addEventListener('click',function(){leave(i);});lot.append(c);cars[i]={c:c,no:no};at(c,i);
+        var no='JH 01 '+pick(['AB','CD','EF','GH'])+' '+(1000+Math.floor(Math.random()*8999)),c=el('button','auto','<img src="'+I.cars[h++%I.cars.length]+'" alt=""/>'),s=S[i],a=i<4?0:180;
+        Object.assign(c.style,pose(s[0],s[1],a));c.setAttribute('aria-label','Car '+no+'. Tap to check out');c.addEventListener('click',function(){leave(i);});st.append(c);cars[i]={c:c,no:no};
         if(quiet)return;lift();
-        if(!still&&c.animate)c.animate([{transform:'translate(-90px,'+m.mid+'px) rotate(90deg)'},{transform:'translate('+m.x+'px,'+m.mid+'px) rotate(90deg)',offset:.62},{transform:'translate('+m.x+'px,'+m.y+'px) rotate('+m.t+'deg)'}],{duration:1500,easing:'cubic-bezier(.45,.05,.3,1)'});
-        p.print('<b>Parking slip</b>'+row(no)+row('Car, slot '+slots[i].textContent)+row('In',clock()));
+        if(!still)c.animate([pose(-8,58,90),pose(s[0]-(i<4?3:3),58,90),Object.assign({offset:.78},pose(s[0],i<4?47:66,i<4?18:162)),pose(s[0],s[1],a)],{duration:2300,easing:'cubic-bezier(.4,.05,.25,1)'});
+        p.print({name:'PARKING SLIP',sub:[no],left:'Car, slot '+(i<4?'A':'B')+(i%4+1),right:clock(),note:['Keep this slip safe'],fast:1});
       }
       function leave(i){
-        var x=cars[i];if(!x)return;delete cars[i];var m=spot(i),hr=1+Math.floor(Math.random()*4);x.c.disabled=true;
-        p.print('<b>Exit</b>'+row(x.no)+row('Parked',hr+' h '+(5+Math.floor(Math.random()*50))+' min')+row('To pay',rs(20+hr*20),'sum'));lift();
-        if(still||!x.c.animate){x.c.remove();return;}
-        x.c.animate([{transform:'translate('+m.x+'px,'+m.y+'px) rotate('+m.t+'deg)'},{transform:'translate('+m.x+'px,'+m.mid+'px) rotate(270deg)',offset:.4},{transform:'translate(-90px,'+m.mid+'px) rotate(270deg)'}],{duration:1400,easing:'cubic-bezier(.45,.05,.3,1)',fill:'forwards'}).onfinish=function(){x.c.remove();};
+        var x=cars[i];if(!x)return;delete cars[i];var s=S[i],a=i<4?0:180,hr=1+Math.floor(Math.random()*4),fee=20+hr*20;x.c.disabled=true;lift();
+        p.print({name:'EXIT',sub:[x.no],rows:[['Parked','',hr+' h '+(5+Math.floor(Math.random()*50))+' min']],total:['To pay',rs(fee)],note:['Thank you'],fast:1});
+        if(still){x.c.remove();return;}
+        x.c.animate([pose(s[0],s[1],a),pose(s[0]+1,i<4?41:60,i<4?-30:210),Object.assign({offset:.45},pose(s[0]-5,41,-90+(i<4?0:360))),pose(-9,41,-90+(i<4?0:360))],{duration:2300,easing:'cubic-bezier(.45,.05,.4,1)',fill:'forwards'}).onfinish=function(){x.c.remove();};
       }
-      [1,6,3].forEach(function(i){enter(i,true);});
-      addEventListener('resize',function(){Object.keys(cars).forEach(function(i){at(cars[i].c,+i);});});
-      var q=[4,1,2,6,0,3,7,4,1,2,6,0,3,7],k=0;
-      return {hint:'Tap a car to check it out',first:1,pace:3000,next:function(){var i=q[k++%q.length];cars[i]?leave(i):enter(i);}};
+      [1,6,3].forEach(function(i){enter(i,true);});var q=[4,1,2,6,0,3,7,4,1,2,6,0,3,7],k=0;
+      return {hint:'Tap a car to check it out',first:1,pace:4600,next:function(){var i=q[k++%q.length];cars[i]?leave(i):enter(i);}};
     },
-    bus:function(w,p){
-      var stops=['Ranchi','Kuru','Latehar','Palamu','Garhwa'],fare=60,line=el('div','line'),coach=el('span','coach'),seats=el('div','seats'),here=0,dots=[],s=[];
-      stops.forEach(function(n,i){var d=el('span','stop','<span>'+n+'</span>');d.style.left=i*25+'%';dots.push(d);line.append(d);});line.append(coach);
-      for(var i=0;i<24;i++)(function(n){var b=el('button','seat',n+1);s.push({b:b,to:0});b.addEventListener('click',function(){sell(n);});seats.append(b);mark(n);})(i);
-      w.append(line,seats);
-      function mark(n){var x=s[n];x.b.classList.toggle('got',!!x.to);x.b.setAttribute('aria-label','Seat '+(n+1)+(x.to?', taken to '+stops[x.to]:', free'));}
-      function sell(n){
-        if(s[n].to){s[n].to=0;mark(n);return;}
-        if(here===4)drive();
-        var to=here+1+Math.floor(Math.random()*(4-here));s[n].to=to;mark(n);
-        p.print('<b>Bus ticket</b>'+row(stops[here]+' to '+stops[to])+row('Seat',n+1)+row('Fare',rs((to-here)*fare),'sum'));
-      }
-      function drive(){
-        here=(here+1)%5;coach.style.left=here*25+'%';dots.forEach(function(d,i){d.classList.toggle('on',i<=here);});
-        s.forEach(function(x,n){if(x.to&&(x.to<=here||here===0)){x.to=0;mark(n);}});
-      }
-      dots[0].classList.add('on');[2,9,17].forEach(function(n){s[n].to=4;mark(n);});
-      var q=[4,11,-1,20,7,-1,13,1,-1,22,-1,-1],k=0;
-      return {hint:'Tap a seat to give a ticket',first:2,next:function(){var n=q[k++%q.length];n<0?drive():s[n].to?sell((n+5)%24):sell(n);}};
+    bus:function(w,p,I){
+      var stops=['Ranchi','Kuru','Latehar','Palamu','Garhwa'],fare=60,here=0,s=[],st=el('div','stage road');st.style.aspectRatio='1320/800';w.append(st);
+      st.innerHTML='<span class="tar" style="background-image:url('+I.road+')"></span><div class="line"><i></i></div>';var line=st.querySelector('.line'),gone=line.firstChild,dots=stops.map(function(n,i){var d=el('span','stop','<b>'+n+'</b>');d.style.left=i*25+'%';line.append(d);return d;});
+      var bus=el('div','coach');bus.innerHTML='<img src="'+I.a+'" alt=""/>';st.append(bus);
+      I.at.forEach(function(c,n){var b=[c[0]-6.4,c[1]-9.6,12.8,19.2],x={to:0,w:win(bus,I.b,b,'seat')};x.b=spot(bus,b,'',function(){sell(n);});s.push(x);mark(n);});
+      function mark(n){s[n].w.classList.toggle('on',!!s[n].to);s[n].b.setAttribute('aria-label','Seat '+(n+1)+(s[n].to?', taken to '+stops[s[n].to]:', free'));}
+      function sell(n){if(s[n].to){s[n].to=0;mark(n);return;}if(here===4)drive();var to=here+1+Math.floor(Math.random()*(4-here));s[n].to=to;mark(n);
+        p.print({name:'BUS TICKET',sub:[stops[here]+' to '+stops[to]],left:'Seat '+(n+1),right:clock(),total:['Fare',rs((to-here)*fare)],note:['Happy journey'],fast:1});}
+      function drive(){here=(here+1)%5;gone.style.width=here*25+'%';st.classList.add('go');setTimeout(function(){st.classList.remove('go');dots.forEach(function(d,i){d.classList.toggle('on',i<=here);});s.forEach(function(x,n){if(x.to&&(x.to<=here||here===0)){x.to=0;mark(n);}});},still?0:2400);}
+      dots[0].classList.add('on');[2,9,17,20].forEach(function(n){s[n].to=4;mark(n);});var q=[4,11,-1,22,7,-1,13,1,-1,18,-1,-1],k=0;
+      return {hint:'Tap a seat to give a ticket',first:2,pace:3800,next:function(){var n=q[k++%q.length];n<0?drive():s[n].to?sell((n+5)%24):sell(n);}};
     },
-    hotel:function(w,p){
-      var house=el('div','house','<p></p>'),sign=house.firstChild,wins=el('div','wins'),r=[];
-      [4,3,2,1].forEach(function(f){for(var i=1;i<=4;i++)(function(no){var b=el('button','win',no),x={b:b,no:no,on:false};r.push(x);b.addEventListener('click',function(){act(x);});wins.append(b);})(f*100+i);});
-      house.append(wins,el('div','door'));w.append(house);
-      function show(){var n=r.filter(function(x){return x.on;}).length;sign.textContent=n+' of 16 rooms taken';r.forEach(function(x){x.b.classList.toggle('lit',x.on);x.b.setAttribute('aria-label','Room '+x.no+(x.on?', taken':', free'));});}
-      function act(x){
-        x.on=!x.on;show();
-        if(x.on)p.print('<b>Room '+x.no+'</b>'+row('Check-in',clock())+row('Guests',2));
-        else{var n=1+Math.floor(Math.random()*3);p.print('<b>Bill, room '+x.no+'</b>'+row(n+(n>1?' nights':' night'),1200*n)+row('Food',460)+row('Total',rs(1200*n+460),'sum'));}
-      }
-      [1,6,8,14].forEach(function(i){r[i].on=true;});show();
-      var q=[3,10,6,5,12,1,0,15,8,9,3,2,14,10,5,7,12,0],k=0;
-      return {hint:'Tap a room',first:2,next:function(){act(r[q[k++%q.length]]);}};
+    hotel:function(w,p,I){
+      var st=stage(w,I.a,1320/1000),r=[],sign=tag(st,50,97,'','count');
+      I.at.forEach(function(b,i){var no=(4-Math.floor(i/4))*100+i%4+1,x={no:no,on:false,w:win(st,I.b,b)};x.b=spot(st,b,'',function(){act(x);});r.push(x);});
+      function show(){sign.innerHTML='<b>'+r.filter(function(x){return x.on;}).length+'</b> of 16 rooms taken';r.forEach(function(x){x.w.classList.toggle('on',x.on);x.b.setAttribute('aria-label','Room '+x.no+(x.on?', taken':', free'));});}
+      function act(x){x.on=!x.on;show();
+        if(x.on)p.print({name:'ROOM '+x.no,left:'Check-in',right:clock(),rows:[['Guests','','2'],['Rent, a night','','1,200']],note:['Welcome'],fast:1});
+        else{var n=1+Math.floor(Math.random()*3);p.print({name:'Your Hotel',left:'Room '+x.no,right:clock(),rows:[[n+(n>1?' nights':' night'),'',n2(1200*n)],['Food','','460']],total:['Total',rs(1200*n+460)],note:['Thank you. Come again.'],fast:1});}}
+      [1,6,8,11,14].forEach(function(i){r[i].on=true;});show();var q=[3,10,6,5,12,1,0,15,8,9,3,2,14,10,5,7,12,0],k=0;
+      return {hint:'Tap a window',first:2,pace:3200,next:function(){act(r[q[k++%q.length]]);}};
     },
-    school:function(w,p){
-      var board=el('div','board','<p></p>'),say=board.firstChild,rolls=el('div','rolls'),r=[],k=0;
-      for(var i=1;i<=24;i++)(function(n){var b=el('button','roll',n+'<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M8 22l9 9L33 10"/></svg>'),x={b:b,n:n,on:false};r.push(x);b.addEventListener('click',function(){act(x);});rolls.append(b);})(i);
-      board.append(rolls);w.append(board);
-      function show(){say.textContent='Present today: '+r.filter(function(x){return x.on;}).length+' of 24';r.forEach(function(x){x.b.classList.toggle('here',x.on);x.b.setAttribute('aria-label','Roll number '+x.n+(x.on?', present':', not marked'));});}
-      function act(x){x.on=!x.on;show();if(x.on&&k++%3===0)p.print('<b>Fee receipt</b>'+row('Roll number',x.n)+row('Tuition',800)+row('Bus',300)+row('Paid',rs(1100),'sum'));}
-      [0,1,2,4,5].forEach(function(i){r[i].on=true;});show();
-      return {hint:'Tap a roll number',first:3,pace:1400,next:function(){
-        var off=r.filter(function(x){return !x.on&&x.n!==4&&x.n!==17;});
-        if(off.length)act(off[0]);else{r.forEach(function(x){x.on=false;});show();}
-      }};
+    school:function(w,p,I){
+      var st=stage(w,I.a,1320/1000),r=[],k=0,sign=tag(st,50,7,'','count');
+      I.at.forEach(function(c,i){var b=[c[0]-7.6,c[1]-10.4,15.2,20.8],x={n:i+1,on:false,w:win(st,I.b,b,'seat')};x.b=spot(st,b,'',function(){act(x);});x.t=tag(st,c[0],c[1]+7.6,String(i+1),'roll');r.push(x);});
+      function show(){sign.innerHTML='<b>'+r.filter(function(x){return x.on;}).length+'</b> of 24 present';r.forEach(function(x){x.w.classList.toggle('on',x.on);x.t.classList.toggle('on',x.on);x.b.setAttribute('aria-label','Roll number '+x.n+(x.on?', present':', not marked'));});}
+      function act(x){x.on=!x.on;show();if(x.on&&k++%3===0)p.print({name:'FEE RECEIPT',left:'Roll number '+x.n,right:clock(),rows:[['Tuition','','800'],['Bus','','300']],total:['Paid',rs(1100)],note:['Thank you'],fast:1});}
+      [0,1,2,4,5,7,8].forEach(function(i){r[i].on=true;});show();
+      return {hint:'Tap a desk to mark present',first:2,pace:1700,next:function(){var off=r.filter(function(x){return !x.on&&x.n!==4&&x.n!==17;});if(off.length)act(off[0]);else{r.forEach(function(x){x.on=false;});show();}}};
     },
-    dealer:function(w,p,box){
+    dealer:function(w,p,I,box){
       var goods=JSON.parse(box.getAttribute('data-goods')),grid=el('div','goods'),got=[],form=document.querySelector('.tx-enq'),out=document.querySelector('.picked');
       goods.forEach(function(g){
         var b=el('button','good','<img src="'+g[1]+'" alt=""/>'+g[0]);b.setAttribute('aria-pressed','false');
-        b.addEventListener('click',function(){
-          var i=got.indexOf(g[0]);i<0?got.push(g[0]):got.splice(i,1);b.setAttribute('aria-pressed',String(i<0));show();
-        });grid.append(b);
+        b.addEventListener('click',function(){var i=got.indexOf(g[0]);i<0?got.push(g[0]):got.splice(i,1);b.setAttribute('aria-pressed',String(i<0));show();});grid.append(b);
       });w.append(grid);
       function show(){
-        p.print('<b>I want to sell</b>'+(got.length?got.map(function(x){return row(x);}).join('')+row('Rate','On call','sum'):row('Tap what you sell')));
-        if(out)out.textContent=got.length?'You chose: '+got.join(', ')+'.':'';
-        if(form)form.setAttribute('data-items',got.join('|'));
+        var d={name:'I WANT TO SELL',rows:got.map(function(x){return [x,'',''];}),total:got.length?['Dealer rate','on call']:null,note:got.length?[]:['Tap what you sell'],fast:1};
+        got.length<2?p.print(d):p.set(d);
+        if(out)out.textContent=got.length?'You chose: '+got.join(', ')+'.':'';if(form)form.setAttribute('data-items',got.join('|'));
       }
-      show();return {hint:'Tap what you want to sell'};
+      show();return {hint:''};
     }
   };
 
   function run(box){
     var make=SCENES[box.getAttribute('data-scene')];if(!make)return;
-    box.replaceChildren();
-    var world=el('div','world');box.append(world);
-    var s=make(world,printer(box),box),on=false,held=false,rest=0;
-    world.append(el('p','hint',s.hint));
+    var I=JSON.parse(box.getAttribute('data-real')||'{}');box.replaceChildren();
+    var world=el('div','world'),press=el('div','tx-prn');press.setAttribute('data-printer',I.printer);press.setAttribute('aria-hidden','true');box.append(world,press);
+    var out=window.TXR.rig(press),s=make(world,out,I,box),on=false,held=false,rest=0,bar=el('div','under');world.append(bar);
+    if(s.hint)bar.append(el('p','hint',s.hint));
     if(!s.next)return;
     for(var i=0;i<s.first;i++)s.next();
     if(still)return;
     var stop=el('button','hold','Pause');
-    stop.addEventListener('click',function(){held=!held;stop.textContent=held?'Play':'Pause';});world.append(stop);
-    world.addEventListener('pointerdown',function(){rest=Date.now()+7000;});
+    stop.addEventListener('click',function(){held=!held;stop.textContent=held?'Play':'Pause';});bar.append(stop);
+    world.addEventListener('pointerdown',function(){rest=Date.now()+9000;});
     world.addEventListener('focusin',function(e){if(e.target.matches(':focus-visible'))rest=Date.now()+15000;});
-    new IntersectionObserver(function(e){on=e[0].isIntersecting;},{threshold:.25}).observe(box);
+    new IntersectionObserver(function(e){on=e[0].isIntersecting;},{threshold:.25}).observe(world);
     setInterval(function(){if(on&&!held&&!document.hidden&&Date.now()>rest)s.next();},s.pace||2600);
   }
 
