@@ -293,3 +293,25 @@
 @media (min-width:992px){.lead1{min-height:112px}}
 @media (max-width:991px){.pb .lead1{max-width:560px;align-self:center}}
 @media (max-width:400px){.pb .namebar input,.pb .namebar input:focus{font-size:1rem;padding:0 4px 0 14px}.pb .namebar .b1{padding:0 20px}}
+
+/* ---------- What they get for the number: seven free days ---------- */
+.gift{margin-top:26px;max-width:540px;background:#15171c;color:#fff;border-radius:24px;padding:18px 18px 16px;box-shadow:0 22px 44px -22px rgba(21,17,14,.6)}
+.gift .gt{display:flex;align-items:center;gap:14px;margin:0 4px 13px}.gift .gt svg{flex:none;width:44px;height:44px;padding:8px;border-radius:13px;background:#ffb547;color:#15171c}
+.gift .gt b{display:block;font-size:1.28rem;letter-spacing:-.02em;line-height:1.2}.gift .gt span{color:#cdd1d9;font-size:1rem;line-height:1.35}
+.pb .gift label{display:flex;margin:0;position:static;width:auto;height:auto;clip-path:none}.pb .gift input,.pb .gift input:focus{border-radius:0;box-shadow:none!important}
+.gift .tx-lead .r{box-shadow:none}.gift .tx-lead .r:focus-within{box-shadow:0 0 0 3px #ffb547}
+.gift .tx-lead .r button,.gift .tx-lead.ok .r button{background:#128c4b;padding:0 28px}.gift .tx-lead .r button:hover{background:#0d7a40}
+.gift .tx-lead .m{color:#ffc9b8}.gift:has(.done) .gt{display:none}.gift:has(.done){padding:0;background:none;box-shadow:none}
+@media (prefers-reduced-motion:no-preference){.gift .gt svg{animation:tx-gift 5s ease-in-out infinite;transform-origin:50% 90%}}
+@keyframes tx-gift{0%,86%,100%{transform:none}89%{transform:rotate(-9deg)}92%{transform:rotate(8deg)}95%{transform:rotate(-5deg)}98%{transform:rotate(3deg)}}
+@media (min-width:992px){.pb h1{margin-bottom:.4em!important}.pb .kinds{margin-top:10px}}
+@media (min-width:992px) and (max-height:800px){.gift{margin-top:16px}.pb h1{font-size:clamp(2.4rem,min(4.2vw,calc(var(--hh)*.122)),4rem)!important}}
+@media (max-width:991px){
+.deck{--hh:clamp(560px,calc(100svh - 130px),760px)}
+.gift{order:4;width:100%;max-width:560px;align-self:center;margin:8px 0 0;padding:12px;border-radius:20px;z-index:2}
+.gift .gt{margin:0 4px 9px;gap:11px}.gift .gt svg{width:36px;height:36px;padding:6px;border-radius:10px}.gift .gt b{font-size:1.08rem}.gift .gt span{font-size:.93rem}
+.gift .tx-lead input{height:44px!important;font-size:1.05rem!important}.gift .tx-lead .r button,.gift .tx-lead.ok .r button{min-height:44px;padding:0 20px}
+.pb .tx-prn{--w:min(58vw,calc((var(--hh) - 400px)*.86))}
+}
+@media (max-width:400px){.gift .gt span{display:none}}
+@media (max-width:400px){.gift .tx-lead .r button,.gift .tx-lead.ok .r button{padding:0 14px;font-size:1rem}.gift .tx-lead label{padding-left:12px}.gift .tx-lead .c{margin-right:6px}.gift .tx-lead input{font-size:1rem!important}.gift .gt b{font-size:1.02rem}}
