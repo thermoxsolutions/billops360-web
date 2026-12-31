@@ -86,6 +86,20 @@ const P = 'p:9811100002';
 check('only the owner sees the people', (await b.call({ a: 'crm' })).code === 'FORBIDDEN' && (await b.call({ a: 'crm', key: K })).code === 'FORBIDDEN');
 check('a person is added by hand', (await b.call({ key, a: 'person', name: 'Asha', phone: '+91 98111 00002', want: 'Printer' })).data.id === P);
 check('a short number is not', !(await b.call({ key, a: 'person', name: 'Asha', phone: '98111' })).ok);
+check('a lead keeps where it came from, the model and the city', await (async () => {
+  await b.call({ key, a: 'person', phone: '9811100003', src: 'Instagram', item: 'Thermal Printer TX101', city: 'Patna', want: '' });
+  const p = (await b.call({ key, a: 'crm' })).data.person.find((x) => x.id === 'p:9811100003');
+  return p.src === 'Instagram' && p.item === 'Thermal Printer TX101' && p.city === 'Patna' && p.name === '';
+})());
+check('a corrected number takes its story along, and the day', await (async () => {
+  await b.call({ key, a: 'crm-save', id: 'p:9811100003', stage: 'talk', due: Date.now() + 86400000, note: 'Asked twice' });
+  const before = (await b.call({ key, a: 'crm' })).data.person.find((x) => x.id === 'p:9811100003').at;
+  await b.call({ key, a: 'person', was: 'p:9811100003', phone: '9811100004', src: 'Facebook' });
+  const d = (await b.call({ key, a: 'crm' })).data, p = d.person.find((x) => x.id === 'p:9811100004');
+  return p.at === before && p.src === 'Facebook' && !d.person.some((x) => x.id === 'p:9811100003') && d.said.some((x) => x.id === 'p:9811100004') && d.state.some((x) => x.id === 'p:9811100004');
+})());
+check('but not onto somebody else', !(await b.call({ key, a: 'person', was: 'p:9811100004', phone: '9811100002' })).ok);
+await b.call({ key, a: 'forget', id: 'p:9811100004' });
 check('a call is written down', (await b.call({ key, a: 'crm-save', id: P, stage: 'talk', due: Date.now() + 86400000, note: 'Wants a price' })).ok);
 const c1 = (await b.call({ key, a: 'crm' })).data;
 check('and read back', c1.state[0].stage === 'talk' && c1.state[0].due > Date.now() && c1.said[0].note === 'Wants a price' && c1.person[0].name === 'Asha');

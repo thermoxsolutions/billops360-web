@@ -88,6 +88,9 @@ export class ParcelBook {
     if (!crm.includes('why')) sql.exec("ALTER TABLE crm ADD COLUMN why TEXT DEFAULT ''");
     if (!crm.includes('worth')) sql.exec('ALTER TABLE crm ADD COLUMN worth REAL');
     if (!crm.includes('said')) sql.exec("ALTER TABLE crm ADD COLUMN said TEXT DEFAULT ''");
+    /* a lead written down by hand: where it came from, which model, which city */
+    const own = sql.exec('SELECT * FROM pragma_table_info(?)', 'person').toArray().map((c) => c.name);
+    for (const c of ['src', 'item', 'city']) if (!own.includes(c)) sql.exec(`ALTER TABLE person ADD COLUMN ${c} TEXT DEFAULT ''`);
     const has = sql.exec('SELECT * FROM pragma_table_info(?)', 'amazon').toArray().map((c) => c.name);
     if (!has.includes('pay')) sql.exec("ALTER TABLE amazon ADD COLUMN pay TEXT DEFAULT ''");
     if (!has.includes('total')) sql.exec('ALTER TABLE amazon ADD COLUMN total REAL');
@@ -248,7 +251,7 @@ export class ParcelBook {
     }
     /* ---- people to call ---- */
     if (a === 'crm') {
-      return { ok: true, data: { state: this.all('SELECT id, stage, due, changed, why, worth, said FROM crm'), said: this.all('SELECT id, at, note FROM said ORDER BY n DESC LIMIT 2000'), person: this.all('SELECT id, name, want, at FROM person'), cart: this.all('SELECT n, ref, t, say, part, at FROM cart ORDER BY n LIMIT 100') } };
+      return { ok: true, data: { state: this.all('SELECT id, stage, due, changed, why, worth, said FROM crm'), said: this.all('SELECT id, at, note FROM said ORDER BY n DESC LIMIT 2000'), person: this.all('SELECT id, name, want, at, src, item, city FROM person'), cart: this.all('SELECT n, ref, t, say, part, at FROM cart ORDER BY n LIMIT 100') } };
     }
     if (a === 'crm-save') {
       const id = who(ask.id), stage = STAGES.includes(ask.stage) ? ask.stage : '', due = Number(ask.due), note = text(ask.note, 500);
@@ -277,8 +280,15 @@ export class ParcelBook {
     if (a === 'person') {
       const id = who('p:' + String(ask.phone || '').replace(/\D/g, '').slice(-10)), name = text(ask.name, 80);
       if (!id) return no('VALIDATION_ERROR', 'The mobile number has 10 digits.');
-      if (!name) return no('VALIDATION_ERROR', 'Write the name.');
-      this.sql.exec('INSERT OR REPLACE INTO person (id, name, want, at) VALUES (?, ?, ?, ?)', id, name, text(ask.want, 300), now);
+      const was = text(ask.was, 90), old = was ? this.one('SELECT at FROM person WHERE id = ?', was) : null;
+      if (was && !old) return no('NOT_FOUND', 'That lead is not on the desk any more.');
+      if (was && was !== id && (this.one('SELECT id FROM person WHERE id = ?', id) || this.one('SELECT id FROM crm WHERE id = ?', id))) return no('VALIDATION_ERROR', 'That number is already on the desk.');
+      /* a corrected number takes its story along */
+      if (was && was !== id) {
+        for (const t of ['person', 'crm', 'said']) this.sql.exec(`UPDATE ${t} SET id = ? WHERE id = ?`, id, was);
+        this.sql.exec('DELETE FROM ask WHERE id = ?', was);
+      }
+      this.sql.exec('INSERT OR REPLACE INTO person (id, name, want, at, src, item, city) VALUES (?, ?, ?, ?, ?, ?, ?)', id, name, text(ask.want, 300), old ? old.at : now, text(ask.src, 40), text(ask.item, 120), text(ask.city, 60));
       return { ok: true, data: { id } };
     }
     if (a === 'forget') {

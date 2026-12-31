@@ -294,7 +294,7 @@
       var t=ten(phone),e=String(mail||'').trim().toLowerCase(),id=t?'p:'+t:/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)?'e:'+e:'';if(!id||OURS.indexOf(t||e)>-1)return;
       var p=by[id]||(by[id]={id:id,phone:t,email:e,name:'',did:[],at:0,stage:'new',due:null,said:[]});
       if(x.name&&!p.name)p.name=x.name;if(e&&!p.email)p.email=e;if(x.lead){p.lead=x.lead;p.was=x.was||'';}if(x.stage)p.stage=x.stage;
-      p.did.push({src:x.src,want:x.want||'',at:x.at||0,hot:!!x.hot});if(x.mailed)p.mailed=true;p.guess=Math.max(p.guess||0,x.worth||0);p.at=Math.max(p.at,x.at||0);
+      p.did.push({hand:!!x.hand,item:x.item||'',src:x.src,want:x.want||'',at:x.at||0,hot:!!x.hot});if(x.mailed)p.mailed=true;p.guess=Math.max(p.guess||0,x.worth||0);p.at=Math.max(p.at,x.at||0);
     }
     L.leads.forEach(function(l){
       /* marked not interested, and then in the demo again: that is a new lead */
@@ -313,7 +313,7 @@
     partners.forEach(function(p){P[p.id]=p;});cl.forEach(function(l){(G[l.order_id[0]]=G[l.order_id[0]]||[]).push(String(l.product_id[1]).replace(/^\[[^\]]*\]\s*/,''));});
     carts.forEach(function(c){var p=P[c.partner_id[0]],at=odoo(c.date_order);if(!p||p.active===false||at>Date.now()-3600000)return;put(p.mobile||p.phone,p.email,{src:'Left in cart',at:at,name:p.name,want:(G[c.id]||[]).join(', ')+(c.amount_total?'. '+rs(c.amount_total):''),worth:c.amount_total,mailed:!!c.cart_recovery_email_sent&&at>Date.UTC(2026,11,31,8)});});
     orders.filter(unpaid).forEach(function(o){if(o.at>Date.now()-30*DAYMS)put(o.phone,o.mail,{src:'Did not pay',hot:true,at:o.at,name:o.name,want:o.ref+', '+o.goods+'. '+rs(o.total),worth:o.total});});
-    C.person.forEach(function(p){put(p.id.slice(0,2)==='p:'?p.id.slice(2):'',p.id.slice(0,2)==='e:'?p.id.slice(2):'',{src:'Added by you',hot:true,at:p.at,name:p.name,want:p.want});if(by[p.id])by[p.id].own=true;});
+    C.person.forEach(function(p){put(p.id.slice(0,2)==='p:'?p.id.slice(2):'',p.id.slice(0,2)==='e:'?p.id.slice(2):'',{src:p.src||'Added by you',item:p.item||'',hand:true,hot:true,at:p.at,name:p.name,want:[p.item,p.city,p.want].filter(Boolean).join('. ')});if(by[p.id])by[p.id].own=p;});
     C.said.forEach(function(n){if(by[n.id])by[n.id].said.push(n);});
     C.state.forEach(function(s){var p=by[s.id];if(!p)return;p.stage=s.stage;p.due=s.due;p.touched=s.changed;p.why=s.why||'';p.worth=s.worth||0;p.ans=s.said||'';
       /* came back after it was closed: that is new again */
@@ -330,7 +330,7 @@
   function ten10(n){var d=new Date();d.setHours(10,0,0,0);return +d+n*DAYMS;}
   function linkOf(p){return LINK[p.id]?location.origin+'/reply?k='+LINK[p.id]:'';}
   function hello(p){
-    var n=(p.name||'').trim().split(/\s+/)[0],s=p.did[0],t={'Demo':'You tried the TX360 billing demo on our website. Shall I show you how it works for your shop?','Enquiry':'You asked us about our billing machine and software on our website'+(s.want?' ('+s.want.replace(/\. .*$/,'').replace(/,\s*(both|printer|software)$/i,'')+')':'')+'. How can I help you?','Message':'Thank you for your message on our website. How can I help you?','Free trial':'You are using the free trial of TX360. Is everything working well in your shop?','Trial over':'Your free trial of TX360 has ended. Shall we go on? Your data is safe.','Plan ends soon':'Your TX360 plan ends soon. Shall I renew it for you?','Left in cart':'You left something in your cart on our website: '+s.want+'. Do you have a question about it?','Did not pay':'Your order '+s.want.split(',')[0]+' is saved, but the payment did not go through. Shall I help you to pay, or do you want cash on delivery?'}[s.src]||'How can I help you?';
+    var n=(p.name||'').trim().split(/\s+/)[0],s=p.did[0],t={'Demo':'You tried the TX360 billing demo on our website. Shall I show you how it works for your shop?','Enquiry':'You asked us about our billing machine and software on our website'+(s.want?' ('+s.want.replace(/\. .*$/,'').replace(/,\s*(both|printer|software)$/i,'')+')':'')+'. How can I help you?','Message':'Thank you for your message on our website. How can I help you?','Free trial':'You are using the free trial of TX360. Is everything working well in your shop?','Trial over':'Your free trial of TX360 has ended. Shall we go on? Your data is safe.','Plan ends soon':'Your TX360 plan ends soon. Shall I renew it for you?','Left in cart':'You left something in your cart on our website: '+s.want+'. Do you have a question about it?','Did not pay':'Your order '+s.want.split(',')[0]+' is saved, but the payment did not go through. Shall I help you to pay, or do you want cash on delivery?'}[s.hand?'':s.src]||(s.item?'You asked us about '+s.item+'. ':'')+'How can I help you?';
     return 'Hello'+(n?' '+n:'')+', this is ThermoX Solutions. '+t+(linkOf(p)?'\n\nAnswer in one tap:\n'+linkOf(p):'');
   }
   function wrote(p,first){sheet('What happened?',function(d){
@@ -363,9 +363,31 @@
       box.replaceChildren(el('p','dk-q',(n+1)+' of '+L.length+': '+(p.name||p.phone||p.email)+', '+p.did[0].src),t,btn(p.phone?'Send on WhatsApp':'Send by email','big wa',function(){first(p,function(){n++;next();});}),btn('Not this one','dk-later',function(){n++;next();}));
     }
     next();d.addEventListener('close',draw);});}
-  function addLead(){sheet('Add a lead',function(d){
-    var f=el('form'),a=field('Name','',{maxlength:80}),b=field('Mobile number','',{inputmode:'tel',maxlength:16}),c=field('What do they want?','',{maxlength:300}),m=el('p','dk-err'),go=el('button','big','Add');go.type='submit';m.setAttribute('role','alert');f.append(a,b,c,m,go);d.append(f);
-    f.addEventListener('submit',function(e){e.preventDefault();m.textContent='';go.disabled=true;ask({a:'person',name:a.box.value,phone:b.box.value,want:c.box.value}).then(loadPeople).then(function(){d.close();view='leads';lt='new';draw();note('Added');}).catch(function(x){go.disabled=false;m.textContent=x.message;});});});}
+  /* what we sell, as it stands in the shop now; spare parts last */
+  var MODELS=[],FROM=['Facebook','Instagram','WhatsApp','Phone call','Google','YouTube','IndiaMART','Justdial','Amazon','Came to the shop','Friend or old customer','Other'];
+  function loadModels(){return Promise.all([kw('product.template','search_read',[[['sale_ok','=',true],['is_published','=',true]],['name','public_categ_ids']],{order:'name',limit:300}),kw('product.public.category','search_read',[[],['name']],{order:'sequence,id'})]).then(function(r){models(r[0],r[1]);});}
+  function models(P,C){
+    var G=C.map(function(c){return [c.name,[]];}),rest=['More',[]];
+    P.forEach(function(p){var at=-1;C.forEach(function(c,i){if(at<0&&p.public_categ_ids.indexOf(c.id)>-1)at=i;});(at<0?rest:G[at])[1].push(p.name);});
+    G.forEach(function(g){if(/software/i.test(g[0]))g[1].push('School software','Hotel software');});
+    MODELS=G.concat([rest]).filter(function(g){return g[1].length;}).sort(function(a,b){return /spare/i.test(a[0])-/spare/i.test(b[0]);});
+  }
+  function choose(t,first,list,v){
+    var l=el('label'),s=el('select');function opt(x,val){var o=el('option','',x);o.value=val===undefined?x:val;return o;}
+    s.append(opt(first,''));var has=!v;
+    list.forEach(function(g){if(typeof g==='string'){s.append(opt(g));has=has||g===v;}else{var q=el('optgroup');q.label=g[0];g[1].forEach(function(x){q.append(opt(x));has=has||x===v;});s.append(q);}});
+    if(!has)s.append(opt(v));s.value=v||'';l.append(el('span','',t),s);l.box=s;return l;
+  }
+  function addLead(p){var o=p&&p.own||null;sheet(o?'Change the lead':'Add a lead',function(d){
+    var f=el('form'),b=field('Mobile number',o?p.phone:'',{type:'tel',inputmode:'tel',maxlength:16,autocomplete:'off'}),a=field('Name',o?o.name:'',{maxlength:80,autocomplete:'off',placeholder:'Optional'}),
+      s=choose('Where did they come from?','Choose',FROM,o?o.src:''),i=choose('Which model do they want?','Not decided yet',MODELS.concat(['Something else']),o?o.item:''),k=field('Write the model','',{maxlength:120}),
+      y=field('City',o?o.city:'',{maxlength:60,autocomplete:'off'}),c=field('Anything else',o?o.want:'',{maxlength:300,placeholder:'For example: wants 2, for a medical shop'}),m=el('p','dk-err'),go=el('button','big',o?'Save':'Add'),two=el('div','dk-two');
+    go.type='submit';m.setAttribute('role','alert');k.hidden=true;i.box.addEventListener('change',function(){k.hidden=i.box.value!=='Something else';if(!k.hidden)k.box.focus();});
+    two.append(a,y);f.append(b,s,i,k,two,c,m,go);d.append(f);
+    f.addEventListener('submit',function(e){e.preventDefault();m.textContent='';
+      if(!ten(b.box.value)){m.textContent='The mobile number has 10 digits.';b.box.focus();return;}
+      if(!s.box.value){m.textContent='Choose where they came from.';s.box.focus();return;}
+      go.disabled=true;ask({a:'person',was:o?p.id:'',phone:b.box.value,name:a.box.value,src:s.box.value,item:k.hidden?i.box.value:k.box.value,city:y.box.value,want:c.box.value}).then(loadPeople).then(function(){d.close();view='leads';if(!o)lt='new';find=o?find:'';draw();note(o?'Saved':'Added');}).catch(function(x){go.disabled=false;m.textContent=x.message;});});});}
   function leadCard(p){
     var c=el('article','dk-card'),h=el('div','dk-h'),t=el('div'),s=p.did[0],seen={};
     t.append(el('h3','',p.name||(p.phone?p.phone.slice(0,5)+' '+p.phone.slice(5):p.email)),el('p','',[p.name&&p.phone?p.phone.slice(0,5)+' '+p.phone.slice(5):'',p.at?day(p.at,1):''].filter(Boolean).join(', ')));h.append(t);
@@ -379,7 +401,7 @@
     if(p.ans!=='no')r.append(btn(p.stage==='new'?'Send message':p.phone?'WhatsApp':'Email','wa1',function(){first(p);}));
     if(p.phone){var a=el('a','','Call');a.href='tel:+91'+p.phone;r.append(a);}
     r.append(btn('What happened?','',function(){wrote(p);}));if(p.stage!=='lost'&&p.stage!=='won')r.append(btn('Drop','',function(){wrote(p,'lost');}));c.append(r);
-    if(p.own){var m=el('div','dk-more');m.append(btn('Remove','',function(){ask({a:'forget',id:p.id}).then(loadPeople).then(function(){draw();note('Removed');}).catch(function(x){note(x.message,true);});}));c.append(m);}
+    if(p.own){var m=el('div','dk-more');m.append(btn('Change','',function(){addLead(p);}),btn('Remove','',function(){ask({a:'forget',id:p.id}).then(loadPeople).then(function(){draw();note('Removed');}).catch(function(x){note(x.message,true);});}));c.append(m);}
     return c;
   }
   /* ---- today: the few things that matter, most urgent first ---- */
@@ -407,6 +429,8 @@
     var m=new Date();m.setDate(1);m.setHours(0,0,0,0);var M=people.filter(function(p){return p.at>=+m||(p.touched||0)>=+m;}),won=M.filter(function(p){return p.stage==='won';}),asked=people.filter(function(p){return p.said.some(function(n){return n.note==='Message sent';})||p.mailed;}),ans=people.filter(function(p){return p.ans;}),q=leadIn('quote').reduce(function(a,p){return a+(p.worth||0);},0),box=el('div','dk-sums');
     function one(a,b){var x=el('p');x.append(el('b','',a),' '+b);box.append(x);}
     one(String(M.length),'leads this month');one(String(won.length),'bought'+(won.some(function(p){return p.worth;})?', '+rs(won.reduce(function(a,p){return a+(p.worth||0);},0)):''));one(rs(q),'waiting for a yes');if(asked.length||ans.length)one(ans.length+' of '+Math.max(asked.length,ans.length),'answered our message');
+    /* which place brings people: the first place each of them came from */
+    var F={};M.forEach(function(p){var d=p.did[p.did.length-1],n=d.hand?d.src:/^(Free trial|Trial over|Plan ends soon)$/.test(d.src)?'TX360 app':'Website';F[n]=(F[n]||0)+1;});var fk=Object.keys(F).sort(function(a,b){return F[b]-F[a];});if(fk.length)box.append(el('p','why','From: '+fk.map(function(x){return x+' '+F[x];}).join(', ')));
     if(lt==='lost'){var W={};leadIn('lost').forEach(function(p){W[p.why||'No reason written']=(W[p.why||'No reason written']||0)+1;});var k=Object.keys(W).sort(function(a,b){return W[b]-W[a];});if(k.length)box.append(el('p','why','Why: '+k.slice(0,5).map(function(x){return x+' '+W[x];}).join(', ')));}
     return box;
   }
@@ -434,10 +458,10 @@
     all.forEach(function(o){by[unpaid(o)?'unpaid':group(o)].push(o);});by.cod=codLeft().filter(function(o){return from==='all'||(from==='amz')===!!o.amz;});
     var due=leadIn('due').length,fresh=leadIn('new').length,jobs=todo().length;
     nav.replaceChildren.apply(nav,[['today','Today',jobs],['orders','Orders',orders.filter(inTime).filter(function(o){return !unpaid(o)&&(group(o)==='new'||group(o)==='packed');}).length],['leads','Leads',due+fresh]].map(function(t){var b=btn(t[1],'',function(){view=t[0];find='';draw();});if(t[2])b.append(el('i','',String(t[2])));if(view===t[0])b.setAttribute('aria-current','page');return b;}));
-    tops.replaceChildren.apply(tops,view==='leads'?[btn('Add a lead','one',addLead)]:[btn('Orders from Amazon','',bring),btn('Add a parcel','one',hand)]);
+    tops.replaceChildren.apply(tops,view==='leads'?[btn('Add a lead','one',function(){addLead();})]:view==='today'?[btn('Add a parcel','',hand),btn('Add a lead','one',function(){addLead();})]:[btn('Orders from Amazon','',bring),btn('Add a parcel','one',hand)]);
     tabs.hidden=view==='today'||!!q;srcs.hidden=view!=='orders'||!!q;list.className=view==='today'&&!q?'':'dk-list';
     if(q){
-      var O=orders.filter(function(o){return [o.ref,o.name,o.city,o.phone,home(o).phone,(book[o.ref]||{}).awb].join(' ').toLowerCase().indexOf(q)>-1;}),L=people.filter(function(p){return [p.name,p.phone,p.email,p.did.map(function(x){return x.want;}).join(' ')].join(' ').toLowerCase().indexOf(/^\d+$/.test(d)?d:q)>-1;});
+      var O=orders.filter(function(o){return [o.ref,o.name,o.city,o.phone,home(o).phone,(book[o.ref]||{}).awb].join(' ').toLowerCase().indexOf(q)>-1;}),L=people.filter(function(p){return [p.name,p.phone,p.email,p.did.map(function(x){return x.src+' '+x.want;}).join(' ')].join(' ').toLowerCase().indexOf(/^\d+$/.test(d)?d:q)>-1;});
       list.replaceChildren.apply(list,view==='leads'?L.map(leadCard).concat(O.map(card)):O.map(card).concat(L.map(leadCard)));if(!O.length&&!L.length)list.append(el('p','dk-none','Nothing matches that.'));list.append(btn('Clear the search','dk-later',function(){find='';draw();}));return;
     }
     if(view==='today'){list.replaceChildren(today());return;}
@@ -455,8 +479,8 @@
   function lay(){head.replaceChildren(el('h1','','My desk'),tops);root.replaceChildren(head,nav,search,tabs,srcs,list);}
   function start(){
     lay();list.append(el('p','dk-none','Bringing your orders and leads'));tabs.hidden=true;srcs.hidden=true;
-    unlock().then(load).then(function(){draw();return loadPeople().then(draw).catch(function(e){note('The leads did not come: '+e.message,true);});}).then(function(){setInterval(function(){if(!busy())load().then(loadPeople).then(draw).catch(function(){});},180000);})
+    unlock().then(load).then(function(){draw();loadModels().catch(function(){});return loadPeople().then(draw).catch(function(e){note('The leads did not come: '+e.message,true);});}).then(function(){setInterval(function(){if(!busy())load().then(loadPeople).then(draw).catch(function(){});},180000);})
       .catch(function(e){list.replaceChildren(el('p','dk-none',/session|access|not allowed|denied/i.test(e.message)?'Sign in as the owner to open the desk.':'It did not open: '+e.message));var a=el('a','dk-sign','Sign in');a.href='/web/login?redirect=/dispatch';list.append(a);});
   }
-  if(window.DESKTEST)window.DESKTEST(function(o,b,l){orders=o;book=b;if(l)gather.apply(null,l);lay();draw();return {send:send,tell:tell,report:report,bring:bring,atAmazon:atAmazon,question:question,shipTo:shipTo,correct:correct,letter:letter,slipPage:slipPage,people:function(){return people;},wrote:wrote,round:round,setLink:function(x){LINK=x;},view:function(v,t){view=v;if(v==='orders')tab=t||'new';if(v==='leads')lt=t||'new';find='';draw();},tab:function(t){view='orders';tab=t;draw();}};});else start();
+  if(window.DESKTEST)window.DESKTEST(function(o,b,l){orders=o;book=b;if(l)gather.apply(null,l);lay();draw();return {send:send,tell:tell,report:report,bring:bring,atAmazon:atAmazon,question:question,shipTo:shipTo,correct:correct,letter:letter,slipPage:slipPage,people:function(){return people;},wrote:wrote,round:round,setLink:function(x){LINK=x;},models:models,addLead:addLead,view:function(v,t){view=v;if(v==='orders')tab=t||'new';if(v==='leads')lt=t||'new';find='';draw();},tab:function(t){view='orders';tab=t;draw();}};});else start();
 })();
