@@ -17,7 +17,7 @@ import * as backend from './backend-bundle.js';
 import { ParcelBook } from './parcels.js';
 import {
   ADMIN_TENANT, JSON_HEADERS, ADMIN_PREFIX, dir, routeOf, placeRequest, adminRoute, reply,
-  splitToken, joinToken, ANSWERED_ANYWAY
+  splitToken, joinToken, ANSWERED_ANYWAY, fanOut
 } from './routing.js';
 
 /* The handlers expect Apps Script's globals, and so do the few helpers
@@ -765,6 +765,21 @@ export class Parcels extends DurableObject {
   ask(what) { return this.book.call(what); }
 }
 
+async function peopleToCall(env) {
+  const admin = env.TENANT.get(env.TENANT.idFromName(ADMIN_TENANT), HOME);
+  const ids = (await dir(env).tenants()).filter((id) => id !== ADMIN_TENANT);
+  const [left, shops] = await Promise.all([
+    admin.call({ action: 'admin_leads_list', payload: {}, internal_super: true }),
+    fanOut(env, { action: 'admin_tenants_list', payload: {}, internal_super: true }, ids)
+  ]);
+  return {
+    leads: ((left.data || {}).leads || []).map((l) => ({ lead_id: l.lead_id, mobile: l.mobile, status: l.status, visits: l.visits, looked_at: l.looked_at,
+      bills_made: l.bills_made, asked: l.asked, note: l.note, first_at: l.first_at, last_at: l.last_at })),
+    shops: ((shops.data || {}).tenants || []).map((t) => ({ name: t.business_name, owner: t.owner_name, mobile: t.owner_mobile, email: t.owner_email, city: t.city,
+      status: t.status, days_left: t.days_left, created_at: t.created_at }))
+  };
+}
+
 export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(morningRound(env));
@@ -841,7 +856,22 @@ export default {
       if (!asked || typeof asked !== 'object') {
         return new Response(JSON.stringify({ ok: false, code: 'VALIDATION_ERROR', message: 'That did not arrive whole. Try again.' }), { headers: JSON_HEADERS });
       }
-      const said = await env.PARCELS.get(env.PARCELS.idFromName('main'), HOME).ask(asked);
+      const desk = env.PARCELS.get(env.PARCELS.idFromName('main'), HOME);
+      /* The desk's key opens the people who left their number, too. They
+         live in the admin object and in the shops; the desk itself is
+         asked first whether the key is the owner's. */
+      if (asked.a === 'leads') {
+        const known = await desk.ask({ a: 'inbox', key: asked.key });
+        const answer = known.ok ? { ok: true, data: await peopleToCall(env) } : known;
+        return new Response(JSON.stringify(answer), { headers: JSON_HEADERS });
+      }
+      const said = await desk.ask(asked);
+      if (said.ok && asked.a === 'crm-save' && /^LEAD/.test(String(asked.lead_id || ''))) {
+        ctx.waitUntil(env.TENANT.get(env.TENANT.idFromName(ADMIN_TENANT), HOME).call({
+          action: 'admin_lead_update', internal_super: true,
+          payload: { lead_id: String(asked.lead_id), status: { new: 'NEW', talk: 'CALLED', won: 'SOLD', lost: 'NOT_INTERESTED' }[asked.stage], note: String(asked.note || asked.was || '').slice(0, 500) }
+        }));
+      }
       return new Response(JSON.stringify(said), { headers: JSON_HEADERS });
     }
 

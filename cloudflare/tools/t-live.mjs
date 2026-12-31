@@ -301,6 +301,19 @@ try {
   check('and its owner can sign in',
         (await call('login', { email: 'owner-gamma@live.test', password: 'Shop-Gamma9A' })).ok);
 
+  console.log('\n=== the desk ===');
+  const desk = async (o) => (await fetch(API + '__parcel', { method: 'POST', body: JSON.stringify(o) })).json();
+  const dk = 'd'.repeat(40);
+  await desk({ a: 'claim', key: dk });
+  const people = await desk({ a: 'leads', key: dk });
+  const one = people.ok && people.data.leads.find((l) => /9811100002$/.test(l.mobile));
+  check('its owner sees who left a number', !!one, people.message);
+  check('and the shops that signed up', people.ok && people.data.shops.some((t) => /alpha/i.test(t.name) || /beta/i.test(t.name)), people.ok && people.data.shops.map((t) => t.name));
+  check('nobody else does', !(await desk({ a: 'leads', key: 'e'.repeat(40) })).ok);
+  await desk({ a: 'crm-save', key: dk, id: 'p:9811100002', stage: 'talk', note: 'Called once', lead_id: one && one.lead_id });
+  await wait(600);
+  check('a call written on the desk is on the lead as well', (await desk({ a: 'leads', key: dk })).data.leads.find((l) => /9811100002$/.test(l.mobile)).status === 'CALLED');
+
   console.log('\n=== what a stranger can type ===');
   check('the admin\'s name on a made-up session opens nothing',
         !(await call('admin_tenant_get', { tenant_id: a.id }, '__admin__~nonsense')).ok);

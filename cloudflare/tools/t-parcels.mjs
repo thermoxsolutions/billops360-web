@@ -81,4 +81,22 @@ check('the report fills in the address later', (await mo()).amazon.addr === '1 R
 await b.call({ key, a: 'drop', ref: g.ref }, T);
 check('an order taken off does not come back by mail', (await b.call({ a: 'mail', key: K, text: M }, T)).data.did === '' && !(await mo()));
 check('the desk knows the reader is alive', (await b.call({ key, a: 'inbox' }, T)).data.on === true);
+/* people to call */
+const P = 'p:9811100002';
+check('only the owner sees the people', (await b.call({ a: 'crm' })).code === 'FORBIDDEN' && (await b.call({ a: 'crm', key: K })).code === 'FORBIDDEN');
+check('a person is added by hand', (await b.call({ key, a: 'person', name: 'Asha', phone: '+91 98111 00002', want: 'Printer' })).data.id === P);
+check('a short number is not', !(await b.call({ key, a: 'person', name: 'Asha', phone: '98111' })).ok);
+check('a call is written down', (await b.call({ key, a: 'crm-save', id: P, stage: 'talk', due: Date.now() + 86400000, note: 'Wants a price' })).ok);
+const c1 = (await b.call({ key, a: 'crm' })).data;
+check('and read back', c1.state[0].stage === 'talk' && c1.state[0].due > Date.now() && c1.said[0].note === 'Wants a price' && c1.person[0].name === 'Asha');
+await b.call({ key, a: 'crm-save', id: P, stage: 'won', due: Date.now() + 86400000 });
+check('one who bought has no next call', (await b.call({ key, a: 'crm' })).data.state[0].due === null);
+check('rubbish is refused', !(await b.call({ key, a: 'crm-save', id: 'x', stage: 'talk' })).ok && !(await b.call({ key, a: 'crm-save', id: P, stage: 'zzz' })).ok);
+await b.call({ key, a: 'forget', id: P });
+check('a person can be forgotten', (await b.call({ key, a: 'crm' })).data.person.length === 0 && (await b.call({ key, a: 'crm' })).data.said.length === 0);
+check('cash that came is ticked', (await b.call({ key, a: 'money', ref: 'S00500', got: true })).data.got > 0);
+check('and unticked', (await b.call({ key, a: 'money', ref: 'S00500', got: false })).data.got === undefined);
+const M2 = M.replace('402-1111111-2222222', '402-1111111-3333333');
+await b.call({ a: 'mail', key: K, text: M2 }, T);
+check('the mail gives the amount', (await b.call({ key, a: 'list' }, T)).data.find((x) => x.ref === '402-1111111-3333333').amazon.total === 762.86);
 if (bad) process.exit(1);
