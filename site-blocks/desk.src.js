@@ -254,7 +254,7 @@
     return c;
   }
   /* ---- people to call: every place a number or a message is left, one row for each person ---- */
-  var people=[],view='today',from='all',lt='new',DAYMS=86400000;
+  var people=[],view='today',from='all',lt='new',DAYMS=86400000,HOUR=3600000;
   /* our own numbers are not leads */
   var OURS=['7070372411','9934408002','7488003493','thermoxsolutions@gmail.com'];
   function eod(n){var d=new Date();d.setHours(23,59,59,0);return +d+(n||0)*DAYMS;}
@@ -297,8 +297,10 @@
       p.did.push({src:x.src,want:x.want||'',at:x.at||0,hot:!!x.hot});if(x.mailed)p.mailed=true;p.guess=Math.max(p.guess||0,x.worth||0);p.at=Math.max(p.at,x.at||0);
     }
     L.leads.forEach(function(l){
+      /* marked not interested, and then in the demo again: that is a new lead */
+      var back=l.status==='NOT_INTERESTED'&&+new Date(l.last_at)>+new Date(l.updated_at)+HOUR;
       var w=String(l.looked_at||'').split(/\s*,\s*/).filter(Boolean),site=w.filter(function(x){return /^website/i.test(x);}).length>0;w=w.filter(function(x){return !/^website/i.test(x);});
-      put(l.mobile,'',{src:l.asked?'Enquiry':'Demo',hot:l.asked,at:+new Date(l.last_at),want:[w.join(', '),l.bills_made?'made '+l.bills_made+(l.bills_made===1?' bill':' bills')+' in the demo':!site?'opened the demo'+(l.visits>1?' '+l.visits+' times':''):''].filter(Boolean).join('. '),lead:l.lead_id,was:l.note,stage:{CALLED:'talk',SOLD:'won',NOT_INTERESTED:'lost'}[l.status]||''});
+      put(l.mobile,'',{src:l.asked?'Enquiry':'Demo',hot:l.asked,at:+new Date(l.last_at),want:[back||l.visits>1&&l.bills_made?'Came back to the demo':'',w.join(', '),l.bills_made?'made '+l.bills_made+(l.bills_made===1?' bill':' bills')+' in the demo':!site?'opened the demo'+(l.visits>1?' '+l.visits+' times':''):''].filter(Boolean).join('. '),lead:l.lead_id,was:l.note,stage:{CALLED:'talk',SOLD:'won',NOT_INTERESTED:back?'':'lost'}[l.status]||''});
     });
     L.shops.forEach(function(s){
       var made=+new Date(s.created_at)||0,d=Number(s.days_left),live=/ACTIVE/.test(s.status);if(live&&d>15||!live&&made<Date.now()-90*DAYMS)return;
@@ -315,7 +317,7 @@
     C.said.forEach(function(n){if(by[n.id])by[n.id].said.push(n);});
     C.state.forEach(function(s){var p=by[s.id];if(!p)return;p.stage=s.stage;p.due=s.due;p.touched=s.changed;p.why=s.why||'';p.worth=s.worth||0;p.ans=s.said||'';
       /* came back after it was closed: that is new again */
-      if(s.stage==='lost'&&p.ans!=='no'&&p.at>s.changed+DAYMS)p.stage='new';});
+      if(s.stage==='lost'&&p.at>s.changed+HOUR&&(p.ans!=='no'||p.at>s.changed+DAYMS)){p.stage='new';p.ans='';}});
     people=Object.keys(by).map(function(k){var p=by[k];p.did.sort(function(a,b){return b.at-a.at;});p.hot=p.did.some(function(d){return d.hot;});
       if(p.phone&&bought[p.phone]&&p.stage!=='won'&&p.stage!=='lost'&&bought[p.phone]>=p.at-DAYMS)p.stage='won';return p;}).sort(function(a,b){return b.hot-a.hot||b.at-a.at;});
   }
@@ -397,7 +399,7 @@
     people.forEach(function(p){
       var n=p.name||p.phone||p.email,s=p.did[0];
       if(late(p))add(p.ans&&p.stage==='ok'?-1:p.due<eod(-1)?0:1,p.ans&&p.stage==='ok'?'bad':'soon',n,p.stage==='ok'&&p.ans?SAID[p.ans]+(p.said[0]&&/ in the /.test(p.said[0].note)?p.said[0].note.replace(/^.*( in the \w+)$/,'$1'):'')+'.':p.stage==='msg'?'Has not answered the message. Call today.':'Call today.'+(p.said[0]?' '+p.said[0].note:''),'Open',function(){view='leads';find=p.phone||p.email;draw();});
-      else if(p.stage==='new'&&p.hot&&p.at>Date.now()-14*DAYMS)add(2,'',n,s.src+(s.want?': '+s.want:''),'Open',function(){view='leads';find=p.phone||p.email;draw();});
+      else if(p.stage==='new'&&(p.hot||s.src==='Demo')&&p.at>Date.now()-14*DAYMS)add(2,'',n,s.src+(s.want?': '+s.want:''),'Open',function(){view='leads';find=p.phone||p.email;draw();});
     });
     return T.sort(function(a,b){return a.r-b.r;});
   }

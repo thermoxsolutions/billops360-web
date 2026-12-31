@@ -3121,7 +3121,7 @@ function api_adminLeadsList_(payload, ctx) {
       return { lead_id: l.lead_id, mobile: l.mobile, status: l.status, visits: num_(l.visits),
                looked_at: l.looked_at, screens: l.screens, bills_made: num_(l.bills_made),
                asked: bool_(l.asked), bill_text: l.bill_text, wa_status: l.wa_status,
-               note: l.note, first_at: l.first_at, last_at: l.last_at };
+               note: l.note, first_at: l.first_at, last_at: l.last_at, updated_at: l.updated_at };
     }),
     counts: counts
   });

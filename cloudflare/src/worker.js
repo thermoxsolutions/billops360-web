@@ -787,7 +787,7 @@ async function peopleToCall(env) {
   ]);
   return {
     leads: ((left.data || {}).leads || []).map((l) => ({ lead_id: l.lead_id, mobile: l.mobile, status: l.status, visits: l.visits, looked_at: l.looked_at,
-      bills_made: l.bills_made, asked: l.asked, note: l.note, first_at: l.first_at, last_at: l.last_at })),
+      bills_made: l.bills_made, asked: l.asked, note: l.note, first_at: l.first_at, last_at: l.last_at, updated_at: l.updated_at })),
     shops: ((shops.data || {}).tenants || []).map((t) => ({ name: t.business_name, owner: t.owner_name, mobile: t.owner_mobile, email: t.owner_email, city: t.city,
       status: t.status, days_left: t.days_left, created_at: t.created_at }))
   };
