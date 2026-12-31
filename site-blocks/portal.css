@@ -77,3 +77,5 @@
 }
 .tx-acct .btn-group .btn-light,.tx-acct .o_portal_record_nav .btn{background:#f1f1ef;border-color:#f1f1ef}
 .tx-acct .badge.rounded-pill .d-none{display:inline!important}.tx-acct .o_portal_wrap .hide{display:none!important}
+
+.tx-desk{position:fixed;left:18px;bottom:18px;z-index:1030;display:inline-flex;align-items:center;min-height:42px;padding:0 20px;border-radius:99px;background:#15171c;color:#fff!important;font-weight:600;font-size:.95rem;text-decoration:none!important;box-shadow:0 0 0 1.5px rgba(255,255,255,.35),0 8px 24px rgba(0,0,0,.28)}.tx-desk:hover{background:#c93206}.tx-desk:focus-visible{outline:3px solid #ff9a78;outline-offset:3px}@media (max-width:767px){.tx-hasbar .tx-desk{bottom:84px}}

@@ -66,3 +66,8 @@ document.addEventListener('DOMContentLoaded',function(){
     w.querySelectorAll('#sales_order_table tbody tr').forEach(function(r){var hs=w.querySelectorAll('#sales_order_table thead th');if(r.children.length===hs.length)[].forEach.call(r.children,function(c,i){c.setAttribute('data-l',hs[i].textContent.replace(/\s+/g,' ').trim());});});
   }
 });
+/* a way to the desk, on every page, for the owner alone: only somebody of the shop has Odoo's own corner button */
+document.addEventListener('DOMContentLoaded',function(){
+  if(window.top!==window||/^\/(dispatch|odoo|web)/.test(location.pathname)||!document.querySelector('.o_frontend_to_backend_nav'))return;
+  var a=document.createElement('a');a.className='tx-desk';a.href='/dispatch';a.textContent='My desk';document.body.append(a);
+});
