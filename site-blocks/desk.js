@@ -32,7 +32,7 @@
           return {id:o.id,ref:o.name.toUpperCase(),mail:s.email||b.email||'',ad:{name:s.name||b.name||'',addr:[s.street||b.street,s.street?s.street2:b.street2].filter(Boolean).join(', '),state:((s.state_id||b.state_id||[])[1]||'').replace(/\s*\(.*\)$/,''),phone:String(s.mobile||s.phone||b.mobile||b.phone||'')},name:s.name||b.name||'',city:s.city||b.city||'',pin:s.zip||b.zip||'',phone:String(s.mobile||s.phone||b.mobile||b.phone||'').replace(/\D/g,'').slice(-10),at:+new Date(o.date_order.replace(' ','T')+'Z'),total:o.amount_total,pay:paid?'Paid':cod?'COD':o.state==='sale'?'Confirmed':'Not paid',goods:ls.map(function(l){return (l.product_uom_qty>1?l.product_uom_qty+' x ':'')+String(l.product_id[1]).replace(/^\[[^\]]*\]\s*/,'');}).join(', '),has:ls.length>0};
         }).filter(function(o){return o.has||book[o.ref];});
         var known={};orders.forEach(function(o){known[o.ref]=1;});
-        Object.keys(book).forEach(function(r){if(!known[r]){var p=book[r];var z=p.amazon;orders.push({ref:r,name:z&&z.name||p.name,city:p.city,pin:p.pin,phone:'',at:p.placed,goods:p.items||'',pay:z?'Amazon':'',hand:true,amz:z||null,ad:null});}});
+        Object.keys(book).forEach(function(r){if(!known[r]){var p=book[r];var z=p.amazon;orders.push({ref:r,name:z?z.name||p.name:p.name,city:p.city,pin:p.pin,phone:'',at:p.placed,goods:p.items||'',pay:z?'Amazon':'',hand:true,amz:z||null,ad:null});}});
       });
     });
   }
@@ -147,9 +147,20 @@
       if(!r.children.length)m.textContent='There is no working number and no email for this order.';d.append(r,m);
     }
     d.append(btn('Done','dk-later',function(){d.close();}));});}
-  function correct(o){sheet('Correct the address',function(d){
+  /* the "Ship to" box of an Amazon order page, copied as it is */
+  function shipTo(t){
+    var L=t.replace(/\u00a0/g,' ').split(/\r?\n/).map(function(x){return x.trim();}).filter(function(x){return x&&!/^(ship to|contact buyer:?|delivery address)$/i.test(x);}),v={},ph=t.match(/Phone:?\s*([+\d][\d\s-]*)/i),k=-1;
+    L.forEach(function(x,i){if(k<0&&/\b\d{6}$/.test(x)&&i>0)k=i;});if(k<1)return null;
+    var m=L[k].match(/^(.*?)[,\s]*(\d{6})$/),c=m[1].split(',');v.pin=m[2];v.city=c[0].trim();v.state=c.slice(1).join(',').trim();v.name=L[0];v.addr=L.slice(1,k).join(', ');v.phone=ph?ph[1].trim():'';return v;
+  }
+  function correct(o){sheet(o.amz.addr?'Correct the address':'Add the address',function(d){
     var z=o.amz,f=el('form'),a=field('Name',z.name,{maxlength:80}),b=field('House, street, landmark',z.addr,{maxlength:300}),c=field('Town',o.city,{maxlength:40}),s=field('State',z.state,{maxlength:40}),p=field('PIN code',o.pin,{inputmode:'numeric',maxlength:6}),h=field('Mobile number',good(o)?digits(o):'',{inputmode:'tel',maxlength:16,placeholder:'10 digits'}),m=el('p','dk-err'),go=el('button','big','Save');
-    go.type='submit';m.setAttribute('role','alert');f.append(a,b,c,s,p,h,m,go);d.append(f);
+    go.type='submit';m.setAttribute('role','alert');
+    if(!z.addr){
+      var q=el('label'),t=el('textarea'),l=el('a','','Open the order on Amazon');l.href=pageAt(o);l.target='_blank';l.rel='noopener';l.className='dk-out';t.rows=4;q.append(el('span','','Paste the \u201cShip to\u201d box here'),t);d.append(l,q);
+      t.addEventListener('input',function(){var v=shipTo(t.value);if(!v)return;a.box.value=v.name;b.box.value=v.addr;c.box.value=v.city;s.box.value=v.state;p.box.value=v.pin;var n=v.phone.replace(/\D/g,'');if(n.length!==10)n=n.replace(/^91/,'');h.box.value=n;m.textContent=/^[6-9]\d{9}$/.test(n)?'':n?'Filled. The number has only '+n.length+' digits.':'Filled. Write the mobile number.';});
+    }
+    f.append(a,b,c,s,p,h,m,go);d.append(f);
     f.addEventListener('submit',function(e){e.preventDefault();m.textContent='';go.disabled=true;ask({a:'fix',ref:o.ref,name:a.box.value,addr:b.box.value,city:c.box.value,state:s.box.value,pin:p.box.value,phone:h.box.value}).then(function(v){book[o.ref]=v;o.amz=v.amazon;o.name=v.amazon.name;o.city=v.city;o.pin=v.pin;d.close();draw();note('Saved');}).catch(function(x){go.disabled=false;m.textContent=x.message;});});});}
   /* a slip for the parcel: to, from, and what is in it */
   function slipPage(o){
@@ -181,7 +192,21 @@
     });
     list.forEach(function(o){o.items=o.items.join(', ');});return list;
   }
+  var SCRIPT="/**\n * Amazon orders to the ThermoX dispatch desk.\n *\n * Every five minutes it looks for Amazon's own \"Sold, ship now\" mail and\n * hands its text to the desk, which reads the order number, the item, the\n * quantity and the last day to send it. It can only read mail, and it asks\n * for nothing but those mails.\n *\n * Run start() once. The pairing code works one time, for a day; the key it\n * is exchanged for is kept in this project's Script Properties.\n */\nconst DESK = 'https://billops360.thermoxsolutions.workers.dev/__parcel';\nconst PAIR = '{{PAIR}}';\nconst FIND = 'from:seller-notification@amazon.in subject:\"Sold, ship now\"';\n\nfunction start() {\n  const props = PropertiesService.getScriptProperties();\n  if (!props.getProperty('INBOX_KEY')) props.setProperty('INBOX_KEY', desk_({ a: 'join', code: PAIR }).key);\n  ScriptApp.getProjectTriggers().forEach((t) => ScriptApp.deleteTrigger(t));\n  ScriptApp.newTrigger('look').timeBased().everyMinutes(5).create();\n  look();\n}\n\nfunction look() {\n  const props = PropertiesService.getScriptProperties();\n  const key = props.getProperty('INBOX_KEY');\n  if (!key) throw new Error('Run start() first.');\n  const seen = JSON.parse(props.getProperty('SEEN') || '[]');\n  const found = (Gmail.Users.Messages.list('me', { q: FIND + (seen.length ? ' newer_than:3d' : ' newer_than:7d'), maxResults: 50 }).messages || []).map((m) => m.id);\n  const fresh = found.filter((id) => seen.indexOf(id) < 0).reverse();\n  let bad = '';\n  fresh.forEach((id) => {\n    try {\n      desk_({ a: 'mail', key: key, text: words_(Gmail.Users.Messages.get('me', id, { format: 'full' }).payload).slice(0, 5000) });\n      seen.push(id);\n    } catch (err) { bad = err.message; }\n  });\n  props.setProperty('SEEN', JSON.stringify(seen.slice(-200)));\n  if (!fresh.length) desk_({ a: 'mail', key: key, text: '' });\n  if (bad) throw new Error(bad);\n}\n\nfunction desk_(ask) {\n  const reply = UrlFetchApp.fetch(DESK, { method: 'post', contentType: 'text/plain', payload: JSON.stringify(ask), muteHttpExceptions: true });\n  const said = JSON.parse(reply.getContentText());\n  if (!said.ok) throw new Error(said.message);\n  return said.data;\n}\n\n/* the plain text of a mail, or its page with the tags taken off */\nfunction words_(part) {\n  const all = [];\n  (function walk(p) { all.push(p); (p.parts || []).forEach(walk); })(part);\n  const of = (type) => all.filter((p) => p.mimeType === type && p.body && p.body.data)\n    .map((p) => Utilities.newBlob(typeof p.body.data === 'string' ? Utilities.base64DecodeWebSafe(p.body.data) : p.body.data).getDataAsString('UTF-8')).join('\\n');\n  const plain = of('text/plain');\n  if (/Order ID/i.test(plain)) return plain;\n  return of('text/html').replace(/<(style|script|head)[\\s\\S]*?<\\/\\1>/gi, ' ').replace(/<\\/(p|div|tr|td|li|h\\d)>|<br[^>]*>/gi, '\\n').replace(/<[^>]+>/g, ' ')\n    .replace(/&nbsp;|&#160;/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, \"'\").replace(/&quot;/g, '\"').replace(/&lt;/g, '<').replace(/&gt;/g, '>');\n}\n",SETTINGS="{\n  \"timeZone\": \"Asia/Kolkata\",\n  \"exceptionLogging\": \"STACKDRIVER\",\n  \"runtimeVersion\": \"V8\",\n  \"dependencies\": { \"enabledAdvancedServices\": [{ \"userSymbol\": \"Gmail\", \"serviceId\": \"gmail\", \"version\": \"v1\" }] },\n  \"oauthScopes\": [\n    \"https://www.googleapis.com/auth/gmail.readonly\",\n    \"https://www.googleapis.com/auth/script.external_request\",\n    \"https://www.googleapis.com/auth/script.scriptapp\"\n  ]\n}\n";
+  /* the free Google script that reads Amazon's order mails */
+  function auto(d){
+    var x=el('div','dk-auto'),h=el('p','dk-q','Looking');x.append(h);d.append(x);
+    ask({a:'inbox'}).then(function(v){
+      var ok=v.on&&v.at&&Date.now()-v.at<3600000;x.classList.toggle('on',!!ok);
+      h.textContent=ok?'New orders come by themselves. Last looked: '+day(v.at,1)+'.':v.on?'The mail reader has stopped. It last looked '+(v.at?day(v.at,1):'never')+'.':'New orders can come here by themselves, from Amazon\u2019s \u201cSold, ship now\u201d mail. It is free.';
+      if(ok){x.append(el('p','dk-say','The mail has no address. Add it with \u201cAdd the address\u201d on the order, or bring the file below.'));return;}
+      var s=el('ol','dk-steps'),a=el('a','','Open Google Apps Script'),one=el('li');a.href='https://script.google.com/home/projects/create';a.target='_blank';a.rel='noopener';one.append(a,' with the Google account that gets Amazon\u2019s mails.');
+      s.append(one,el('li','','Project Settings: tick \u201cShow appsscript.json\u201d. In that file put the settings from the second button.'),el('li','','In Code.gs put the script from the first button.'),el('li','','Choose start, press Run, and allow it to read the mail.'));
+      x.append(s,btn('Copy the script','',function(){ask({a:'pair'}).then(function(c){copy(SCRIPT.replace('{{PAIR}}',c.code));}).catch(function(e){note(e.message,true);});}),btn('Copy the settings','',function(){copy(SETTINGS);}));
+    }).catch(function(e){h.textContent=e.message;});
+  }
   function bring(){sheet('Orders from Amazon',function(d){
+    auto(d);d.append(el('h3','dk-h3','Bring the address and number from a file'));
     var l=el('label','dk-file'),i=el('input'),m=el('p','dk-err'),a=el('a','','Open Amazon order reports'),s=el('ol','dk-steps'),one=el('li');
     i.type='file';i.accept='.txt,.csv,.tsv,text/plain,text/csv';m.setAttribute('role','alert');a.href='https://sellercentral.amazon.in/order-reports-and-feeds/reports/fbmOrders';a.target='_blank';a.rel='noopener';
     one.append(a,'. Stay on FBM Orders.');s.append(one,el('li','','Choose the days, press Request, wait a minute, press Refresh, then Download.'),el('li','','Choose that file here. An order that is already on the desk is not added twice.'));
@@ -203,8 +228,9 @@
     var c=el('article','dk-card'),p=book[o.ref],k=kind(o),h=el('div','dk-h'),t=el('div');
     t.append(el('h3','',o.ref+'  '+(o.name||'')),el('p','',[o.city?o.city+(o.pin?' '+o.pin:''):'',day(o.at),o.total?rs(o.total):''].filter(Boolean).join(', ')));h.append(t);
     if(o.pay)h.append(el('span','dk-pay '+o.pay.toLowerCase().replace(/\s/g,''),o.pay));c.append(h);if(o.goods)c.append(el('p','dk-goods',o.goods));
-    if(o.amz){var by=o.amz.shipby;if(!k&&by)c.append(el('p',by<Date.now()?'dk-old':'dk-goods','Send by '+day(by)));
+    if(o.amz){var by=o.amz.shipby;if(!k&&by)c.append(el('p',by<Date.now()+43200000?'dk-old':'dk-goods',(by<Date.now()?'It was to go by ':'Send by ')+day(by)));
 }
+    if(o.amz&&!o.amz.addr&&group(o)!=='end'){var na=el('div','dk-ad none');na.append(el('p','','The address is on Amazon.'),btn('Add the address','',function(){correct(o);}));c.append(na);}
     if(home(o).addr){
       if(!good(o)&&group(o)!=='end')c.append(el('p','dk-old',digits(o)?'The mobile number is not complete: '+digits(o).length+' digits.':'There is no mobile number.'));
       var ad=el('details','dk-ad');ad.append(el('summary','','Address and number'));lines(o).forEach(function(x){ad.append(el('p','',x));});ad.append(btn('Print address slip','',function(){slip(o);}),btn('Copy','',function(){copy(lines(o).join('\n'));}));if(o.amz)ad.append(btn('Correct the address','',function(){correct(o);}));c.append(ad);}
@@ -236,8 +262,8 @@
   function start(){
     var h=el('header','dk-head'),s=el('input','dk-find');s.type='search';s.placeholder='Order, name, town or tracking number';s.setAttribute('aria-label','Find an order');s.addEventListener('input',function(){find=s.value;draw();});
     h.append(el('h1','','Dispatch desk'),heads());root.replaceChildren(h,s,tabs,list);list.append(el('p','dk-none','Bringing your orders'));
-    unlock().then(load).then(draw).catch(function(e){list.replaceChildren(el('p','dk-none',/session|access|not allowed|denied/i.test(e.message)?'Sign in as the owner to open the desk.':'It did not open: '+e.message));var a=el('a','dk-sign','Sign in');a.href='/web/login?redirect=/dispatch';list.append(a);});
+    unlock().then(load).then(draw).then(function(){setInterval(function(){if(document.hidden||root.querySelector('dialog,.dk-ad[open]')||document.activeElement&&document.activeElement.classList.contains('dk-find'))return;load().then(draw).catch(function(){});},180000);}).catch(function(e){list.replaceChildren(el('p','dk-none',/session|access|not allowed|denied/i.test(e.message)?'Sign in as the owner to open the desk.':'It did not open: '+e.message));var a=el('a','dk-sign','Sign in');a.href='/web/login?redirect=/dispatch';list.append(a);});
     setInterval(function(){if(!document.hidden&&KEY&&!root.querySelector('dialog'))load().then(draw).catch(function(){});},180000);
   }
-  if(window.DESKTEST)window.DESKTEST(function(o,b){orders=o;book=b;var h=el('header','dk-head');h.append(el('h1','','Dispatch desk'),heads());root.replaceChildren(h,tabs,list);draw();return {send:send,tell:tell,report:report,bring:bring,atAmazon:atAmazon,question:question,correct:correct,letter:letter,slipPage:slipPage,tab:function(t){tab=t;draw();}};});else start();
+  if(window.DESKTEST)window.DESKTEST(function(o,b){orders=o;book=b;var h=el('header','dk-head');h.append(el('h1','','Dispatch desk'),heads());root.replaceChildren(h,tabs,list);draw();return {send:send,tell:tell,report:report,bring:bring,atAmazon:atAmazon,question:question,shipTo:shipTo,correct:correct,letter:letter,slipPage:slipPage,tab:function(t){tab=t;draw();}};});else start();
 })();
