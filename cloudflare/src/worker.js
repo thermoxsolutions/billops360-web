@@ -869,7 +869,7 @@ export default {
       if (said.ok && asked.a === 'crm-save' && /^LEAD/.test(String(asked.lead_id || ''))) {
         ctx.waitUntil(env.TENANT.get(env.TENANT.idFromName(ADMIN_TENANT), HOME).call({
           action: 'admin_lead_update', internal_super: true,
-          payload: { lead_id: String(asked.lead_id), status: { new: 'NEW', talk: 'CALLED', won: 'SOLD', lost: 'NOT_INTERESTED' }[asked.stage], note: String(asked.note || asked.was || '').slice(0, 500) }
+          payload: { lead_id: String(asked.lead_id), status: { new: 'NEW', won: 'SOLD', lost: 'NOT_INTERESTED' }[asked.stage] || 'CALLED', note: String(asked.note || asked.was || '').slice(0, 500) }
         }));
       }
       return new Response(JSON.stringify(said), { headers: JSON_HEADERS });

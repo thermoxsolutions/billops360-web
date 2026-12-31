@@ -17,6 +17,9 @@
  */
 const STEPS = ['packed', 'sent', 'place', 'out', 'fail', 'done', 'back'];
 const DAY = 86400000;
+const STAGES = ['new', 'msg', 'ok', 'talk', 'quote', 'won', 'lost'];
+const SAYS = { call: 'Please call me', price: 'Send me the price', later: 'I will buy later', no: 'Not interested' };
+const PARTS = { morning: 'in the morning', noon: 'in the afternoon', evening: 'in the evening' };
 
 function text(v, max) {
   return String(v === undefined || v === null ? '' : v).replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -77,6 +80,14 @@ export class ParcelBook {
     sql.exec('CREATE TABLE IF NOT EXISTS said (n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, at INTEGER, note TEXT)');
     sql.exec('CREATE TABLE IF NOT EXISTS person (id TEXT PRIMARY KEY, name TEXT, want TEXT, at INTEGER)');
     sql.exec('CREATE TABLE IF NOT EXISTS money (ref TEXT PRIMARY KEY, at INTEGER)');
+    /* the one-tap answer: each person has a link of their own; an answer about a cart waits here until the desk has checked it */
+    sql.exec('CREATE TABLE IF NOT EXISTS ask (id TEXT PRIMARY KEY, k TEXT NOT NULL)');
+    sql.exec('CREATE INDEX IF NOT EXISTS ask_k ON ask (k)');
+    sql.exec('CREATE TABLE IF NOT EXISTS cart (n INTEGER PRIMARY KEY AUTOINCREMENT, ref TEXT, t TEXT, say TEXT, part TEXT, at INTEGER)');
+    const crm = sql.exec('SELECT * FROM pragma_table_info(?)', 'crm').toArray().map((c) => c.name);
+    if (!crm.includes('why')) sql.exec("ALTER TABLE crm ADD COLUMN why TEXT DEFAULT ''");
+    if (!crm.includes('worth')) sql.exec('ALTER TABLE crm ADD COLUMN worth REAL');
+    if (!crm.includes('said')) sql.exec("ALTER TABLE crm ADD COLUMN said TEXT DEFAULT ''");
     const has = sql.exec('SELECT * FROM pragma_table_info(?)', 'amazon').toArray().map((c) => c.name);
     if (!has.includes('pay')) sql.exec("ALTER TABLE amazon ADD COLUMN pay TEXT DEFAULT ''");
     if (!has.includes('total')) sql.exec('ALTER TABLE amazon ADD COLUMN total REAL');
@@ -100,6 +111,19 @@ export class ParcelBook {
   forget(now) {
     this.sql.exec(`UPDATE amazon SET name = '', addr = '', phone = '' WHERE addr <> '' AND (came < ? OR ref IN
       (SELECT ref FROM step WHERE kind IN ('done', 'back') GROUP BY ref HAVING MAX(at) < ?))`, now - 120 * DAY, now - 30 * DAY);
+  }
+  /* where a person stands; what they answered and what it is worth stay unless something newer is said */
+  mark(id, stage, due, now, more) {
+    const old = this.one('SELECT worth, said FROM crm WHERE id = ?', id) || {};
+    this.sql.exec('INSERT OR REPLACE INTO crm (id, stage, due, changed, why, worth, said) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      id, stage, due, now, more.why || '', more.worth === undefined ? (old.worth || null) : more.worth, more.said === undefined ? (old.said || '') : more.said);
+  }
+  /* what an answer does to the person who gave it */
+  heard(id, say, part, now) {
+    const was = (this.one('SELECT stage FROM crm WHERE id = ?', id) || {}).stage;
+    const stage = was === 'won' ? 'won' : say === 'no' ? 'lost' : say === 'later' ? 'talk' : was === 'quote' || was === 'talk' ? was : 'ok';
+    this.mark(id, stage, stage === 'won' || stage === 'lost' ? null : say === 'later' ? now + 7 * DAY : now, now, { why: stage === 'lost' ? 'Not interested' : '', said: say });
+    this.sql.exec('INSERT INTO said (id, at, note) VALUES (?, ?, ?)', id, now, 'Answered: ' + SAYS[say] + (say === 'call' && PARTS[part] ? ' ' + PARTS[part] : ''));
   }
   set(key, val) { this.sql.exec('INSERT OR REPLACE INTO setting (key, val) VALUES (?, ?)', key, String(val)); }
   get(key) { const x = this.one('SELECT val FROM setting WHERE key = ?', key); return x ? x.val : ''; }
@@ -153,6 +177,28 @@ export class ParcelBook {
       return { ok: true, data: this.view(p, false) };
     }
 
+    /* ---- the one-tap answer, from the link in a message ---- */
+    if (a === 'hello' || a === 'answer') {
+      const lost = no('NOT_FOUND', 'This link does not work any more. Please message us on WhatsApp.');
+      this.sql.exec('DELETE FROM miss WHERE at < ?', now - 3600000);
+      if (this.one("SELECT COUNT(*) AS n FROM miss WHERE ref = '+answer'").n >= 300) return no('WAIT', 'Please try again in a while, or message us on WhatsApp.');
+      const k = String(ask.k || ''), at = /^[a-z2-9]{12}$/.test(k) ? this.one('SELECT id FROM ask WHERE k = ?', k) : null;
+      const ref = refOf(ask.c), t = String(ask.t || ''), cart = !at && ref && /^[\w-]{16,64}$/.test(t);
+      if (!at && !cart) { this.sql.exec("INSERT INTO miss (ref, at) VALUES ('+answer', ?)", now); return lost; }
+      if (a === 'hello') return { ok: true, data: { said: at ? (this.one('SELECT said FROM crm WHERE id = ?', at.id) || {}).said || '' : '' } };
+      if (!SAYS[ask.say]) return no('VALIDATION_ERROR', 'Choose one.');
+      const part = PARTS[ask.part] ? ask.part : '';
+      this.sql.exec("INSERT INTO miss (ref, at) VALUES ('+answer', ?)", now);
+      if (at) this.heard(at.id, ask.say, part, now);
+      else {
+        /* the desk compares t with the order's own token before it believes this */
+        if (this.one('SELECT COUNT(*) AS n FROM cart').n >= 500) return no('WAIT', 'Please message us on WhatsApp.');
+        this.sql.exec('DELETE FROM cart WHERE ref = ? AND t = ?', ref, t);
+        this.sql.exec('INSERT INTO cart (ref, t, say, part, at) VALUES (?, ?, ?, ?, ?)', ref, t, ask.say, part, now);
+      }
+      return { ok: true, data: { said: ask.say } };
+    }
+
     /* the first key given becomes the key; after that only it opens the desk */
     if (a === 'claim') {
       if (this.one("SELECT val FROM setting WHERE key = 'desk'")) return (await this.owner(ask.key)) ? { ok: true, data: {} } : no('FORBIDDEN', 'The desk already has a key.');
@@ -202,14 +248,31 @@ export class ParcelBook {
     }
     /* ---- people to call ---- */
     if (a === 'crm') {
-      return { ok: true, data: { state: this.all('SELECT id, stage, due, changed FROM crm'), said: this.all('SELECT id, at, note FROM said ORDER BY n DESC LIMIT 2000'), person: this.all('SELECT id, name, want, at FROM person') } };
+      return { ok: true, data: { state: this.all('SELECT id, stage, due, changed, why, worth, said FROM crm'), said: this.all('SELECT id, at, note FROM said ORDER BY n DESC LIMIT 2000'), person: this.all('SELECT id, name, want, at FROM person'), cart: this.all('SELECT n, ref, t, say, part, at FROM cart ORDER BY n LIMIT 100') } };
     }
     if (a === 'crm-save') {
-      const id = who(ask.id), stage = ['new', 'talk', 'won', 'lost'].includes(ask.stage) ? ask.stage : '', due = Number(ask.due), note = text(ask.note, 500);
+      const id = who(ask.id), stage = STAGES.includes(ask.stage) ? ask.stage : '', due = Number(ask.due), note = text(ask.note, 500);
       if (!id || !stage) return no('VALIDATION_ERROR', 'Choose what happened.');
-      this.sql.exec('INSERT OR REPLACE INTO crm (id, stage, due, changed) VALUES (?, ?, ?, ?)', id, stage, stage === 'talk' && due > now - 2 * DAY && due < now + 400 * DAY ? Math.floor(due) : null, now);
+      this.mark(id, stage, ['msg', 'ok', 'talk', 'quote'].includes(stage) && due > now - 2 * DAY && due < now + 400 * DAY ? Math.floor(due) : null, now, { why: stage === 'lost' ? text(ask.why, 60) : '', worth: Number(ask.worth) > 0 ? Math.min(1e8, Number(ask.worth)) : undefined, said: SAYS[ask.say] ? ask.say : undefined });
       if (note) this.sql.exec('INSERT INTO said (id, at, note) VALUES (?, ?, ?)', id, now, note);
       return { ok: true, data: {} };
+    }
+    if (a === 'links') {
+      const out = {};
+      for (const v of (Array.isArray(ask.ids) ? ask.ids : []).slice(0, 200)) {
+        const id = who(v); if (!id) continue;
+        const had = this.one('SELECT k FROM ask WHERE id = ?', id);
+        out[id] = had ? had.k : token();
+        if (!had) this.sql.exec('INSERT INTO ask (id, k) VALUES (?, ?)', id, out[id]);
+      }
+      return { ok: true, data: out };
+    }
+    /* an answer about a cart, checked by the desk: id when it is real, nothing when it is not */
+    if (a === 'cart-done') {
+      const c = this.one('SELECT * FROM cart WHERE n = ?', Number(ask.n) || 0), id = who(ask.id);
+      if (c && id) this.heard(id, c.say, c.part, c.at);
+      if (c) this.sql.exec('DELETE FROM cart WHERE n = ?', c.n);
+      return { ok: true, data: null };
     }
     if (a === 'person') {
       const id = who('p:' + String(ask.phone || '').replace(/\D/g, '').slice(-10)), name = text(ask.name, 80);
@@ -220,7 +283,7 @@ export class ParcelBook {
     }
     if (a === 'forget') {
       const id = who(ask.id);
-      for (const t of ['person', 'crm', 'said']) this.sql.exec(`DELETE FROM ${t} WHERE id = ?`, id);
+      for (const t of ['person', 'crm', 'said', 'ask']) this.sql.exec(`DELETE FROM ${t} WHERE id = ?`, id);
       return { ok: true, data: null };
     }
     /* the courier or Amazon has paid us the cash */
