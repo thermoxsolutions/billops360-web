@@ -268,7 +268,7 @@
     var since=new Date(Date.now()-90*DAYMS).toISOString().slice(0,10);
     return Promise.all([ask({a:'leads'}),ask({a:'crm'}),
       kw('mail.mail','search_read',[[['email_from','ilike','form submission'],['create_date','>=',since]],['body_html','create_date']],{limit:60,order:'id desc'}),
-      kw('sale.order','search_read',[[['state','=','draft'],['website_id','!=',false],['order_line','!=',false],['write_date','>=',new Date(Date.now()-30*DAYMS).toISOString().slice(0,10)]],['name','partner_id','amount_total','write_date','access_token','cart_recovery_email_sent']],{limit:60,order:'id desc'})
+      kw('sale.order','search_read',[[['state','=','draft'],['website_id','!=',false],['order_line','!=',false],['date_order','>=',new Date(Date.now()-30*DAYMS).toISOString().slice(0,10)]],['name','partner_id','amount_total','date_order','access_token','cart_recovery_email_sent']],{limit:60,order:'id desc'})
     ]).then(function(r){
       var ids=r[3].map(function(c){return c.partner_id[0];}).filter(function(x,i,a){return a.indexOf(x)===i;}),li=r[3].map(function(c){return c.id;});
       return Promise.all([ids.length?kw('res.partner','read',[ids,['name','phone','mobile','email','active']]):[],li.length?kw('sale.order.line','search_read',[[['order_id','in',li],['is_delivery','=',false],['display_type','=',false]],['order_id','product_id']]):[]]).then(function(q){
@@ -309,7 +309,7 @@
       put(v.phone,v.email,{src:'Message',hot:true,at:odoo(m.create_date),name:v.name,want:[v.company,v.subject,v.description].filter(Boolean).join('. ').slice(0,400)});
     });
     partners.forEach(function(p){P[p.id]=p;});cl.forEach(function(l){(G[l.order_id[0]]=G[l.order_id[0]]||[]).push(String(l.product_id[1]).replace(/^\[[^\]]*\]\s*/,''));});
-    carts.forEach(function(c){var p=P[c.partner_id[0]],at=odoo(c.write_date);if(!p||p.active===false||at>Date.now()-3600000)return;put(p.mobile||p.phone,p.email,{src:'Left in cart',at:at,name:p.name,want:(G[c.id]||[]).join(', ')+(c.amount_total?'. '+rs(c.amount_total):''),worth:c.amount_total,mailed:!!c.cart_recovery_email_sent});});
+    carts.forEach(function(c){var p=P[c.partner_id[0]],at=odoo(c.date_order);if(!p||p.active===false||at>Date.now()-3600000)return;put(p.mobile||p.phone,p.email,{src:'Left in cart',at:at,name:p.name,want:(G[c.id]||[]).join(', ')+(c.amount_total?'. '+rs(c.amount_total):''),worth:c.amount_total,mailed:!!c.cart_recovery_email_sent&&at>Date.UTC(2026,11,31,8)});});
     orders.filter(unpaid).forEach(function(o){if(o.at>Date.now()-30*DAYMS)put(o.phone,o.mail,{src:'Did not pay',hot:true,at:o.at,name:o.name,want:o.ref+', '+o.goods+'. '+rs(o.total),worth:o.total});});
     C.person.forEach(function(p){put(p.id.slice(0,2)==='p:'?p.id.slice(2):'',p.id.slice(0,2)==='e:'?p.id.slice(2):'',{src:'Added by you',hot:true,at:p.at,name:p.name,want:p.want});if(by[p.id])by[p.id].own=true;});
     C.said.forEach(function(n){if(by[n.id])by[n.id].said.push(n);});
