@@ -255,6 +255,8 @@
   }
   /* ---- people to call: every place a number or a message is left, one row for each person ---- */
   var people=[],view='today',from='all',lt='new',DAYMS=86400000;
+  /* our own numbers are not leads */
+  var OURS=['7070372411','9934408002','7488003493','thermoxsolutions@gmail.com'];
   function eod(n){var d=new Date();d.setHours(23,59,59,0);return +d+(n||0)*DAYMS;}
   function ten(v){var d=String(v||'').replace(/\D/g,'');if(d.length>10)d=d.slice(-10);return /^[6-9]\d{9}$/.test(d)?d:'';}
   function odoo(t){return t?+new Date(String(t).replace(' ','T')+'Z'):0;}
@@ -277,7 +279,7 @@
     orders.forEach(function(o){var t=ten(o.phone);if(t&&!o.amz&&!unpaid(o))bought[t]=Math.max(bought[t]||0,o.at);});
     /* the same person from two places is one row; the newest thing they did is on top */
     function put(phone,mail,x){
-      var t=ten(phone),e=String(mail||'').trim().toLowerCase(),id=t?'p:'+t:/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)?'e:'+e:'';if(!id)return;
+      var t=ten(phone),e=String(mail||'').trim().toLowerCase(),id=t?'p:'+t:/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)?'e:'+e:'';if(!id||OURS.indexOf(t||e)>-1)return;
       var p=by[id]||(by[id]={id:id,phone:t,email:e,name:'',did:[],at:0,stage:'new',due:null,said:[]});
       if(x.name&&!p.name)p.name=x.name;if(e&&!p.email)p.email=e;if(x.lead){p.lead=x.lead;p.was=x.was||'';}if(x.stage)p.stage=x.stage;
       p.did.push({src:x.src,want:x.want||'',at:x.at||0,hot:!!x.hot});p.at=Math.max(p.at,x.at||0);
