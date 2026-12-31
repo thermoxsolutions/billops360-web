@@ -244,6 +244,20 @@ try {
   check('while the shop that had the number keeps it',
         (await call('shop_staff', { shop_id: a.id })).data.business_name === 'Alpha');
   check('its owner is still signed in', (await call('products_list', {}, b.token)).ok);
+
+  console.log('\n=== an item from its barcode ===');
+  const pack = '8901234567890';
+  const none = await call('barcode_lookup', { code: pack }, a.token);
+  check('a pack nobody has written is not known', none.ok && none.data.product === null && none.data.guess && none.data.guess.found === false, none);
+  const added = await call('product_save', { name: 'Test Glucose Biscuit 100 g', barcode: pack, selling_price: 10, purchase_price: 8, gst_rate: 5 }, a.token);
+  check('one shop adds it', added.ok, added.message);
+  await wait(500);
+  const mine = await call('barcode_lookup', { code: pack }, a.token);
+  check('and is told that it has it', mine.ok && mine.data.product && mine.data.product.name === 'Test Glucose Biscuit 100 g' && !mine.data.guess);
+  const theirs = await call('barcode_lookup', { code: pack }, b.token);
+  check('the next shop gets the name', theirs.ok && theirs.data.product === null && theirs.data.guess.name === 'Test Glucose Biscuit 100 g', theirs);
+  check('and not the price', !/selling|purchase|\b10\b|\b8\b/.test(JSON.stringify(theirs.data.guess)), theirs.data);
+  check('nobody asks without signing in', !(await call('barcode_lookup', { code: pack })).ok);
   check('and can still sign in afresh',
         (await call('login', { email: b.email, password: b.password })).ok);
 

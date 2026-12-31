@@ -30,6 +30,7 @@ import { icon } from './icons.js';
 import { openPrint, DUPLICATE } from './print.js';
 import { shareBill } from './share-bill.js';
 import { onGun, scanOnce, scanSupported } from './scan.js';
+import { addByCode } from './catalog.js';
 import { billLines, returnDialog } from './returns.js';
 import { stepper, itemTile, applyTillView, viewToggle, cartSheet } from './till.js';
 import { staffNames, riderPicker } from './people.js';
@@ -546,7 +547,20 @@ async function renderPos(mount) {
     const list = visibleProducts();
     if (list.length === 1) { clearSearch(); sell(list[0]); return; }
     drawGrid();
-    if (!list.length) toastWarn(tr('That barcode or SKU was not found.'));
+    if (!list.length) {
+      /* A pack nobody has entered yet, and a customer waiting. Whoever may
+         add items adds it here, and it goes straight onto the bill. */
+      if (can('product_save') && /^(\d{8}|\d{12,14})$/.test(term)) {
+        clearSearch();
+        addByCode(term, (item) => {
+          products = localdb.rows('products');
+          drawGrid();
+          if (item) { const now = products.find((x) => x.product_id === item.product_id); if (now) sell(now); }
+        }, { once: true });
+        return;
+      }
+      toastWarn(tr('That barcode or SKU was not found.'));
+    }
   }
 
   searchBox.addEventListener('keydown', (ev) => {

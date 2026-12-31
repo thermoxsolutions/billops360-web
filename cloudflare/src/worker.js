@@ -15,6 +15,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { installShims } from './appsscript-shims.js';
 import * as backend from './backend-bundle.js';
 import { ParcelBook } from './parcels.js';
+import { CodeBook } from './codes.js';
 import {
   ADMIN_TENANT, JSON_HEADERS, ADMIN_PREFIX, dir, routeOf, placeRequest, adminRoute, reply,
   splitToken, joinToken, ANSWERED_ANYWAY, fanOut
@@ -765,6 +766,18 @@ export class Parcels extends DurableObject {
   ask(what) { return this.book.call(what); }
 }
 
+export class Codes extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.book = new CodeBook(ctx.storage.sql, (u) => fetch(u, {
+      headers: { 'User-Agent': 'TX360/1.0 (thermoxsolutions@gmail.com)' }, signal: AbortSignal.timeout(6000)
+    }));
+  }
+  find(code, shop) { return this.book.find(code, shop); }
+  learn(shop, item) { return this.book.learn(shop, item); }
+}
+const codes = (env) => env.CODES.get(env.CODES.idFromName('main'), HOME);
+
 async function peopleToCall(env) {
   const admin = env.TENANT.get(env.TENANT.idFromName(ADMIN_TENANT), HOME);
   const ids = (await dir(env).tenants()).filter((id) => id !== ADMIN_TENANT);
@@ -1048,6 +1061,17 @@ export default {
     /* For the Worker alone; it never leaves the building. */
     const settledId = (envelope && envelope.settled_id) || '';
     if (envelope) delete envelope.settled_id;
+
+    /* The shop has said who is asking and that the item is not theirs yet.
+       What it is called is known one door further on. */
+    if (action === 'barcode_lookup' && envelope && envelope.ok && envelope.data && !envelope.data.product) {
+      try { envelope.data.guess = await codes(env).find(envelope.data.code, tenantId); }
+      catch (err) { envelope.data.guess = { found: false, busy: true }; }
+    }
+    if (action === 'product_save' && envelope && envelope.ok && envelope.data && envelope.data.product && envelope.data.product.barcode) {
+      const it = envelope.data.product;
+      ctx.waitUntil(codes(env).learn(tenantId, { barcode: it.barcode, name: it.name, brand: it.brand, unit: it.unit, hsn_code: it.hsn_code, gst_rate: it.gst_rate }).catch(() => {}));
+    }
 
     /* The number is saved and the visitor has their answer; the message
        goes out behind it, and how it went is written on the lead. */

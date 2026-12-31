@@ -329,6 +329,14 @@ export const ROUTES = {
     "write": true,
     "module": "retail"
   },
+  "barcode_lookup": {
+    "auth": "session",
+    "roles": [
+      "OWNER",
+      "MANAGER"
+    ],
+    "module": "retail"
+  },
   "product_set_status": {
     "auth": "session",
     "roles": [

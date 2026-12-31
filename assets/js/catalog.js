@@ -13,11 +13,11 @@ import { registerView, shortcut } from './app.js';
 import { can, settingBool } from './store.js';
 import {
   appendAll, el, clear, input, select, textarea, field, table, money, qty as fmtQty,
-  badge, toastOk, toastErr, modal, emptyState, spinner, debounce, round2,
+  badge, toastOk, toastErr, toastWarn, modal, emptyState, spinner, debounce, round2,
   normalizeMobile, prettyMobile, fmtDateTime, todayStr, download
 } from './core.js';
 import { icon } from './icons.js';
-import { onGun } from './scan.js';
+import { onGun, scanOnce, scanSupported } from './scan.js';
 import { printPaymentReceipt, printNode } from './print.js';
 import { STATE_OPTIONS, UNIT_OPTIONS } from './consts.js';
 
@@ -272,6 +272,9 @@ async function renderProducts(mount, params, ctx) {
         class: 'btn btn--sm', onClick: () => stockInDialog(draw)
       }, [icon('download', 15), 'Stock in']) : null,
       can('product_save') ? el('button', {
+        class: 'btn btn--sm', onClick: () => scanToAdd(draw)
+      }, [icon('camera', 15), tr('Scan to add')]) : null,
+      can('product_save') ? el('button', {
         class: 'btn btn--sm btn--primary', onClick: () => productDialog(null, draw)
       }, [icon('plus', 15), tr('New product')]) : null
     ]);
@@ -291,6 +294,9 @@ async function renderProducts(mount, params, ctx) {
   ]);
   await draw();
   onGun(body, (code) => {
+    /* An item the shop has is found; one it does not have is offered to
+       be added, which is what somebody scanning a new carton wants. */
+    if (can('product_save') && isPack(code) && !ownItem(code)) { addByCode(code, draw); return; }
     search.value = code;
     search.dispatchEvent(new Event('input', { bubbles: true }));
   });
@@ -347,11 +353,71 @@ function withOptions(el_, values, tag) {
   return el_;
 }
 
-function productDialog(existing, onSave) {
+/* ---- an item from its barcode ----
+   The bars hold a number, not a name. The server knows many of the names;
+   the price is always the shop's own to write. */
+
+/** A number that a maker prints, rather than a word typed quickly. */
+const isPack = (code) => /^(\d{8}|\d{12,14})$/.test(String(code || '').trim());
+
+const bare = (v) => String(v || '').trim().toLowerCase().replace(/^0(?=\d{12}$)/, '');
+
+function ownItem(code) {
+  const rows = localdb.rows('products') || [];
+  return rows.find((x) => x.barcode && bare(x.barcode) === bare(code)) || null;
+}
+
+/** What the server knows about a code. Never throws: a name is a help, not a condition. */
+async function askName(code) {
+  try { return await api.request('barcode_lookup', { code }); }
+  catch (err) { return { failed: true }; }
+}
+
+/**
+ * Scan, check the name, write the price, and on to the next one.
+ * With no camera the same dialog takes a barcode gun, or typing.
+ */
+export async function scanToAdd(onSave) {
+  let code = null;
+  if (scanSupported()) code = await scanOnce({ title: tr('Scan the new item') });
+  else code = await typeCode();
+  if (code) addByCode(code, onSave);
+}
+
+function typeCode() {
+  return new Promise((resolve) => {
+    const box = input({ inputmode: 'numeric', autocomplete: 'off', placeholder: tr('Barcode') });
+    const { close } = modal({
+      title: tr('Scan the new item'), width: '420px',
+      body: el('div', {}, [field(tr('Barcode'), box, {
+        hint: tr('Scan it with a barcode scanner, or type the number under the bars.') })]),
+      onClose: (v) => resolve(v || null),
+      actions: [{ label: tr('Cancel'), class: 'btn--ghost' },
+                { label: tr('Next'), class: 'btn--primary', onClick: () => { if (box.value.trim()) close(box.value.trim()); } }]
+    });
+    box.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && box.value.trim()) { ev.preventDefault(); close(box.value.trim()); }
+    });
+    setTimeout(() => box.focus(), 60);
+  });
+}
+
+export function addByCode(raw, onSave, { once = false } = {}) {
+  const code = String(raw || '').trim();
+  const mine = ownItem(code);
+  if (mine) {
+    toastWarn(tr('{name} is already in your items.', { name: mine.name }));
+    productDialog(mine, onSave);
+    return;
+  }
+  productDialog(null, onSave, { code, inHand: once, again: once ? null : () => scanToAdd(onSave) });
+}
+
+export function productDialog(existing, onSave, scan = {}) {
   const p = existing || {};
   const name = input({ value: p.name || '', required: true });
   const sku = input({ value: p.sku || '' });
-  const barcode = input({ value: p.barcode || '' });
+  const barcode = input({ value: p.barcode || scan.code || '' });
   /* Pick what is already in use, or type something new. Asking somebody
      to retype "Stationery" on every product is how a catalogue ends up
      with Stationery, stationery and Stationary all at once, and then no
@@ -378,8 +444,10 @@ function productDialog(existing, onSave) {
   const inclusive = el('input', { type: 'checkbox' });
   inclusive.checked = p.tax_inclusive === true || p.tax_inclusive === 'true'
     || (!existing && settingBool('tax.inclusive_default', false));
+  /* Added in the middle of a sale, the pack is on the counter: at nothing
+     in stock the bill would refuse the very item it was added for. */
   const opening = input({ type: 'number', step: '0.001', class: 'input input--num',
-                          value: existing ? '' : '0' });
+                          value: existing ? '' : scan.inHand ? '1' : '0' });
   const lowAlert = input({ type: 'number', step: '0.001', class: 'input input--num',
                            value: p.low_stock_alert || '' });
   const notes = textarea({ value: p.notes || '' });
@@ -387,37 +455,102 @@ function productDialog(existing, onSave) {
   const batchNo = input({ value: p.batch_no || '', maxlength: 40 });
   const expiry = input({ type: 'date', value: String(p.expiry_date || '').slice(0, 10) });
   const error = el('div', { class: 'banner banner--err', style: 'display:none' });
+  const told = el('div', { class: 'banner', role: 'status', style: 'display:none' });
+  const say = (text, tone) => {
+    told.className = 'banner' + (tone ? ' banner--' + tone : '');
+    told.textContent = text; told.style.display = text ? 'block' : 'none';
+  };
 
-  const body = el('div', {}, [
-    error,
-    field(tr('Product name'), name),
-    el('div', { class: 'field-row' }, [
-      field(tr('SKU'), sku), field(tr('Barcode'), barcode), field(tr('Unit'), unit)
-    ]),
-    el('div', { class: 'field-row' }, [
-      field(tr('Category'), category), field(tr('Sub-category'), subCategory),
-      field(tr('Brand'), brand)
-    ]),
-    el('div', { class: 'field-row' }, [field(tr('HSN / SAC'), hsn)]),
-    el('div', { class: 'field-row' }, [
-      field(tr('MRP'), mrp), field(tr('Purchase rate'), purchase), field(tr('Selling rate'), selling)
-    ]),
-    el('div', { class: 'field-row' }, [
-      field(tr('GST'), gst), field(tr('Cess %'), cess)
-    ]),
-    el('label', { class: 'check' }, [
-      inclusive, el('span', { text: tr('Rate already includes GST (tax-inclusive)') })
-    ]),
-    el('div', { class: 'field-row mt-3' }, [
-      existing ? el('span') : field(tr('Opening stock'), opening),
-      field(tr('Low stock alert'), lowAlert, { hint: tr('Warn at this level or below') })
-    ]),
-    tracks ? el('div', { class: 'field-row' }, [
-      field(tr('Batch number'), batchNo),
-      field(tr('Expiry date'), expiry, { hint: tr('Both print on the bill. Stock in changes them to the new batch.') })
-    ]) : null,
-    field(tr('Notes'), notes)
+  /* Fill what is empty, and nothing that somebody has already written. */
+  let looked = '';
+  async function lookUp(code) {
+    if (existing || !isPack(code) || looked === code) return;
+    looked = code;
+    say(tr('Looking for the name'));
+    const got = await askName(code);
+    if (barcode.value.trim() !== code) return;
+    if (got.product) {
+      say(tr('{name} is already in your items.', { name: got.product.name }), 'warn');
+      return;
+    }
+    const g = got.guess || {};
+    if (g.found) {
+      if (!name.value.trim()) name.value = g.name;
+      if (!brand.value.trim() && g.brand) brand.value = g.brand;
+      if (g.unit && UNIT_OPTIONS.some((u) => (u.value || u) === g.unit)) unit.value = g.unit;
+      if (!hsn.value.trim() && g.hsn_code) hsn.value = g.hsn_code;
+      const rate = g.gst_rate === null || g.gst_rate === undefined ? '' : String(g.gst_rate);
+      const gave = rate !== '' && gst.value === '0' && [...gst.options].some((o) => o.value === rate);
+      if (gave) gst.value = rate;
+      say(gave ? tr('Name found. Check the name and the GST, then write your price.')
+               : tr('Name found. Check it, then write your price and the GST.'), 'info');
+      selling.focus();
+    } else {
+      say(got.failed || g.busy
+        ? tr('The name could not be looked up now. Write it yourself.')
+        : tr('Nobody has written this name yet. Write it once, and it is there next time.'));
+      if (!name.value.trim()) name.focus();
+    }
+  }
+  barcode.addEventListener('change', () => lookUp(barcode.value.trim()));
+  const camBtn = scanSupported() ? el('button', {
+    class: 'btn btn--icon', type: 'button', 'aria-label': tr('Scan a barcode'), title: tr('Scan a barcode'),
+    onClick: async () => {
+      const code = await scanOnce({ title: tr('Scan a barcode') });
+      if (code) { barcode.value = code; lookUp(code); }
+    }
+  }, [icon('camera', 18)]) : null;
+
+  const F = {
+    name: field(tr('Product name'), name),
+    sku: field(tr('SKU'), sku),
+    barcode: field(tr('Barcode'), camBtn ? el('div', { class: 'with-btn' }, [barcode, camBtn]) : barcode),
+    unit: field(tr('Unit'), unit),
+    category: field(tr('Category'), category), sub: field(tr('Sub-category'), subCategory),
+    brand: field(tr('Brand'), brand), hsn: field(tr('HSN / SAC'), hsn),
+    mrp: field(tr('MRP'), mrp), purchase: field(tr('Purchase rate'), purchase),
+    selling: field(tr('Selling rate'), selling),
+    gst: field(tr('GST'), gst), cess: field(tr('Cess %'), cess),
+    opening: existing ? el('span') : field(tr('Opening stock'), opening),
+    low: field(tr('Low stock alert'), lowAlert, { hint: tr('Warn at this level or below') }),
+    notes: field(tr('Notes'), notes)
+  };
+  const taxIn = el('label', { class: 'check' }, [
+    inclusive, el('span', { text: tr('Rate already includes GST (tax-inclusive)') })
   ]);
+  const batchRow = tracks ? el('div', { class: 'field-row' }, [
+    field(tr('Batch number'), batchNo),
+    field(tr('Expiry date'), expiry, { hint: tr('Both print on the bill. Stock in changes them to the new batch.') })
+  ]) : null;
+  const row = (list, cls = '') => el('div', { class: 'field-row' + cls }, list);
+
+  /* Scanning a carton, only what differs from pack to pack is asked: the
+     price, the tax and how many. The rest is one tap away. */
+  const more = scan.code ? el('details', { class: 'more-fields' }, [
+    el('summary', { text: tr('More details') })
+  ]) : null;
+  const body = more ? el('div', {}, [
+    error, told, F.name,
+    el('div', { class: 'pair' }, [F.selling, F.mrp, F.purchase, F.opening]),
+    F.gst, taxIn, batchRow, more
+  ]) : el('div', {}, [
+    error, told, F.name,
+    row([F.sku, F.barcode, F.unit]),
+    row([F.category, F.sub, F.brand]),
+    row([F.hsn]),
+    row([F.mrp, F.purchase, F.selling]),
+    row([F.gst, F.cess]),
+    taxIn,
+    row([F.opening, F.low], ' mt-3'),
+    batchRow,
+    F.notes
+  ]);
+  if (more) {
+    appendAll(more, [
+      row([F.barcode, F.unit, F.sku]), row([F.category, F.sub, F.brand]),
+      row([F.hsn, F.cess, F.low]), F.notes
+    ]);
+  }
 
   const actions = [{ label: tr('Cancel'), class: 'btn--ghost' }];
 
@@ -443,9 +576,7 @@ function productDialog(existing, onSave) {
     });
   }
 
-  actions.push({
-    label: tr('Save'), class: 'btn--primary',
-    onClick: async (close) => {
+  const save = async (close, after) => {
       if (!name.value.trim()) { showErr(error, tr('Enter a name.')); return; }
       if (!selling.value) { showErr(error, tr('Enter a selling rate.')); return; }
       const payload = {
@@ -494,10 +625,16 @@ function productDialog(existing, onSave) {
           }
         }
         toastOk(existing ? tr('Product updated.') : tr('Product added.'));
-        close(true); onSave();
+        close(true); onSave(res && res.product);
+        if (after) after();
       } catch (err) { showErr(error, err.message); }
-    }
-  });
+  };
+  if (scan.again) {
+    actions.push({ label: tr('Save'), class: '', onClick: (close) => save(close) });
+    actions.push({ label: tr('Save and scan next'), class: 'btn--primary', onClick: (close) => save(close, scan.again) });
+  } else {
+    actions.push({ label: tr('Save'), class: 'btn--primary', onClick: (close) => save(close) });
+  }
 
   /* The picture. Chosen here, shrunk on this device, and only then sent -
      a camera photo is two or three megabytes and has no business
@@ -538,7 +675,7 @@ function productDialog(existing, onSave) {
     } catch (err) { toastErr(err.message); }
   });
 
-  appendAll(body, [
+  appendAll(more || body, [
     el('div', { class: 'photo-pick' }, [
       el('div', { class: 'photo-pick__frame' }, [shot, empty]),
       el('div', { class: 'photo-pick__side' }, [
@@ -554,6 +691,7 @@ function productDialog(existing, onSave) {
   showPhoto(existing ? photos.photoFor(p.product_id) : null);
 
   modal({ title: existing ? 'Product edit' : tr('New product'), body, width: '680px', actions });
+  if (scan.code) lookUp(scan.code);
 }
 
 function showErr(node, message) {

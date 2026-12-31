@@ -2253,6 +2253,7 @@ function ROUTES_() {
     /* ---------- retail --------------------------------------------------- */
     'products_list':          { auth: 'session', module: 'retail', roles: ALL, fn: api_productsList_ },
     'product_save':           { auth: 'session', module: 'retail', roles: MGMT, write: true, fn: api_productSave_ },
+    'barcode_lookup':         { auth: 'session', module: 'retail', roles: MGMT, fn: api_barcodeLookup_ },
     'product_set_status':     { auth: 'session', module: 'retail', roles: MGMT, write: true, fn: api_productSetStatus_ },
     'stock_in':               { auth: 'session', module: 'retail', roles: MGMT, write: true, fn: api_stockIn_ },
     'stock_adjust':           { auth: 'session', module: 'retail', roles: MGMT, write: true, fn: api_stockAdjust_ },

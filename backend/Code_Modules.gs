@@ -711,6 +711,19 @@ function expiryLimit_(ctx) {
   return todayStr_(addDays_(ctx.now, Math.max(0, days)));
 }
 
+function api_barcodeLookup_(payload, ctx) {
+  var code = str_(payload.code).replace(/\s+/g, '');
+  if (!/^[0-9A-Za-z\-\.]{3,40}$/.test(code)) {
+    throw appError_(CODE.VALIDATION_ERROR, 'That is not a barcode.');
+  }
+  var row = ctx.repo.findRow(TT.PRODUCTS, 'barcode', code);
+  /* An American pack carries 12 digits, and some readers put a zero in
+     front of them. It is the same pack. */
+  if (!row && /^0\d{12}$/.test(code)) row = ctx.repo.findRow(TT.PRODUCTS, 'barcode', code.substring(1));
+  if (!row && /^\d{12}$/.test(code)) row = ctx.repo.findRow(TT.PRODUCTS, 'barcode', '0' + code);
+  return ok_({ code: code, product: row ? publicProduct_(ctx.repo.getRow(TT.PRODUCTS, row)) : null });
+}
+
 function api_productSave_(payload, ctx) {
   requireFields_(payload, ['name', 'selling_price']);
   var repo = ctx.repo;

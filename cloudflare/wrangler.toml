@@ -40,6 +40,10 @@ class_name = "Directory"
 name = "PARCELS"
 class_name = "Parcels"
 
+[[durable_objects.bindings]]
+name = "CODES"
+class_name = "Codes"
+
 # SQLite, not the older key-value backend: the SQL API is what answers
 # synchronously, and that is what lets the handlers run unchanged.
 [[migrations]]
@@ -49,6 +53,10 @@ new_sqlite_classes = ["Tenant", "Directory"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["Parcels"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["Codes"]
 
 # Secrets are set with `wrangler secret put NAME`, never written here.
 # SUPER_ADMIN_EMAIL, SUPER_ADMIN_PASS_HASH, SUPER_ADMIN_SALT,
