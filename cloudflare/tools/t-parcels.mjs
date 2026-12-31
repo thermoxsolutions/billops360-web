@@ -59,4 +59,26 @@ check('and is wiped after a month', gone.addr === '' && gone.phone === '' && gon
 check('the website order is untouched', (await b.call({ key, a: 'list' })).data.some((x) => x.ref === 'S00500'));
 check('an order can be taken off the desk', (await b.call({ key, a: 'drop', ref: Z.ref })).ok && !(await zl()));
 check('but not a website order', !(await b.call({ key, a: 'drop', ref: 'S00500' })).ok);
+/* Amazon's mail */
+const M = 'Please review your order:\nView Order\nOrder Details\nOrder ID: 402-1111111-2222222\nOrder date: 30/12/2026\nPlease ship this order using: Standard Shipping\nShip by: 31/12/2026\nItem: Print Head | 2 Inch\nCondition: New\nSKU: A\nQuantity: 1\nPrice: INR 761.86\nItem: Paper roll\nQuantity: 3\nTax: INR 1';
+const T = Date.UTC(2026, 11, 31, 3);
+check('nobody joins without a code', (await b.call({ a: 'join', code: 'x' }, T)).code === 'FORBIDDEN');
+check('a stranger cannot ask for a code', (await b.call({ a: 'pair' }, T)).code === 'FORBIDDEN');
+const code = (await b.call({ key, a: 'pair' }, T)).data.code, K = (await b.call({ a: 'join', code }, T + 1000)).data.key;
+check('a code joins the reader', K.length === 48);
+check('and works once', !(await b.call({ a: 'join', code }, T + 2000)).ok);
+const late = (await b.call({ key, a: 'pair' }, T)).data.code;
+check('and only for a day', !(await b.call({ a: 'join', code: late }, T + 90000000)).ok);
+check('its key brings an order in', (await b.call({ a: 'mail', key: K, text: M }, T)).data.did === 'added');
+const mo = async () => (await b.call({ key, a: 'list' }, T)).data.find((x) => x.ref === '402-1111111-2222222');
+const g = await mo();
+check('with items, quantity and last day', g.items === '1 x Print Head | 2 Inch, 3 x Paper roll' && g.amazon.qty === 4 && new Date(g.amazon.shipby).toISOString() === '2026-12-31T18:29:00.000Z');
+check('the same mail again adds nothing', (await b.call({ a: 'mail', key: K, text: M }, T)).data.did === 'known');
+check('its key cannot read the desk', (await b.call({ key: K, a: 'list' }, T)).code === 'FORBIDDEN');
+check('a wrong key brings nothing', (await b.call({ a: 'mail', key: 'q'.repeat(48), text: M }, T)).code === 'FORBIDDEN');
+await b.call({ key, a: 'amazon', orders: [{ ref: g.ref, name: 'Ravi K', addr: '1 Road', city: 'Pune', state: 'MH', pin: '411001', phone: '9811100001', qty: 4, items: 'x' }] }, T);
+check('the report fills in the address later', (await mo()).amazon.addr === '1 Road' && (await mo()).city === 'Pune');
+await b.call({ key, a: 'drop', ref: g.ref }, T);
+check('an order taken off does not come back by mail', (await b.call({ a: 'mail', key: K, text: M }, T)).data.did === '' && !(await mo()));
+check('the desk knows the reader is alive', (await b.call({ key, a: 'inbox' }, T)).data.on === true);
 if (bad) process.exit(1);

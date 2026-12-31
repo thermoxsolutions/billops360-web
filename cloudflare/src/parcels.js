@@ -38,6 +38,25 @@ function same(a, b) {
   return d === 0;
 }
 
+/* Amazon's "Sold, ship now" mail: number, last day to send, items */
+export function readMail(v) {
+  const t = String(v || '').replace(/[ \t\u00a0]+/g, ' ').replace(/\s*\r?\n\s*/g, '\n');
+  const ref = (t.match(/Order ID:?\s*(\d{3}-\d{7}-\d{7})/i) || [])[1];
+  if (!ref) return null;
+  const date = (name, late) => {
+    const m = t.match(new RegExp(name + ':?\\s*(\\d{1,2})/(\\d{1,2})/(\\d{4})', 'i'));
+    return m ? Date.UTC(+m[3], +m[2] - 1, +m[1], late ? 18 : 0, late ? 29 : 0) : null;
+  };
+  const items = [], cut = (n) => (n.length > 90 ? n.slice(0, 90).replace(/\s+\S*$/, '') : n);
+  let qty = 0;
+  for (const part of t.split(/(?:^|\n)Item:\s*/i).slice(1)) {
+    const n = Number((part.match(/Quantity:\s*(\d+)/i) || [])[1]) || 1;
+    qty += n; items.push(n + ' x ' + cut(part.split('\n')[0].trim()));
+  }
+  if (!items.length) return null;
+  return { ref, placed: date('Order date'), shipby: date('Ship by', true), items: items.join(', '), qty };
+}
+
 export class ParcelBook {
   constructor(sql) {
     this.sql = sql;
@@ -46,6 +65,8 @@ export class ParcelBook {
     sql.exec('CREATE TABLE IF NOT EXISTS step (id INTEGER PRIMARY KEY AUTOINCREMENT, ref TEXT NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, place TEXT, who TEXT)');
     sql.exec('CREATE INDEX IF NOT EXISTS step_ref ON step (ref, id)');
     sql.exec(`CREATE TABLE IF NOT EXISTS amazon (ref TEXT PRIMARY KEY, name TEXT, addr TEXT, phone TEXT, state TEXT, qty INTEGER, shipby INTEGER, came INTEGER)`);
+    /* an order taken off the desk by hand does not come back by mail */
+    sql.exec('CREATE TABLE IF NOT EXISTS gone (ref TEXT PRIMARY KEY, at INTEGER)');
     sql.exec('CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, val TEXT)');
     sql.exec('CREATE TABLE IF NOT EXISTS miss (ref TEXT, at INTEGER)');
   }
@@ -66,6 +87,30 @@ export class ParcelBook {
   forget(now) {
     this.sql.exec(`UPDATE amazon SET name = '', addr = '', phone = '' WHERE addr <> '' AND (came < ? OR ref IN
       (SELECT ref FROM step WHERE kind IN ('done', 'back') GROUP BY ref HAVING MAX(at) < ?))`, now - 120 * DAY, now - 30 * DAY);
+  }
+  set(key, val) { this.sql.exec('INSERT OR REPLACE INTO setting (key, val) VALUES (?, ?)', key, String(val)); }
+  get(key) { const x = this.one('SELECT val FROM setting WHERE key = ?', key); return x ? x.val : ''; }
+  /* one Amazon order: new, or something more about one we have */
+  take(o, now) {
+    const ref = refOf(o && o.ref);
+    if (!/^\d{3}-\d{7}-\d{7}$/.test(ref)) return '';
+    const name = text(o.name, 80), addr = text(o.addr, 300), phone = text(o.phone, 20).replace(/[^\d+]/g, ''), by = Number(o.shipby), shipby = by > 0 ? Math.floor(by) : null;
+    const pin = text(o.pin, 8).replace(/\D/g, '').slice(0, 6), city = text(o.city, 40);
+    const had = this.one('SELECT addr, shipby FROM amazon WHERE ref = ?', ref);
+    if (had) {
+      if (shipby && !had.shipby) this.sql.exec('UPDATE amazon SET shipby = ? WHERE ref = ?', shipby, ref);
+      if (addr && !had.addr && !this.one("SELECT id FROM step WHERE ref = ? AND kind IN ('done', 'back') LIMIT 1", ref)) {
+        this.sql.exec('UPDATE amazon SET name = ?, addr = ?, phone = ?, state = ? WHERE ref = ?', name, addr, phone, text(o.state, 40), ref);
+        this.sql.exec('UPDATE parcel SET name = ?, city = ?, pin = ?, changed = ? WHERE ref = ?', name.split(' ')[0], city, pin, now, ref);
+      }
+      return 'known';
+    }
+    if (this.one('SELECT ref FROM parcel WHERE ref = ?', ref)) return 'known';
+    this.sql.exec('INSERT INTO parcel (ref, k, name, city, pin, last4, items, placed, courier, awb, url, changed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      ref, token(), name.split(' ')[0], city, pin, '', text(o.items, 400), when(o.placed || now, now), '', '', '', now);
+    this.sql.exec('INSERT OR REPLACE INTO amazon (ref, name, addr, phone, state, qty, shipby, came) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      ref, name, addr, phone, text(o.state, 40), Math.max(1, Math.min(9999, Math.floor(Number(o.qty)) || 1)), shipby, now);
+    return 'added';
   }
   async owner(key) {
     const kept = this.one("SELECT val FROM setting WHERE key = 'desk'");
@@ -99,6 +144,27 @@ export class ParcelBook {
       this.sql.exec("INSERT INTO setting (key, val) VALUES ('desk', ?)", await hash(ask.key));
       return { ok: true, data: {} };
     }
+    /* the mail reader: joined once with a code from the desk, after that it can bring orders in and nothing else */
+    if (a === 'join') {
+      const [want, until] = this.get('pair').split(' ');
+      this.sql.exec('DELETE FROM miss WHERE at < ?', now - 3600000);
+      if (this.one("SELECT COUNT(*) AS n FROM miss WHERE ref = '+join'").n >= 8) return no('WAIT', 'Too many tries. Please wait an hour.');
+      if (!want || Number(until) < now || !same(want, await hash('pair:' + String(ask.code || '')))) {
+        this.sql.exec("INSERT INTO miss (ref, at) VALUES ('+join', ?)", now);
+        return no('FORBIDDEN', 'This code is old or already used. Take a new one from the dispatch desk.');
+      }
+      const key = token() + token() + token() + token();
+      this.set('inbox', await hash('inbox:' + key)); this.set('pair', '');
+      return { ok: true, data: { key } };
+    }
+    if (a === 'mail') {
+      const kept = this.get('inbox');
+      if (!kept || typeof ask.key !== 'string' || !same(kept, await hash('inbox:' + ask.key))) return no('FORBIDDEN', 'This mail reader is not joined to the desk.');
+      this.set('inbox_at', now);
+      const o = readMail(ask.text);
+      if (!o || this.one('SELECT ref FROM gone WHERE ref = ?', o.ref)) return { ok: true, data: { did: '' } };
+      return { ok: true, data: { did: this.take(o, now) } };
+    }
     if (!(await this.owner(ask.key))) return no('FORBIDDEN', 'Only the owner can open the desk.');
 
     if (a === 'list') {
@@ -109,18 +175,14 @@ export class ParcelBook {
     if (a === 'amazon') {
       const rows = Array.isArray(ask.orders) ? ask.orders.slice(0, 300) : [];
       let added = 0, known = 0;
-      for (const o of rows) {
-        const ref = o && refOf(o.ref);
-        if (!ref || !/^\d{3}-\d{7}-\d{7}$/.test(ref)) continue;
-        if (this.one('SELECT ref FROM parcel WHERE ref = ?', ref)) { known++; continue; }
-        const name = text(o.name, 80), phone = text(o.phone, 20).replace(/[^\d+]/g, ''), placed = when(o.placed, now), by = Number(o.shipby);
-        this.sql.exec('INSERT INTO parcel (ref, k, name, city, pin, last4, items, placed, courier, awb, url, changed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          ref, token(), name.split(' ')[0], text(o.city, 40), text(o.pin, 8).replace(/\D/g, '').slice(0, 6), '', text(o.items, 400), placed, '', '', '', now);
-        this.sql.exec('INSERT OR REPLACE INTO amazon (ref, name, addr, phone, state, qty, shipby, came) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-          ref, name, text(o.addr, 300), phone, text(o.state, 40), Math.max(1, Math.min(9999, Math.floor(Number(o.qty)) || 1)), Number.isFinite(by) && by > 0 ? Math.floor(by) : null, now);
-        added++;
-      }
+      for (const o of rows) { const did = this.take(o, now); if (did === 'added') added++; else if (did) known++; }
       return { ok: true, data: { added, known } };
+    }
+    if (a === 'inbox') return { ok: true, data: { on: !!this.get('inbox'), at: Number(this.get('inbox_at')) || null } };
+    if (a === 'pair') {
+      const code = token();
+      this.set('pair', (await hash('pair:' + code)) + ' ' + (now + DAY));
+      return { ok: true, data: { code } };
     }
     /* the customer answered: the right number or address */
     if (a === 'fix') {
@@ -138,6 +200,7 @@ export class ParcelBook {
     if (a === 'drop') {
       const ref = refOf(ask.ref);
       if (!this.one('SELECT ref FROM amazon WHERE ref = ?', ref)) return no('NOT_FOUND', 'That is not an Amazon order.');
+      this.sql.exec('INSERT OR REPLACE INTO gone (ref, at) VALUES (?, ?)', ref, now);
       for (const t of ['parcel', 'step', 'amazon']) this.sql.exec(`DELETE FROM ${t} WHERE ref = ?`, ref);
       return { ok: true, data: null };
     }
