@@ -124,18 +124,18 @@
   function good(o){return /^[6-9]\d{9}$/.test(digits(o));}
   function lines(o){var z=home(o);return [z.name,z.addr,[o.city,z.state].filter(Boolean).join(', ')+' '+o.pin,z.phone?'Phone: '+z.phone:''].filter(function(x){return x&&x.trim();});}
   /* ---- a question before it is sent ---- */
-  var ASK=[['number','The mobile number is not complete','your mobile number is not complete. Please send us the full 10 digit number, so that the courier can reach you.'],
-    ['address','The address is not clear','the address is not complete. Please send us the house number, street, a landmark and the PIN code.'],
-    ['both','Number and address, both','we need your full address with a landmark and PIN code, and your 10 digit mobile number, so that the courier can find you.']];
+  var ASK=[['number','The mobile number is not complete','The mobile number we got is not complete. Please send us the full 10 digit number, so that the courier can reach you.'],
+    ['address','The address is not clear','The address we got is not complete. Please send us the house number, street, a landmark and the PIN code.'],
+    ['both','Number and address, both','To send it, we need your full address with a landmark and PIN code, and your 10 digit mobile number, so that the courier can find you.']];
   function question(o){sheet('Ask the customer',function(d){
     var g=el('div','dk-co one'),t=el('textarea'),m=el('p','dk-err'),n=(o.name||'').trim().split(/\s+/)[0],pick=good(o)?'address':'number',f;
     m.setAttribute('role','alert');t.rows=8;t.setAttribute('aria-label','Message');
     function text(){
       var a=ASK.filter(function(x){return x[0]===pick;})[0];
-      t.value=o.amz?'Hello '+n+',\n\nThank you for your order '+o.ref+'. Before we send it, '+a[2]+'\n\nPlease reply to this message today, so that your parcel is not late.\n\nThermoX Solutions'
-        :'*ThermoX Solutions*\n\nHello '+n+',\n\nThank you for your order *'+o.ref+'*. Before we send it, '+a[2]+'\n\nWe have this now:\n'+lines(o).join('\n')+'\n\nPlease reply here.';
+      t.value=o.amz?'Hello '+n+',\n\nThank you for your order '+o.ref+'. '+a[2]+'\n\nPlease reply to this message today, so that your parcel is not late.\n\nThermoX Solutions'
+        :'*ThermoX Solutions*\n\nHello '+n+',\n\nThank you for your order *'+o.ref+'*. '+a[2]+'\n\nWe have this now:\n'+lines(o).join('\n')+'\n\nPlease reply here.';
       [].forEach.call(g.children,function(b,i){b.setAttribute('aria-pressed',String(ASK[i][0]===pick));});
-      f={k:'ask',hi:n,head:pick==='number'?'Please send us your mobile number':'Please check your address',say:'Before we send your order, '+a[2],rows:[['Order number',o.ref],['Item',o.goods],['We have this now',lines(o).join(', ')]].filter(function(r){return r[1];}),link:'https://wa.me/917070372411?text='+encodeURIComponent('Order '+o.ref+': '),go:'Reply on WhatsApp'};
+      f={k:'ask',hi:n,head:pick==='number'?'Please send us your mobile number':'Please check your address',say:a[2],rows:[['Order number',o.ref],['Item',o.goods],['We have this now',lines(o).join(', ')]].filter(function(r){return r[1];}),link:'https://wa.me/917070372411?text='+encodeURIComponent('Order '+o.ref+': '),go:'Reply on WhatsApp'};
     }
     ASK.forEach(function(x){g.append(btn(x[1],'',function(){pick=x[0];text();}));});text();d.append(g,t);
     if(o.amz){
