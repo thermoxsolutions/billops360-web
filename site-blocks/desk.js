@@ -32,7 +32,7 @@
           return {id:o.id,ref:o.name.toUpperCase(),mail:s.email||b.email||'',name:s.name||b.name||'',city:s.city||b.city||'',pin:s.zip||b.zip||'',phone:String(s.mobile||s.phone||b.mobile||b.phone||'').replace(/\D/g,'').slice(-10),at:+new Date(o.date_order.replace(' ','T')+'Z'),total:o.amount_total,pay:paid?'Paid':cod?'COD':o.state==='sale'?'Confirmed':'Not paid',goods:ls.map(function(l){return (l.product_uom_qty>1?l.product_uom_qty+' x ':'')+String(l.product_id[1]).replace(/^\[[^\]]*\]\s*/,'');}).join(', '),has:ls.length>0};
         }).filter(function(o){return o.has||book[o.ref];});
         var known={};orders.forEach(function(o){known[o.ref]=1;});
-        Object.keys(book).forEach(function(r){if(!known[r]){var p=book[r];orders.push({ref:r,name:p.name,city:p.city,pin:p.pin,phone:'',at:p.placed,goods:p.items||'',pay:'',hand:true});}});
+        Object.keys(book).forEach(function(r){if(!known[r]){var p=book[r];var z=p.amazon;orders.push({ref:r,name:z&&z.name||p.name,city:p.city,pin:p.pin,phone:'',at:p.placed,goods:p.items||'',pay:z?'Amazon':'',hand:true,amz:z||null});}});
       });
     });
   }
@@ -72,7 +72,7 @@
     return kw('mail.mail','create',[v]).then(function(c){var id=Array.isArray(c)?c[0]:c;return kw('mail.mail','send',[[id]]).then(function(){return kw('mail.mail','read',[[id],['state','failure_reason']]);});}).then(function(r){if(r[0].state!=='sent')throw new Error('The email did not go. '+(r[0].failure_reason||'Please try again in a while.'));});
   }
   function save(o,x){
-    return ask(Object.assign({a:'save',ref:o.ref,name:o.name,city:o.city,pin:o.pin,last4:o.phone.slice(-4),items:o.goods,placed:o.at},x)).then(function(p){book[o.ref]=p;if(!orders.some(function(q){return q.ref===o.ref;}))orders.unshift(o);draw();note(o.ref+': '+SAY[x.step]);tell(o);});
+    return ask(Object.assign({a:'save',ref:o.ref,name:o.name,city:o.city,pin:o.pin,last4:o.phone.slice(-4),items:o.goods,placed:o.at},x)).then(function(p){book[o.ref]=p;if(!orders.some(function(q){return q.ref===o.ref;}))orders.unshift(o);draw();note(o.ref+': '+SAY[x.step]);if(p.amazon){if(x.step==='sent')atAmazon(o);}else tell(o);});
   }
   function quick(o,k){save(o,{step:k}).catch(function(e){note(e.message,true);});}
 
@@ -113,8 +113,58 @@
     b.addEventListener('submit',function(e){e.preventDefault();var x=to.box.value.trim();m.textContent='';if(!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(x)){m.textContent='Write the customer\u2019s email address.';to.box.focus();return;}
       go.disabled=true;go.textContent='Sending';o.mail=x;post(o,x,n.box.value.trim()).then(function(){note('Email sent');go.textContent='Email sent';}).catch(function(e){go.disabled=false;go.textContent='Send email';m.textContent=e.message;});});
     d.append(seg,a,b,btn('Done','dk-later',function(){d.close();}));pick(true);});}
+  /* ---- Amazon: its own order report, never its customers' inbox ---- */
+  function pageAt(o){return 'https://sellercentral.amazon.in/orders-v3/order/'+encodeURIComponent(o.ref);}
+  function atAmazon(o){sheet('Now tell Amazon',function(d){
+    var p=book[o.ref],a=el('a','big','Open this order on Amazon');a.href=pageAt(o);a.target='_blank';a.rel='noopener';
+    d.append(el('p','dk-say','Write the same courier and tracking number on Amazon, or it counts as a late order. Amazon then tells the customer by itself.'),el('p','dk-code',p.courier+' '+p.awb),a,btn('Copy the tracking number','big wa',function(){copy(p.awb);}),btn('Done','dk-later',function(){d.close();}));});}
+  function copy(t){navigator.clipboard.writeText(t).then(function(){note('Copied');}).catch(function(){note('Could not copy. Select it and copy.',true);});}
+  function lines(o){var z=o.amz;return [z.name,z.addr,[o.city,z.state].filter(Boolean).join(', ')+' '+o.pin,z.phone?'Phone: '+z.phone:''].filter(function(x){return x&&x.trim();});}
+  /* a slip for the parcel: to, from, and what is in it */
+  function slipPage(o){
+    var L=lines(o);
+    return '<!doctype html><meta charset="utf-8"><title>'+safe(o.ref)+'</title><style>@page{size:100mm 150mm;margin:5mm}body{font-family:Arial,sans-serif;margin:0;color:#000}h1{font-size:12pt;margin:0 0 2mm}.to{border:.5mm solid #000;padding:4mm;margin:0 0 4mm;overflow-wrap:anywhere}.to b{font-size:17pt;display:block;margin:0 0 1mm}.to p{font-size:13pt;line-height:1.35;margin:0}.fr{font-size:10pt;line-height:1.4;margin:0 0 4mm}.it{border-top:.3mm solid #000;padding:3mm 0 0;font-size:10pt;line-height:1.4}</style><div class="to"><h1>To</h1><b>'+safe(L[0])+'</b>'+L.slice(1).map(function(x){return '<p>'+safe(x)+'</p>';}).join('')+'</div><div class="fr"><b>From</b><br>ThermoX Solutions<br>Plot No 2772, Old Block Road, Ambedkar Chowk<br>Panki 822122, Palamu, Jharkhand<br>Phone: 99344 08002</div><div class="it">Order '+safe(o.ref)+'<br>'+safe(o.goods)+'</div>';
+  }
+  function slip(o){
+    var f=el('iframe');f.title='Address slip';f.style.cssText='position:fixed;width:0;height:0;border:0';
+    f.addEventListener('load',function(){f.contentWindow.focus();f.contentWindow.print();setTimeout(function(){f.remove();},60000);});f.srcdoc=slipPage(o);document.body.append(f);
+  }
+  /* the report is a text file with tabs, or commas when it was saved from Excel; one line for each item */
+  function cells(t){
+    t=t.replace(/^\uFEFF/,'');
+    if(t.split(/\r?\n/)[0].indexOf('\t')>-1)return t.split(/\r?\n/).filter(function(l){return l.trim();}).map(function(l){return l.split('\t').map(function(c){return c.trim().replace(/^"(.*)"$/,'$1').replace(/""/g,'"');});});
+    var out=[],row=[],c='',q=false;
+    for(var i=0;i<t.length;i++){var h=t[i];if(q){if(h==='"'){if(t[i+1]==='"'){c+='"';i++;}else q=false;}else c+=h;}else if(h==='"')q=true;else if(h===','){row.push(c.trim());c='';}else if(h==='\n'){row.push(c.trim());out.push(row);row=[];c='';}else if(h!=='\r')c+=h;}
+    if(c||row.length){row.push(c.trim());out.push(row);}return out.filter(function(r){return r.join('');});
+  }
+  function report(t){
+    var T=cells(t),H=(T[0]||[]).map(function(h){return h.toLowerCase().replace(/[\s_]+/g,'-');}),by={},list=[];
+    function at(r,names){for(var i=0;i<names.length;i++){var j=H.indexOf(names[i]);if(j>-1&&r[j])return r[j];}return '';}
+    if(H.indexOf('order-id')<0&&H.indexOf('amazon-order-id')<0)throw new Error('This is not an Amazon order report. Take the file from Orders, Order reports, FBM Orders.');
+    if(H.indexOf('ship-address-1')<0)throw new Error('This report has no address in it. Take the one under FBM Orders.');
+    T.slice(1).forEach(function(r){
+      var ref=at(r,['order-id','amazon-order-id']),n=Number(at(r,['quantity-purchased','quantity-to-ship','quantity']))||0,o=by[ref],pn=at(r,['product-name','title','sku']);
+      if(!/^\d{3}-\d{7}-\d{7}$/.test(ref)||/cancel/i.test(at(r,['order-status']))||n<1)return;
+      if(!o){o=by[ref]={ref:ref,name:at(r,['recipient-name','buyer-name']),addr:['ship-address-1','ship-address-2','ship-address-3'].map(function(k){return at(r,[k]);}).filter(Boolean).join(', '),phone:at(r,['ship-phone-number','buyer-phone-number']),city:at(r,['ship-city']),state:at(r,['ship-state']),pin:at(r,['ship-postal-code']),placed:Date.parse(at(r,['purchase-date']))||Date.now(),shipby:Date.parse(at(r,['latest-ship-date','promise-date','ship-by-date']))||null,qty:0,items:[]};list.push(o);}
+      o.qty+=n;o.items.push(n+' x '+(pn.length>90?pn.slice(0,90).replace(/\s+\S*$/,''):pn));
+    });
+    list.forEach(function(o){o.items=o.items.join(', ');});return list;
+  }
+  function bring(){sheet('Orders from Amazon',function(d){
+    var l=el('label','dk-file'),i=el('input'),m=el('p','dk-err'),a=el('a','','Open Amazon order reports'),s=el('ol','dk-steps'),one=el('li');
+    i.type='file';i.accept='.txt,.csv,.tsv,text/plain,text/csv';m.setAttribute('role','alert');a.href='https://sellercentral.amazon.in/order-reports-and-feeds/reports/fbmOrders';a.target='_blank';a.rel='noopener';
+    one.append(a,'. Stay on FBM Orders.');s.append(one,el('li','','Choose the days, press Request, wait a minute, press Refresh, then Download.'),el('li','','Choose that file here. An order that is already on the desk is not added twice.'));
+    l.append(el('span','','Choose the file'),i);d.append(s,l,m,el('p','dk-say','The address and number are for the parcel only. They are wiped from here a month after delivery.'));
+    i.addEventListener('change',function(){
+      var f=i.files[0];if(!f)return;m.textContent='';if(f.size>5e6){m.textContent='This file is too big for an order report.';return;}
+      f.text().then(function(t){
+        var L=report(t),add=0,had=0;if(!L.length)throw new Error('There is no order in this file.');i.disabled=true;
+        function go(n){return n>=L.length?null:ask({a:'amazon',orders:L.slice(n,n+4)}).then(function(r){add+=r.added;had+=r.known;return go(n+4);});}
+        return Promise.resolve(go(0)).then(load).then(function(){tab='new';draw();d.close();note(add+(add===1?' order':' orders')+' added'+(had?', '+had+' already here':''));});
+      }).catch(function(e){i.disabled=false;i.value='';m.textContent=e.message;});
+    });});}
   function hand(){sheet('Add a parcel',function(d){
-    var f=el('form'),a=field('Order number','',{placeholder:'Any number, such as from Amazon',maxlength:24}),b=field('Customer\u2019s name',''),c=field('Mobile number','',{inputmode:'numeric',maxlength:14}),e1=field('Town',''),p=field('PIN code','',{inputmode:'numeric',maxlength:6}),i=field('What is in it',''),m=el('p','dk-err'),go=el('button','big','Next, choose the courier');go.type='submit';f.append(a,b,c,e1,p,i,m,go);d.append(f);
+    var f=el('form'),a=field('Order number','',{placeholder:'Any number of your own',maxlength:24}),b=field('Customer\u2019s name',''),c=field('Mobile number','',{inputmode:'numeric',maxlength:14}),e1=field('Town',''),p=field('PIN code','',{inputmode:'numeric',maxlength:6}),i=field('What is in it',''),m=el('p','dk-err'),go=el('button','big','Next, choose the courier');go.type='submit';f.append(a,b,c,e1,p,i,m,go);d.append(f);
     f.addEventListener('submit',function(e){e.preventDefault();var r=a.box.value.trim().toUpperCase().replace(/\s/g,''),ph=c.box.value.replace(/\D/g,'').slice(-10);if(!r||!b.box.value.trim()||ph.length!==10||!e1.box.value.trim()){m.textContent='Fill the order number, name, 10 digit mobile and town.';return;}
       d.close();send({ref:r,name:b.box.value.trim(),phone:ph,city:e1.box.value.trim(),pin:p.box.value,goods:i.box.value,at:Date.now(),hand:true});});});}
 
@@ -122,18 +172,21 @@
     var c=el('article','dk-card'),p=book[o.ref],k=kind(o),h=el('div','dk-h'),t=el('div');
     t.append(el('h3','',o.ref+'  '+(o.name||'')),el('p','',[o.city?o.city+(o.pin?' '+o.pin:''):'',day(o.at),o.total?rs(o.total):''].filter(Boolean).join(', ')));h.append(t);
     if(o.pay)h.append(el('span','dk-pay '+o.pay.toLowerCase().replace(/\s/g,''),o.pay));c.append(h);if(o.goods)c.append(el('p','dk-goods',o.goods));
-    if(p){var l=p.steps[p.steps.length-1],s=el('p','dk-at '+k);s.append(el('b','',SAY[k]+(l.place?' '+l.place:'')),' '+day(l.at,1)+(p.awb?', '+p.courier+' '+p.awb:''));c.append(s);
+    if(o.amz){var by=o.amz.shipby;if(!k&&by)c.append(el('p',by<Date.now()?'dk-old':'dk-goods','Send by '+day(by)));
+      if(o.amz.addr){var ad=el('details','dk-ad');ad.append(el('summary','','Address and number'));lines(o).forEach(function(x){ad.append(el('p','',x));});ad.append(btn('Print address slip','',function(){slip(o);}),btn('Copy','',function(){copy(lines(o).join('\n'));}));c.append(ad);}}
+    if(p&&k){var l=p.steps[p.steps.length-1],s=el('p','dk-at '+k);s.append(el('b','',SAY[k]+(l.place?' '+l.place:'')),' '+day(l.at,1)+(p.awb?', '+p.courier+' '+p.awb:''));c.append(s);
       if(group(o)==='way'&&Date.now()-l.at>3*86400000)c.append(el('p','dk-old','No news for '+Math.floor((Date.now()-l.at)/86400000)+' days. Look at the courier\u2019s page.'));}
     var r=el('div','dk-do'),add=function(x,q,f){r.append(btn(x,q,f));};
-    if(!k){add('Packed','one',function(){if(o.phone.length!==10){note('This order has no mobile number. Use Send with courier.',true);return;}quick(o,'packed');});add('Send with courier','',function(){send(o);});}
+    if(!k){add('Packed','one',function(){if(!o.amz&&o.phone.length!==10){note('This order has no mobile number. Use Send with courier.',true);return;}quick(o,'packed');});add('Send with courier','',function(){send(o);});}
     if(k==='packed')add('Send with courier','one',function(){send(o);});
     if(k==='sent'||k==='place'||k==='fail'){add('Out for delivery','one',function(){quick(o,'out');});add('Reached a town','',function(){reach(o);});add('Delivered','',function(){quick(o,'done');});}
     if(k==='out'){add('Delivered','one',function(){quick(o,'done');});add('Could not deliver','',function(){quick(o,'fail');});}
     c.append(r);
-    if(p){var m=el('div','dk-more');if(p.url){var a=el('a','',p.courier+' page');a.href=p.url;a.target='_blank';a.rel='noopener';m.append(a);}
-      var v=el('a','','What the customer sees');v.href=pageOf(o);v.target='_blank';m.append(v,btn('Message again','',function(){tell(o);}));
+    if(p){var m=el('div','dk-more');if(o.amz){var am=el('a','','Order on Amazon');am.href=pageAt(o);am.target='_blank';am.rel='noopener';m.append(am);}if(p.url){var a=el('a','',p.courier+' page');a.href=p.url;a.target='_blank';a.rel='noopener';m.append(a);}
+      var v=el('a','','What the customer sees');v.href=pageOf(o);v.target='_blank';if(!o.amz)m.append(v,btn('Message again','',function(){tell(o);}));
       if(p.awb&&group(o)==='way')m.append(btn('Change courier or number','',function(){send(o);}));if(k==='fail')m.append(btn('Coming back to us','',function(){quick(o,'back');}));
-      m.append(btn('Undo last step','',function(){ask({a:'undo',ref:o.ref}).then(function(n){if(n)book[o.ref]=n;else delete book[o.ref];draw();note(o.ref+': last step taken back');}).catch(function(e){note(e.message,true);});}));c.append(m);}
+      if(!k)m.append(btn('Remove from desk','',function(){ask({a:'drop',ref:o.ref}).then(function(){delete book[o.ref];orders=orders.filter(function(q){return q.ref!==o.ref;});draw();note(o.ref+' removed');}).catch(function(e){note(e.message,true);});}));
+      if(k)m.append(btn('Undo last step','',function(){ask({a:'undo',ref:o.ref}).then(function(n){if(n)book[o.ref]=n;else delete book[o.ref];draw();note(o.ref+': last step taken back');}).catch(function(e){note(e.message,true);});}));c.append(m);}
     return c;
   }
   var list=el('div','dk-list'),tabs=el('div','dk-tabs');tabs.setAttribute('role','group');
@@ -144,11 +197,12 @@
     list.replaceChildren.apply(list,show.map(card));if(!show.length)list.append(el('p','dk-none',q?'Nothing matches that.':{new:'No new orders to pack.',packed:'Nothing is waiting for the courier.',way:'Nothing is on the way.',end:'Nothing finished yet.'}[tab]));
     if(tab==='new'&&!old&&!q)list.append(btn('Show older orders','dk-later',function(){old=true;draw();}));
   }
+  function heads(){var b=el('div','dk-heads');b.append(btn('Orders from Amazon','',bring),btn('Add a parcel','one',hand));return b;}
   function start(){
     var h=el('header','dk-head'),s=el('input','dk-find');s.type='search';s.placeholder='Order, name, town or tracking number';s.setAttribute('aria-label','Find an order');s.addEventListener('input',function(){find=s.value;draw();});
-    h.append(el('h1','','Dispatch desk'),btn('Add a parcel','one',hand));root.replaceChildren(h,s,tabs,list);list.append(el('p','dk-none','Bringing your orders'));
+    h.append(el('h1','','Dispatch desk'),heads());root.replaceChildren(h,s,tabs,list);list.append(el('p','dk-none','Bringing your orders'));
     unlock().then(load).then(draw).catch(function(e){list.replaceChildren(el('p','dk-none',/session|access|not allowed|denied/i.test(e.message)?'Sign in as the owner to open the desk.':'It did not open: '+e.message));var a=el('a','dk-sign','Sign in');a.href='/web/login?redirect=/dispatch';list.append(a);});
     setInterval(function(){if(!document.hidden&&KEY&&!root.querySelector('dialog'))load().then(draw).catch(function(){});},180000);
   }
-  if(window.DESKTEST)window.DESKTEST(function(o,b){orders=o;book=b;var h=el('header','dk-head');h.append(el('h1','','Dispatch desk'),btn('Add a parcel','one',hand));root.replaceChildren(h,tabs,list);draw();return {send:send,tell:tell,tab:function(t){tab=t;draw();}};});else start();
+  if(window.DESKTEST)window.DESKTEST(function(o,b){orders=o;book=b;var h=el('header','dk-head');h.append(el('h1','','Dispatch desk'),heads());root.replaceChildren(h,tabs,list);draw();return {send:send,tell:tell,report:report,bring:bring,atAmazon:atAmazon,slipPage:slipPage,tab:function(t){tab=t;draw();}};});else start();
 })();
