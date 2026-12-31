@@ -9,6 +9,11 @@
  * Little is kept about the customer: a first name, the town, the PIN
  * code and the last four digits of the mobile, which is what they type
  * to open the page. No address and no full number.
+ *
+ * Amazon's orders are the exception: they come in from Amazon's own order
+ * report, and the address and number are needed to write the label. Only
+ * the desk sees them, the tracking page does not know these orders at
+ * all, and both are wiped a month after delivery, as Amazon asks.
  */
 const STEPS = ['packed', 'sent', 'place', 'out', 'fail', 'done', 'back'];
 const DAY = 86400000;
@@ -40,6 +45,7 @@ export class ParcelBook {
       items TEXT, placed INTEGER, courier TEXT, awb TEXT, url TEXT, changed INTEGER)`);
     sql.exec('CREATE TABLE IF NOT EXISTS step (id INTEGER PRIMARY KEY AUTOINCREMENT, ref TEXT NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, place TEXT, who TEXT)');
     sql.exec('CREATE INDEX IF NOT EXISTS step_ref ON step (ref, id)');
+    sql.exec(`CREATE TABLE IF NOT EXISTS amazon (ref TEXT PRIMARY KEY, name TEXT, addr TEXT, phone TEXT, state TEXT, qty INTEGER, shipby INTEGER, came INTEGER)`);
     sql.exec('CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, val TEXT)');
     sql.exec('CREATE TABLE IF NOT EXISTS miss (ref TEXT, at INTEGER)');
   }
@@ -49,8 +55,17 @@ export class ParcelBook {
     const steps = this.all('SELECT id, at, kind, place, who FROM step WHERE ref = ? ORDER BY id', p.ref);
     const seen = { ref: p.ref, name: p.name, city: p.city, pin: desk ? p.pin : String(p.pin || '').slice(0, 3), items: p.items, placed: p.placed,
       courier: p.courier, awb: p.awb, url: p.url, steps: steps.map((s) => ({ at: s.at, kind: s.kind, place: s.place || '' })) };
-    if (desk) { seen.k = p.k; seen.changed = p.changed; }
+    if (desk) {
+      seen.k = p.k; seen.changed = p.changed;
+      const z = this.one('SELECT name, addr, phone, state, qty, shipby FROM amazon WHERE ref = ?', p.ref);
+      if (z) seen.amazon = z;
+    }
     return seen;
+  }
+  /* a month after delivery, or four months after it came in, the address goes */
+  forget(now) {
+    this.sql.exec(`UPDATE amazon SET name = '', addr = '', phone = '' WHERE addr <> '' AND (came < ? OR ref IN
+      (SELECT ref FROM step WHERE kind IN ('done', 'back') GROUP BY ref HAVING MAX(at) < ?))`, now - 120 * DAY, now - 30 * DAY);
   }
   async owner(key) {
     const kept = this.one("SELECT val FROM setting WHERE key = 'desk'");
@@ -67,7 +82,7 @@ export class ParcelBook {
       this.sql.exec('DELETE FROM miss WHERE at < ?', now - 3600000);
       if (this.one('SELECT COUNT(*) AS n FROM miss WHERE ref = ?', ref).n >= 8) return no('WAIT', 'Too many tries. Please wait an hour, or ask us on WhatsApp.');
       const p = this.one('SELECT * FROM parcel WHERE ref = ?', ref);
-      const fits = p && ((typeof ask.k === 'string' && ask.k.length > 8 && same(p.k, ask.k)) ||
+      const fits = p && !this.one('SELECT ref FROM amazon WHERE ref = ?', ref) && ((typeof ask.k === 'string' && ask.k.length > 8 && same(p.k, ask.k)) ||
         (/^\d{4}$/.test(String(ask.last4 || '')) && p.last4 === String(ask.last4)));
       if (!fits) { this.sql.exec('INSERT INTO miss (ref, at) VALUES (?, ?)', ref, now); return wrong; }
       if (a === 'got') {
@@ -87,8 +102,31 @@ export class ParcelBook {
     if (!(await this.owner(ask.key))) return no('FORBIDDEN', 'Only the owner can open the desk.');
 
     if (a === 'list') {
+      this.forget(now);
       const rows = this.all('SELECT * FROM parcel ORDER BY changed DESC LIMIT 200');
       return { ok: true, data: rows.map((p) => this.view(p, true)) };
+    }
+    if (a === 'amazon') {
+      const rows = Array.isArray(ask.orders) ? ask.orders.slice(0, 300) : [];
+      let added = 0, known = 0;
+      for (const o of rows) {
+        const ref = o && refOf(o.ref);
+        if (!ref || !/^\d{3}-\d{7}-\d{7}$/.test(ref)) continue;
+        if (this.one('SELECT ref FROM parcel WHERE ref = ?', ref)) { known++; continue; }
+        const name = text(o.name, 80), phone = text(o.phone, 20).replace(/[^\d+]/g, ''), placed = when(o.placed, now), by = Number(o.shipby);
+        this.sql.exec('INSERT INTO parcel (ref, k, name, city, pin, last4, items, placed, courier, awb, url, changed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          ref, token(), name.split(' ')[0], text(o.city, 40), text(o.pin, 8).replace(/\D/g, '').slice(0, 6), '', text(o.items, 400), placed, '', '', '', now);
+        this.sql.exec('INSERT OR REPLACE INTO amazon (ref, name, addr, phone, state, qty, shipby, came) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          ref, name, text(o.addr, 300), phone, text(o.state, 40), Math.max(1, Math.min(9999, Math.floor(Number(o.qty)) || 1)), Number.isFinite(by) && by > 0 ? Math.floor(by) : null, now);
+        added++;
+      }
+      return { ok: true, data: { added, known } };
+    }
+    if (a === 'drop') {
+      const ref = refOf(ask.ref);
+      if (!this.one('SELECT ref FROM amazon WHERE ref = ?', ref)) return no('NOT_FOUND', 'That is not an Amazon order.');
+      for (const t of ['parcel', 'step', 'amazon']) this.sql.exec(`DELETE FROM ${t} WHERE ref = ?`, ref);
+      return { ok: true, data: null };
     }
     if (a === 'save') {
       const ref = refOf(ask.ref), kind = String(ask.step || '');
@@ -114,7 +152,7 @@ export class ParcelBook {
       const ref = refOf(ask.ref), last = this.one('SELECT id, kind FROM step WHERE ref = ? ORDER BY id DESC LIMIT 1', ref);
       if (!last) return no('NOT_FOUND', 'There is nothing to take back.');
       this.sql.exec('DELETE FROM step WHERE id = ?', last.id);
-      if (!this.one('SELECT id FROM step WHERE ref = ? LIMIT 1', ref)) { this.sql.exec('DELETE FROM parcel WHERE ref = ?', ref); return { ok: true, data: null }; }
+      if (!this.one('SELECT id FROM step WHERE ref = ? LIMIT 1', ref) && !this.one('SELECT ref FROM amazon WHERE ref = ?', ref)) { this.sql.exec('DELETE FROM parcel WHERE ref = ?', ref); return { ok: true, data: null }; }
       if (last.kind === 'sent' && !this.one("SELECT id FROM step WHERE ref = ? AND kind = 'sent' LIMIT 1", ref)) this.sql.exec("UPDATE parcel SET courier = '', awb = '', url = '' WHERE ref = ?", ref);
       return { ok: true, data: this.view(this.one('SELECT * FROM parcel WHERE ref = ?', ref), true) };
     }

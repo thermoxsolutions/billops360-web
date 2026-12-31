@@ -33,4 +33,24 @@ check('a wrong number and no such order read the same', m1.message === m2.messag
 for (let i = 0; i < 8; i++) await b.call({ a: 'see', ref: 'S00500', last4: '000' + i });
 check('guessing is stopped', (await b.call({ a: 'see', ref: 'S00500', last4: '4321' })).code === 'WAIT');
 check('for an hour', (await b.call({ a: 'see', ref: 'S00500', last4: '4321' }, Date.now() + 3700000)).ok);
+/* Amazon's orders */
+const Z = { ref: '403-1234567-1234567', name: 'Ravi Kumar', addr: '12 Main Road, Near Temple', phone: '+91 9811100001', city: 'Kochi', state: 'Kerala', pin: '682001', items: '2 x Print head', qty: 2, placed: t0 - 86400000, shipby: t0 + 86400000 };
+check('only the owner brings orders in', (await b.call({ a: 'amazon', orders: [Z] })).code === 'FORBIDDEN');
+const z1 = await b.call({ key, a: 'amazon', orders: [Z, { ref: 'nonsense' }] });
+check('an Amazon order comes in, rubbish does not', z1.data.added === 1);
+check('the same file twice adds nothing', (await b.call({ key, a: 'amazon', orders: [Z] })).data.known === 1);
+const zl = async () => (await b.call({ key, a: 'list' })).data.find((x) => x.ref === Z.ref);
+check('the desk has the address, the number and the quantity', (await zl()).amazon.addr === Z.addr && (await zl()).amazon.phone === '+919811100001' && (await zl()).amazon.qty === 2 && (await zl()).steps.length === 0);
+check('it is sent like any other', (await b.call({ key, a: 'save', ref: Z.ref, step: 'sent', courier: 'DTDC', awb: 'D5' })).ok);
+check('the tracking page does not know it', (await b.call({ a: 'see', ref: Z.ref, k: (await zl()).k })).code === 'NOT_FOUND');
+await b.call({ key, a: 'undo', ref: Z.ref });
+check('taking back the only step keeps the order', (await zl()).steps.length === 0 && (await zl()).amazon.addr === Z.addr);
+await b.call({ key, a: 'save', ref: Z.ref, step: 'sent', courier: 'DTDC', awb: 'D5' });
+await b.call({ key, a: 'save', ref: Z.ref, step: 'done' });
+check('the address stays for a while after delivery', (await b.call({ key, a: 'list' }, t0 + 20 * 86400000)).data.find((x) => x.ref === Z.ref).amazon.addr === Z.addr);
+const gone = (await b.call({ key, a: 'list' }, t0 + 32 * 86400000)).data.find((x) => x.ref === Z.ref).amazon;
+check('and is wiped after a month', gone.addr === '' && gone.phone === '' && gone.name === '');
+check('the website order is untouched', (await b.call({ key, a: 'list' })).data.some((x) => x.ref === 'S00500'));
+check('an order can be taken off the desk', (await b.call({ key, a: 'drop', ref: Z.ref })).ok && !(await zl()));
+check('but not a website order', !(await b.call({ key, a: 'drop', ref: 'S00500' })).ok);
 if (bad) process.exit(1);
