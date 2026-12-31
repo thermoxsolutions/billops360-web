@@ -122,6 +122,19 @@ export class ParcelBook {
       }
       return { ok: true, data: { added, known } };
     }
+    /* the customer answered: the right number or address */
+    if (a === 'fix') {
+      const ref = refOf(ask.ref), z = this.one('SELECT ref FROM amazon WHERE ref = ?', ref);
+      if (!z) return no('NOT_FOUND', 'That is not an Amazon order.');
+      const name = text(ask.name, 80), addr = text(ask.addr, 300), city = text(ask.city, 40);
+      const pin = text(ask.pin, 8).replace(/\D/g, ''), phone = text(ask.phone, 20).replace(/\D/g, '').slice(-10);
+      if (!name || !addr || !city) return no('VALIDATION_ERROR', 'Write the name, the address and the town.');
+      if (!/^\d{6}$/.test(pin)) return no('VALIDATION_ERROR', 'The PIN code has 6 digits.');
+      if (!/^[6-9]\d{9}$/.test(phone)) return no('VALIDATION_ERROR', 'The mobile number has 10 digits.');
+      this.sql.exec('UPDATE amazon SET name = ?, addr = ?, phone = ?, state = ? WHERE ref = ?', name, addr, phone, text(ask.state, 40), ref);
+      this.sql.exec('UPDATE parcel SET name = ?, city = ?, pin = ?, changed = ? WHERE ref = ?', name.split(' ')[0], city, pin, now, ref);
+      return { ok: true, data: this.view(this.one('SELECT * FROM parcel WHERE ref = ?', ref), true) };
+    }
     if (a === 'drop') {
       const ref = refOf(ask.ref);
       if (!this.one('SELECT ref FROM amazon WHERE ref = ?', ref)) return no('NOT_FOUND', 'That is not an Amazon order.');

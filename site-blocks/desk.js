@@ -24,15 +24,15 @@
     return Promise.all([kw('sale.order','search_read',[[['state','in',['sent','sale']]],f],{limit:120,order:'date_order desc'}),ask({a:'list'})]).then(function(r){
       book={};r[1].forEach(function(p){book[p.ref]=p;});var os=r[0],ids=os.map(function(o){return o.id;}),ps=[],tx=[];
       os.forEach(function(o){ps.push(o.partner_shipping_id[0],o.partner_id[0]);tx=tx.concat(o.transaction_ids);});
-      return Promise.all([kw('res.partner','read',[ps.filter(function(x,i){return ps.indexOf(x)===i;}),['name','city','zip','phone','mobile','email']]),kw('sale.order.line','search_read',[[['order_id','in',ids],['is_delivery','=',false],['display_type','=',false]],['order_id','product_id','product_uom_qty','product_type']]),tx.length?kw('payment.transaction','read',[tx,['state','provider_id']]):[]]).then(function(q){
+      return Promise.all([kw('res.partner','read',[ps.filter(function(x,i){return ps.indexOf(x)===i;}),['name','street','street2','state_id','city','zip','phone','mobile','email']]),kw('sale.order.line','search_read',[[['order_id','in',ids],['is_delivery','=',false],['display_type','=',false]],['order_id','product_id','product_uom_qty','product_type']]),tx.length?kw('payment.transaction','read',[tx,['state','provider_id']]):[]]).then(function(q){
         var P={},L={},X={};q[0].forEach(function(p){P[p.id]=p;});q[1].forEach(function(l){(L[l.order_id[0]]=L[l.order_id[0]]||[]).push(l);});q[2].forEach(function(t){X[t.id]=t;});
         orders=os.map(function(o){
           var s=P[o.partner_shipping_id[0]]||{},b=P[o.partner_id[0]]||{},ls=(L[o.id]||[]).filter(function(l){return l.product_type!=='service';}),ts=o.transaction_ids.map(function(i){return X[i];}).filter(Boolean);
           var paid=ts.some(function(t){return t.state==='done';}),cod=ts.some(function(t){return /cash/i.test(t.provider_id[1]);});
-          return {id:o.id,ref:o.name.toUpperCase(),mail:s.email||b.email||'',name:s.name||b.name||'',city:s.city||b.city||'',pin:s.zip||b.zip||'',phone:String(s.mobile||s.phone||b.mobile||b.phone||'').replace(/\D/g,'').slice(-10),at:+new Date(o.date_order.replace(' ','T')+'Z'),total:o.amount_total,pay:paid?'Paid':cod?'COD':o.state==='sale'?'Confirmed':'Not paid',goods:ls.map(function(l){return (l.product_uom_qty>1?l.product_uom_qty+' x ':'')+String(l.product_id[1]).replace(/^\[[^\]]*\]\s*/,'');}).join(', '),has:ls.length>0};
+          return {id:o.id,ref:o.name.toUpperCase(),mail:s.email||b.email||'',ad:{name:s.name||b.name||'',addr:[s.street||b.street,s.street?s.street2:b.street2].filter(Boolean).join(', '),state:((s.state_id||b.state_id||[])[1]||'').replace(/\s*\(.*\)$/,''),phone:String(s.mobile||s.phone||b.mobile||b.phone||'')},name:s.name||b.name||'',city:s.city||b.city||'',pin:s.zip||b.zip||'',phone:String(s.mobile||s.phone||b.mobile||b.phone||'').replace(/\D/g,'').slice(-10),at:+new Date(o.date_order.replace(' ','T')+'Z'),total:o.amount_total,pay:paid?'Paid':cod?'COD':o.state==='sale'?'Confirmed':'Not paid',goods:ls.map(function(l){return (l.product_uom_qty>1?l.product_uom_qty+' x ':'')+String(l.product_id[1]).replace(/^\[[^\]]*\]\s*/,'');}).join(', '),has:ls.length>0};
         }).filter(function(o){return o.has||book[o.ref];});
         var known={};orders.forEach(function(o){known[o.ref]=1;});
-        Object.keys(book).forEach(function(r){if(!known[r]){var p=book[r];var z=p.amazon;orders.push({ref:r,name:z&&z.name||p.name,city:p.city,pin:p.pin,phone:'',at:p.placed,goods:p.items||'',pay:z?'Amazon':'',hand:true,amz:z||null});}});
+        Object.keys(book).forEach(function(r){if(!known[r]){var p=book[r];var z=p.amazon;orders.push({ref:r,name:z&&z.name||p.name,city:p.city,pin:p.pin,phone:'',at:p.placed,goods:p.items||'',pay:z?'Amazon':'',hand:true,amz:z||null,ad:null});}});
       });
     });
   }
@@ -53,21 +53,21 @@
   }
   function safe(t){return String(t).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
   /* mail programs only understand tables and inline styles */
-  function letter(o,more){
-    var f=facts(o),F='font-family:Arial,Helvetica,sans-serif;',at={packed:1,sent:2,place:2,fail:3,out:3,done:4,back:0}[f.k],c=f.k==='done'?'#128c4b':'#c93206';
+  function letter(o,more,q){
+    var f=q||facts(o),F='font-family:Arial,Helvetica,sans-serif;',at={packed:1,sent:2,place:2,fail:3,out:3,done:4,back:0}[f.k],c=f.k==='done'?'#128c4b':'#c93206';
     var bar=['Packed','On the way','Out for delivery','Delivered'].map(function(t,i){var on=i<at;return '<td width="25%" valign="top" style="padding:0 3px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td height="6" style="height:6px;line-height:6px;font-size:0;border-radius:3px;background:'+(on?c:'#e3e3df')+';">&nbsp;</td></tr><tr><td style="'+F+'font-size:12px;line-height:16px;padding-top:8px;color:'+(on?'#15171c':'#6b717c')+';font-weight:'+(i===at-1?'bold':'normal')+';">'+t+'</td></tr></table></td>';}).join('');
     var rows=f.rows.map(function(r,i){return '<tr><td valign="top" width="38%" style="'+F+'font-size:14px;line-height:21px;color:#525863;padding:12px 12px 12px 0;'+(i?'border-top:1px solid #e3e3df;':'')+'">'+r[0]+'</td><td valign="top" style="'+F+'font-size:14px;line-height:21px;color:#15171c;font-weight:bold;padding:12px 0;'+(i?'border-top:1px solid #e3e3df;':'')+'">'+safe(r[1])+'</td></tr>';}).join('');
     return '<div style="display:none;max-height:0;overflow:hidden;">'+safe(f.say)+'</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f1ef;"><tr><td align="center" style="padding:24px 12px;"><table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#ffffff;border-radius:14px;">'+
       '<tr><td style="padding:24px 32px 18px;border-bottom:1px solid #e3e3df;"><img src="'+location.origin+'/web/content/5449/thermox-logo.png?unique=b1d7da26" alt="ThermoX Solutions" width="110" height="84" style="width:110px;height:84px;display:block;border:0;"></td></tr>'+
       '<tr><td style="padding:30px 32px 0;"><h1 style="'+F+'margin:0 0 14px;font-size:27px;line-height:33px;color:'+(f.k==='done'?'#128c4b':'#15171c')+';">'+safe(f.head)+'</h1><p style="'+F+'margin:0 0 8px;font-size:16px;line-height:25px;color:#15171c;">Hello '+safe(f.hi)+',</p><p style="'+F+'margin:0;font-size:16px;line-height:25px;color:#15171c;">'+safe(f.say)+'</p>'+(more?'<p style="'+F+'margin:12px 0 0;font-size:16px;line-height:25px;color:#15171c;">'+safe(more)+'</p>':'')+'</td></tr>'+
       (at?'<tr><td style="padding:26px 29px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'+bar+'</tr></table></td></tr>':'')+
-      '<tr><td style="padding:26px 32px 0;"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:#c93206;border-radius:28px;"><a href="'+safe(f.link)+'" style="'+F+'display:inline-block;padding:15px 34px;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none;">Track your order</a></td></tr></table>'+(f.far&&f.k!=='done'?'<p style="'+F+'margin:14px 0 0;font-size:14px;line-height:21px;"><a href="'+safe(f.far)+'" style="color:#15171c;">See it on the '+safe(f.courier)+' website</a></p>':'')+'</td></tr>'+
+      '<tr><td style="padding:26px 32px 0;"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:#c93206;border-radius:28px;"><a href="'+safe(f.link)+'" style="'+F+'display:inline-block;padding:15px 34px;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none;">'+(f.go||'Track your order')+'</a></td></tr></table>'+(f.far&&f.k!=='done'?'<p style="'+F+'margin:14px 0 0;font-size:14px;line-height:21px;"><a href="'+safe(f.far)+'" style="color:#15171c;">See it on the '+safe(f.courier)+' website</a></p>':'')+'</td></tr>'+
       '<tr><td style="padding:22px 32px 26px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #e3e3df;">'+rows+'</table></td></tr>'+
       '<tr><td style="'+F+'padding:22px 32px 26px;background:#15171c;border-radius:0 0 14px 14px;font-size:14px;line-height:22px;color:#d9dade;"><b style="color:#ffffff;">Need help?</b><br>WhatsApp <a href="https://wa.me/917070372411" style="color:#ffffff;">70703 72411</a> or reply to this email.<br><br>ThermoX Solutions, Panki, Jharkhand 822122<br><a href="'+location.origin+'" style="color:#ffffff;">www.thermoxsolutions.in</a></td></tr></table></td></tr></table>';
   }
   /* sent straight to the address, then looked up, so the desk says what really happened */
-  function post(o,to,more){
-    var f=facts(o),v={subject:f.head+' ('+o.ref+')',body_html:letter(o,more),body:'<p>'+safe(f.head)+'. '+safe(f.say)+(more?' '+safe(more):'')+'</p>',email_to:to,auto_delete:false,message_type:'email_outgoing'};
+  function post(o,to,more,q){
+    var f=q||facts(o),v={subject:f.head+' ('+o.ref+')',body_html:letter(o,more,q),body:'<p>'+safe(f.head)+'. '+safe(f.say)+(more?' '+safe(more):'')+'</p>',email_to:to,auto_delete:false,message_type:'email_outgoing'};
     if(o.id){v.model='sale.order';v.res_id=o.id;}
     return kw('mail.mail','create',[v]).then(function(c){var id=Array.isArray(c)?c[0]:c;return kw('mail.mail','send',[[id]]).then(function(){return kw('mail.mail','read',[[id],['state','failure_reason']]);});}).then(function(r){if(r[0].state!=='sent')throw new Error('The email did not go. '+(r[0].failure_reason||'Please try again in a while.'));});
   }
@@ -119,7 +119,38 @@
     var p=book[o.ref],a=el('a','big','Open this order on Amazon');a.href=pageAt(o);a.target='_blank';a.rel='noopener';
     d.append(el('p','dk-say','Write the same courier and tracking number on Amazon, or it counts as a late order. Amazon then tells the customer by itself.'),el('p','dk-code',p.courier+' '+p.awb),a,btn('Copy the tracking number','big wa',function(){copy(p.awb);}),btn('Done','dk-later',function(){d.close();}));});}
   function copy(t){navigator.clipboard.writeText(t).then(function(){note('Copied');}).catch(function(){note('Could not copy. Select it and copy.',true);});}
-  function lines(o){var z=o.amz;return [z.name,z.addr,[o.city,z.state].filter(Boolean).join(', ')+' '+o.pin,z.phone?'Phone: '+z.phone:''].filter(function(x){return x&&x.trim();});}
+  function home(o){return o.amz||o.ad||{};}
+  function digits(o){var d=String(home(o).phone||'').replace(/\D/g,'');if(d.length!==10)d=d.replace(/^(91|0)/,'');return d;}
+  function good(o){return /^[6-9]\d{9}$/.test(digits(o));}
+  function lines(o){var z=home(o);return [z.name,z.addr,[o.city,z.state].filter(Boolean).join(', ')+' '+o.pin,z.phone?'Phone: '+z.phone:''].filter(function(x){return x&&x.trim();});}
+  /* ---- a question before it is sent ---- */
+  var ASK=[['number','The mobile number is not complete','your mobile number is not complete. Please send us the full 10 digit number, so that the courier can reach you.'],
+    ['address','The address is not clear','the address is not complete. Please send us the house number, street, a landmark and the PIN code.'],
+    ['both','Number and address, both','we need your full address with a landmark and PIN code, and your 10 digit mobile number, so that the courier can find you.']];
+  function question(o){sheet('Ask the customer',function(d){
+    var g=el('div','dk-co one'),t=el('textarea'),m=el('p','dk-err'),n=(o.name||'').trim().split(/\s+/)[0],pick=good(o)?'address':'number',f;
+    m.setAttribute('role','alert');t.rows=8;t.setAttribute('aria-label','Message');
+    function text(){
+      var a=ASK.filter(function(x){return x[0]===pick;})[0];
+      t.value=o.amz?'Hello '+n+',\n\nThank you for your order '+o.ref+'. Before we send it, '+a[2]+'\n\nPlease reply to this message today, so that your parcel is not late.\n\nThermoX Solutions'
+        :'*ThermoX Solutions*\n\nHello '+n+',\n\nThank you for your order *'+o.ref+'*. Before we send it, '+a[2]+'\n\nWe have this now:\n'+lines(o).join('\n')+'\n\nPlease reply here.';
+      [].forEach.call(g.children,function(b,i){b.setAttribute('aria-pressed',String(ASK[i][0]===pick));});
+      f={k:'ask',hi:n,head:pick==='number'?'Please send us your mobile number':'Please check your address',say:'Before we send your order, '+a[2],rows:[['Order number',o.ref],['Item',o.goods],['We have this now',lines(o).join(', ')]].filter(function(r){return r[1];}),link:'https://wa.me/917070372411?text='+encodeURIComponent('Order '+o.ref+': '),go:'Reply on WhatsApp'};
+    }
+    ASK.forEach(function(x){g.append(btn(x[1],'',function(){pick=x[0];text();}));});text();d.append(g,t);
+    if(o.amz){
+      var s=el('ol','dk-steps');s.append(el('li','','Press the button. The message is copied, and Amazon opens on this order.'),el('li','','Choose \u201cConfirm order details\u201d, paste the message and send.'),el('li','','When the answer comes, press Correct the address here.'));
+      d.append(btn('Copy the message and open Amazon','big',function(){copy(t.value);window.open('https://sellercentral.amazon.in/messaging/contact?orderID='+encodeURIComponent(o.ref)+'&marketplaceID=A21TJRUUN4KGV','_blank','noopener');}),s,el('p','dk-say','Amazon wants its customers to be asked only through Amazon, not on WhatsApp.'));
+    }else{
+      var r=el('div','dk-two');if(good(o))r.append(btn('Send on WhatsApp','big wa',function(){window.open('https://wa.me/91'+digits(o)+'?text='+encodeURIComponent(t.value),'_blank','noopener');}));
+      if(o.mail)r.append(btn('Send by email','big',function(){var b=this;b.disabled=true;m.textContent='';post(o,o.mail,'',f).then(function(){note('Email sent');b.textContent='Email sent';}).catch(function(e){b.disabled=false;m.textContent=e.message;});}));
+      if(!r.children.length)m.textContent='There is no working number and no email for this order.';d.append(r,m);
+    }
+    d.append(btn('Done','dk-later',function(){d.close();}));});}
+  function correct(o){sheet('Correct the address',function(d){
+    var z=o.amz,f=el('form'),a=field('Name',z.name,{maxlength:80}),b=field('House, street, landmark',z.addr,{maxlength:300}),c=field('Town',o.city,{maxlength:40}),s=field('State',z.state,{maxlength:40}),p=field('PIN code',o.pin,{inputmode:'numeric',maxlength:6}),h=field('Mobile number',good(o)?digits(o):'',{inputmode:'tel',maxlength:16,placeholder:'10 digits'}),m=el('p','dk-err'),go=el('button','big','Save');
+    go.type='submit';m.setAttribute('role','alert');f.append(a,b,c,s,p,h,m,go);d.append(f);
+    f.addEventListener('submit',function(e){e.preventDefault();m.textContent='';go.disabled=true;ask({a:'fix',ref:o.ref,name:a.box.value,addr:b.box.value,city:c.box.value,state:s.box.value,pin:p.box.value,phone:h.box.value}).then(function(v){book[o.ref]=v;o.amz=v.amazon;o.name=v.amazon.name;o.city=v.city;o.pin=v.pin;d.close();draw();note('Saved');}).catch(function(x){go.disabled=false;m.textContent=x.message;});});});}
   /* a slip for the parcel: to, from, and what is in it */
   function slipPage(o){
     var L=lines(o);
@@ -173,7 +204,10 @@
     t.append(el('h3','',o.ref+'  '+(o.name||'')),el('p','',[o.city?o.city+(o.pin?' '+o.pin:''):'',day(o.at),o.total?rs(o.total):''].filter(Boolean).join(', ')));h.append(t);
     if(o.pay)h.append(el('span','dk-pay '+o.pay.toLowerCase().replace(/\s/g,''),o.pay));c.append(h);if(o.goods)c.append(el('p','dk-goods',o.goods));
     if(o.amz){var by=o.amz.shipby;if(!k&&by)c.append(el('p',by<Date.now()?'dk-old':'dk-goods','Send by '+day(by)));
-      if(o.amz.addr){var ad=el('details','dk-ad');ad.append(el('summary','','Address and number'));lines(o).forEach(function(x){ad.append(el('p','',x));});ad.append(btn('Print address slip','',function(){slip(o);}),btn('Copy','',function(){copy(lines(o).join('\n'));}));c.append(ad);}}
+}
+    if(home(o).addr){
+      if(!good(o)&&group(o)!=='end')c.append(el('p','dk-old',digits(o)?'The mobile number is not complete: '+digits(o).length+' digits.':'There is no mobile number.'));
+      var ad=el('details','dk-ad');ad.append(el('summary','','Address and number'));lines(o).forEach(function(x){ad.append(el('p','',x));});ad.append(btn('Print address slip','',function(){slip(o);}),btn('Copy','',function(){copy(lines(o).join('\n'));}));if(o.amz)ad.append(btn('Correct the address','',function(){correct(o);}));c.append(ad);}
     if(p&&k){var l=p.steps[p.steps.length-1],s=el('p','dk-at '+k);s.append(el('b','',SAY[k]+(l.place?' '+l.place:'')),' '+day(l.at,1)+(p.awb?', '+p.courier+' '+p.awb:''));c.append(s);
       if(group(o)==='way'&&Date.now()-l.at>3*86400000)c.append(el('p','dk-old','No news for '+Math.floor((Date.now()-l.at)/86400000)+' days. Look at the courier\u2019s page.'));}
     var r=el('div','dk-do'),add=function(x,q,f){r.append(btn(x,q,f));};
@@ -181,6 +215,7 @@
     if(k==='packed')add('Send with courier','one',function(){send(o);});
     if(k==='sent'||k==='place'||k==='fail'){add('Out for delivery','one',function(){quick(o,'out');});add('Reached a town','',function(){reach(o);});add('Delivered','',function(){quick(o,'done');});}
     if(k==='out'){add('Delivered','one',function(){quick(o,'done');});add('Could not deliver','',function(){quick(o,'fail');});}
+    if(group(o)!=='end'&&home(o).addr)add('Ask the customer','',function(){question(o);});
     c.append(r);
     if(p){var m=el('div','dk-more');if(o.amz){var am=el('a','','Order on Amazon');am.href=pageAt(o);am.target='_blank';am.rel='noopener';m.append(am);}if(p.url){var a=el('a','',p.courier+' page');a.href=p.url;a.target='_blank';a.rel='noopener';m.append(a);}
       var v=el('a','','What the customer sees');v.href=pageOf(o);v.target='_blank';if(!o.amz)m.append(v,btn('Message again','',function(){tell(o);}));
@@ -204,5 +239,5 @@
     unlock().then(load).then(draw).catch(function(e){list.replaceChildren(el('p','dk-none',/session|access|not allowed|denied/i.test(e.message)?'Sign in as the owner to open the desk.':'It did not open: '+e.message));var a=el('a','dk-sign','Sign in');a.href='/web/login?redirect=/dispatch';list.append(a);});
     setInterval(function(){if(!document.hidden&&KEY&&!root.querySelector('dialog'))load().then(draw).catch(function(){});},180000);
   }
-  if(window.DESKTEST)window.DESKTEST(function(o,b){orders=o;book=b;var h=el('header','dk-head');h.append(el('h1','','Dispatch desk'),heads());root.replaceChildren(h,tabs,list);draw();return {send:send,tell:tell,report:report,bring:bring,atAmazon:atAmazon,slipPage:slipPage,tab:function(t){tab=t;draw();}};});else start();
+  if(window.DESKTEST)window.DESKTEST(function(o,b){orders=o;book=b;var h=el('header','dk-head');h.append(el('h1','','Dispatch desk'),heads());root.replaceChildren(h,tabs,list);draw();return {send:send,tell:tell,report:report,bring:bring,atAmazon:atAmazon,question:question,correct:correct,letter:letter,slipPage:slipPage,tab:function(t){tab=t;draw();}};});else start();
 })();
