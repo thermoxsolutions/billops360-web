@@ -15,6 +15,8 @@
  * the desk sees them, the tracking page does not know these orders at
  * all, and both are wiped a month after delivery, as Amazon asks.
  */
+import { Repairs } from './repairs.js';
+
 const STEPS = ['packed', 'sent', 'place', 'out', 'fail', 'done', 'back'];
 const DAY = 86400000;
 const STAGES = ['new', 'msg', 'ok', 'talk', 'quote', 'won', 'lost'];
@@ -84,6 +86,7 @@ export class ParcelBook {
     sql.exec('CREATE TABLE IF NOT EXISTS ask (id TEXT PRIMARY KEY, k TEXT NOT NULL)');
     sql.exec('CREATE INDEX IF NOT EXISTS ask_k ON ask (k)');
     sql.exec('CREATE TABLE IF NOT EXISTS cart (n INTEGER PRIMARY KEY AUTOINCREMENT, ref TEXT, t TEXT, say TEXT, part TEXT, at INTEGER)');
+    this.repairs = new Repairs(this, { text, same, token, link });
     const crm = sql.exec('SELECT * FROM pragma_table_info(?)', 'crm').toArray().map((c) => c.name);
     if (!crm.includes('why')) sql.exec("ALTER TABLE crm ADD COLUMN why TEXT DEFAULT ''");
     if (!crm.includes('worth')) sql.exec('ALTER TABLE crm ADD COLUMN worth REAL');
@@ -162,6 +165,7 @@ export class ParcelBook {
   async call(ask, now = Date.now()) {
     const no = (code, message) => ({ ok: false, code, message });
     const a = ask && ask.a;
+    if (/^repair/.test(String(a || ''))) return this.repairs.call(ask, now);
 
     if (a === 'see' || a === 'got') {
       const ref = refOf(ask.ref);

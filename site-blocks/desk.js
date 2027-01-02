@@ -257,6 +257,58 @@
   var people=[],view='today',from='all',lt='new',DAYMS=86400000,HOUR=3600000;
   /* our own numbers are not leads */
   var OURS=['7070372411','9934408002','7488003493','thermoxsolutions@gmail.com'];
+  /* ---- repairs: booked on the website, collected, repaired, sent back ---- */
+  var REP=[],rt='new';
+  var RS={booked:'New booking',pick:'Pickup is booked',in:'Reached us',price:'Waiting for the yes',yes:'Said yes to the price',no:'Said no to the price',fixed:'Repaired',out:'On the way back',done:'Back with the customer',off:'Cancelled'};
+  var RT=[['new','New',['booked']],['come','Coming',['pick']],['here','With us',['in','yes','no','fixed']],['ask','Waiting for yes',['price']],['way','Going back',['out']],['end','Finished',['done','off']]];
+  function rl(x){return x.steps[x.steps.length-1];}
+  function repIn(t){var k=RT.filter(function(a){return a[0]===t;})[0][2];return REP.filter(function(x){return k.indexOf(rl(x).kind)>-1;}).sort(function(a,b){return t==='end'?b.changed-a.changed:a.changed-b.changed;});}
+  function loadRepairs(){return ask({a:'repairs'}).then(function(l){REP=l;});}
+  function repLink(x){return location.origin+'/repair?r='+x.ref+'&k='+x.k;}
+  function repWords(x){
+    var l=rl(x),what=({'PCB or board':'board','Something else':'machine'}[x.kind]||x.kind.toLowerCase())+(x.model?' ('+x.model+')':''),t={
+      booked:'We have your repair booking for the '+what+'.\nFault: '+x.fault+'\n\nPlease send a photo or a short video of the fault here. Often it is only a setting. If it has to come to us, we tell you the courier charge and the day of the pickup.',
+      pick:'The courier comes to you on *'+day(l.day)+'*'+(l.courier?' ('+l.courier+(l.awb?', '+l.awb:'')+')':'')+'.\nPlease keep the box packed, and write *'+x.ref+'* on it.\n\nHow to pack it:\n'+location.origin+'/repair#pack',
+      in:'Your '+what+' has reached us. We check it now and tell you the price before we repair anything.',
+      price:'We have checked your '+what+'.\nWhat is wrong: '+l.note+'\nPrice of the repair: *'+(l.cost?rs(l.cost):'Free')+'*\n\nPlease say yes or no on your repair page:',
+      yes:'Thank you. We have your yes, and the work starts now.',no:'As you wished, we do not repair it. We send it back to you.',
+      fixed:'Your '+what+' is repaired. We are packing it for the way back.',
+      out:'Your '+what+' is on the way back to you with '+l.courier+'.\nTracking number: *'+l.awb+'*'+(l.url?'\n'+l.url:''),
+      done:'Your '+what+' is back with you. If anything is not right, please write to us here.',off:'Your repair booking is cancelled.'}[l.kind];
+    return '*ThermoX Solutions*\n\nHello '+(x.hi||'')+', your repair number is *'+x.ref+'*.\n\n'+t+(l.kind==='off'?'':(l.kind==='price'?'\n':'\n\nSee how far it is:\n')+repLink(x));
+  }
+  function repTell(x){if(!x.phone){note('The number was wiped a month after the repair.',true);return;}sheet('Tell '+(x.hi||'the customer'),function(d){var w=repWords(x),a=el('a','big wa','Open WhatsApp');a.href='https://wa.me/91'+x.phone+'?text='+encodeURIComponent(w);a.target='_blank';a.rel='noopener';a.addEventListener('click',function(){setTimeout(function(){d.close();},300);});d.append(el('p','dk-letter',w),a);});}
+  function repPut(v){REP=REP.map(function(x){return x.ref===v.ref?v:x;});draw();}
+  function repStep(x,o,quiet){return ask(Object.assign({a:'repair-step',ref:x.ref},o)).then(function(v){repPut(v);note(x.ref+': '+RS[o.step]);if(!quiet)repTell(v);});}
+  function repQuick(x,k){repStep(x,{step:k}).catch(function(e){note(e.message,true);});}
+  function repForm(x,title,fill){sheet(title,function(d){var f=el('form'),m=el('p','dk-err'),go=el('button','big','Save');go.type='submit';m.setAttribute('role','alert');d.append(el('p','dk-say',[x.ref,x.name,x.kind+(x.model?' '+x.model:'')].filter(Boolean).join(', ')));var read=fill(f);f.append(m,go);d.append(f);
+    f.addEventListener('submit',function(e){e.preventDefault();m.textContent='';var o=read();if(typeof o==='string'){m.textContent=o;return;}go.disabled=true;repStep(x,o,true).then(function(){d.close();repTell(REP.filter(function(q){return q.ref===x.ref;})[0]);}).catch(function(y){go.disabled=false;m.textContent=y.message;});});});}
+  function repPick(x){repForm(x,'Book the pickup',function(f){var t=new Date(Date.now()+DAYMS),iso=new Date(t-t.getTimezoneOffset()*60000).toISOString().slice(0,10),a=field('Day of the pickup',iso,{type:'date'}),c=choose('Courier','Not decided yet',CO.map(function(q){return q[0];}),''),n=field('Pickup or tracking number','',{maxlength:40,autocomplete:'off'});
+    f.append(el('p','dk-say','Book the pickup on your courier\u2019s own website first. The customer wants it: '+(x.time||'any time').toLowerCase()+'.'),a,c,n);return function(){return a.box.value?{step:'pick',day:+new Date(a.box.value+'T10:00:00'),courier:c.box.value,awb:n.box.value}:'Choose the day.';};});}
+  function repPrice(x){var old=x.steps.filter(function(s){return s.kind==='price';}).pop();repForm(x,'Tell the price',function(f){var a=field('What is wrong with it?',old?old.note:'',{maxlength:300,placeholder:'For example: the print head is worn'}),b=field('Price of the repair, with everything (\u20b9)',old?old.cost:'',{inputmode:'numeric',maxlength:7});
+    f.append(a,b,el('p','dk-say','Count the way back in the price, so that nothing is added later. Write 0 if it is free.'));return function(){var v=b.box.value.replace(/[^\d]/g,'');return !a.box.value.trim()?'Write what is wrong with it.':v===''?'Write the price.':{step:'price',note:a.box.value,cost:Number(v)};};});}
+  function repOut(x){repForm(x,'Send it back',function(f){var c=choose('Courier','Choose',CO.map(function(q){return q[0];}),''),o=field('Courier\u2019s name','',{maxlength:40}),n=field('Tracking number','',{maxlength:40,autocomplete:'off',autocapitalize:'characters'});o.hidden=true;c.box.addEventListener('change',function(){o.hidden=c.box.value!=='Other';});f.append(c,o,n);
+    return function(){var k=CO.filter(function(q){return q[0]===c.box.value;})[0],w=n.box.value.trim(),name=c.box.value==='Other'?o.box.value.trim():c.box.value;return !name?'Choose the courier.':!w?'Write the tracking number.':{step:'out',courier:name,awb:w,url:k&&k[1]?k[1].replace('{n}',encodeURIComponent(w)):''};};});}
+  function repCard(x){
+    var c=el('article','dk-card'),l=rl(x),k=l.kind,h=el('div','dk-h'),t=el('div'),r=el('div','dk-do'),m=el('div','dk-more'),pr=x.steps.filter(function(s){return s.kind==='price';}).pop();
+    t.append(el('h3','',x.ref+'  '+(x.name||x.hi||'')),el('p','',[x.city+(x.pin?' '+x.pin:''),day(x.at)].join(', ')));h.append(t,el('span','dk-pay',x.kind));c.append(h,el('p','dk-goods',(x.model?x.model+'. ':'')+x.fault));
+    if(x.addr){var ad=el('details','dk-ad'),L=[x.name,x.addr,x.city+' '+x.pin,x.phone,'Best time: '+(x.time||'Any time')];ad.append(el('summary','','Address and number'));L.forEach(function(q){ad.append(el('p','',q));});ad.append(btn('Copy','',function(){copy(L.slice(0,4).join('\n'));}));c.append(ad);}
+    var s=el('p','dk-at '+({done:'done',yes:'done',no:'fail',off:'back'}[k]||''));s.append(el('b','',RS[k]),' '+(k==='pick'?'for '+day(l.day):day(l.at,1))+(l.courier?', '+l.courier+(l.awb?' '+l.awb:''):''));c.append(s);if(pr)c.append(el('p','dk-note1','Price told: '+(pr.cost?rs(pr.cost):'free')+'. '+pr.note));
+    function add(q,z,f){r.append(btn(q,z,f));}
+    if(k==='booked'){if(x.phone)add('Write to the customer','wa1',function(){repTell(x);});add('Book the pickup','one',function(){repPick(x);});add('It is already here','',function(){repQuick(x,'in');});}
+    if(k==='pick'){add('It has reached us','one',function(){repQuick(x,'in');});add('Another day','',function(){repPick(x);});}
+    if(k==='in')add('Tell the price','one',function(){repPrice(x);});
+    if(k==='price'){add('Ask again','wa1',function(){repTell(x);});add('Said yes on the phone','',function(){repQuick(x,'yes');});add('Said no','',function(){repQuick(x,'no');});}
+    if(k==='yes'){add('It is repaired','one',function(){repQuick(x,'fixed');});}
+    if(k==='fixed'||k==='no')add('Send it back','one',function(){repOut(x);});
+    if(k==='out')add('It is back with the customer','one',function(){repQuick(x,'done');});
+    if(x.phone){var ca=el('a','','Call');ca.href='tel:+91'+x.phone;r.append(ca);}c.append(r);
+    var v=el('a','','What the customer sees');v.href=repLink(x);v.target='_blank';m.append(v);if(k!=='booked'&&k!=='price'&&x.phone)m.append(btn('Message again','',function(){repTell(x);}));
+    if(k==='price'||k==='yes')m.append(btn('Change the price','',function(){repPrice(x);}));if(k==='booked'||k==='pick')m.append(btn('Cancel it','',function(){repQuick(x,'off');}));
+    if(k!=='booked')m.append(btn('Undo last step','',function(){ask({a:'repair-undo',ref:x.ref}).then(function(q){repPut(q);note(x.ref+': last step taken back');}).catch(function(e){note(e.message,true);});}));
+    if(k==='off')m.append(btn('Delete','',function(){ask({a:'repair-drop',ref:x.ref}).then(function(){REP=REP.filter(function(q){return q.ref!==x.ref;});draw();note(x.ref+' deleted');}).catch(function(e){note(e.message,true);});}));
+    c.append(m);return c;
+  }
   function eod(n){var d=new Date();d.setHours(23,59,59,0);return +d+(n||0)*DAYMS;}
   function ten(v){var d=String(v||'').replace(/\D/g,'');if(d.length>10)d=d.slice(-10);return /^[6-9]\d{9}$/.test(d)?d:'';}
   function odoo(t){return t?+new Date(String(t).replace(' ','T')+'Z'):0;}
@@ -299,7 +351,7 @@
     L.leads.forEach(function(l){
       /* marked not interested, and then in the demo again: that is a new lead */
       var back=l.status==='NOT_INTERESTED'&&+new Date(l.last_at)>+new Date(l.updated_at)+HOUR;
-      var w=String(l.looked_at||'').split(/\s*,\s*/).filter(Boolean),site=w.filter(function(x){return /^website/i.test(x);}).length>0;w=w.filter(function(x){return !/^website/i.test(x);});
+      var w=String(l.looked_at||'').split(/\s*,\s*/).filter(Boolean),site=w.filter(function(x){return /^website/i.test(x);}).length>0;var booked=w.some(function(x){return /^Repair booking/.test(x);});w=w.filter(function(x){return !/^(website|repair booking)/i.test(x);});if(booked&&!w.length&&!l.bills_made)return;
       put(l.mobile,'',{src:l.asked?'Enquiry':'Demo',hot:l.asked,at:+new Date(l.last_at),want:[back||l.visits>1&&l.bills_made?'Came back to the demo':'',w.join(', '),l.bills_made?'made '+l.bills_made+(l.bills_made===1?' bill':' bills')+' in the demo':!site?'opened the demo'+(l.visits>1?' '+l.visits+' times':''):''].filter(Boolean).join('. '),lead:l.lead_id,was:l.note,stage:{CALLED:'talk',SOLD:'won',NOT_INTERESTED:back?'':'lost'}[l.status]||''});
     });
     L.shops.forEach(function(s){
@@ -418,6 +470,8 @@
         else add(4,'',who,(g==='packed'?'Packed. Give it to the courier.':'New order to pack.'),'Open',open(o));
       }else if(g==='way'){var s=book[o.ref].steps,l=s[s.length-1];if(k==='fail')add(0,'bad',who,'The courier could not deliver it.','Open',open(o));else if(Date.now()-l.at>3*DAYMS)add(3,'soon',who,'No news for '+Math.floor((Date.now()-l.at)/DAYMS)+' days.','Open',open(o));}
     });
+    REP.forEach(function(x){var l=rl(x),k=l.kind,old=Date.now()-l.at>2*DAYMS,w={booked:['Repair to collect. '+x.kind+': '+x.fault,1],pick:l.day&&l.day<eod(-1)?['The pickup was for '+day(l.day)+'. Has it reached us?',1]:null,in:['Check it, and tell the price.',1],price:old?['No answer to the price since '+day(l.at)+'.',2]:null,yes:['Said yes. Repair it.',1],no:['Said no. Send it back.',1],fixed:['Repaired. Send it back.',1],out:Date.now()-l.at>7*DAYMS?['On the way back since '+day(l.at)+'.',2]:null}[k];
+      if(w)add(w[1],old?'bad':'soon',x.ref+(x.hi?', '+x.hi:''),w[0],'Open',function(){view='repairs';find=x.ref;draw();});});
     people.forEach(function(p){
       var n=p.name||p.phone||p.email,s=p.did[0];
       if(late(p))add(p.ans&&p.stage==='ok'?-1:p.due<eod(-1)?0:1,p.ans&&p.stage==='ok'?'bad':'soon',n,p.stage==='ok'&&p.ans?SAID[p.ans]+(p.said[0]&&/ in the /.test(p.said[0].note)?p.said[0].note.replace(/^.*( in the \w+)$/,'$1'):'')+'.':p.stage==='msg'?'Has not answered the message. Call today.':'Call today.'+(p.said[0]?' '+p.said[0].note:''),'Open',function(){view='leads';find=p.phone||p.email;draw();});
@@ -457,14 +511,19 @@
     var all=orders.filter(inTime).filter(function(o){return from==='all'||(from==='amz')===!!o.amz;}),by={new:[],packed:[],way:[],end:[],unpaid:[],cod:[]},q=find.trim().toLowerCase(),d=q.replace(/\s/g,'');
     all.forEach(function(o){by[unpaid(o)?'unpaid':group(o)].push(o);});by.cod=codLeft().filter(function(o){return from==='all'||(from==='amz')===!!o.amz;});
     var due=leadIn('due').length,fresh=leadIn('new').length,jobs=todo().length;
-    nav.replaceChildren.apply(nav,[['today','Today',jobs],['orders','Orders',orders.filter(inTime).filter(function(o){return !unpaid(o)&&(group(o)==='new'||group(o)==='packed');}).length],['leads','Leads',due+fresh]].map(function(t){var b=btn(t[1],'',function(){view=t[0];find='';draw();});if(t[2])b.append(el('i','',String(t[2])));if(view===t[0])b.setAttribute('aria-current','page');return b;}));
-    tops.replaceChildren.apply(tops,view==='leads'?[btn('Add a lead','one',function(){addLead();})]:view==='today'?[btn('Add a parcel','',hand),btn('Add a lead','one',function(){addLead();})]:[btn('Orders from Amazon','',bring),btn('Add a parcel','one',hand)]);
+    nav.replaceChildren.apply(nav,[['today','Today',jobs],['orders','Orders',orders.filter(inTime).filter(function(o){return !unpaid(o)&&(group(o)==='new'||group(o)==='packed');}).length],['repairs','Repairs',REP.filter(function(x){return ['booked','in','yes','no','fixed'].indexOf(rl(x).kind)>-1;}).length],['leads','Leads',due+fresh]].map(function(t){var b=btn(t[1],'',function(){view=t[0];find='';draw();});if(t[2])b.append(el('i','',String(t[2])));if(view===t[0])b.setAttribute('aria-current','page');return b;}));
+    tops.replaceChildren.apply(tops,view==='repairs'?[btn('Copy the booking link','',function(){copy(location.origin+'/repair');})]:view==='leads'?[btn('Add a lead','one',function(){addLead();})]:view==='today'?[btn('Add a parcel','',hand),btn('Add a lead','one',function(){addLead();})]:[btn('Orders from Amazon','',bring),btn('Add a parcel','one',hand)]);
     tabs.hidden=view==='today'||!!q;srcs.hidden=view!=='orders'||!!q;list.className=view==='today'&&!q?'':'dk-list';
     if(q){
       var O=orders.filter(function(o){return [o.ref,o.name,o.city,o.phone,home(o).phone,(book[o.ref]||{}).awb].join(' ').toLowerCase().indexOf(q)>-1;}),L=people.filter(function(p){return [p.name,p.phone,p.email,p.did.map(function(x){return x.src+' '+x.want;}).join(' ')].join(' ').toLowerCase().indexOf(/^\d+$/.test(d)?d:q)>-1;});
-      list.replaceChildren.apply(list,view==='leads'?L.map(leadCard).concat(O.map(card)):O.map(card).concat(L.map(leadCard)));if(!O.length&&!L.length)list.append(el('p','dk-none','Nothing matches that.'));list.append(btn('Clear the search','dk-later',function(){find='';draw();}));return;
+      var X=REP.filter(function(x){return [x.ref,x.name,x.phone,x.city,x.kind,x.model,x.fault].join(' ').toLowerCase().indexOf(q)>-1;}).map(repCard);
+      list.replaceChildren.apply(list,(view==='repairs'?X:[]).concat(view==='leads'?L.map(leadCard).concat(O.map(card)):O.map(card).concat(L.map(leadCard)),view==='repairs'?[]:X));if(!O.length&&!L.length&&!X.length)list.append(el('p','dk-none','Nothing matches that.'));list.append(btn('Clear the search','dk-later',function(){find='';draw();}));return;
     }
     if(view==='today'){list.replaceChildren(today());return;}
+    if(view==='repairs'){
+      chips(tabs,RT.map(function(t){return [t[0],t[1],repIn(t[0]).length];}),rt,function(t){rt=t;});
+      var Y=repIn(rt);list.replaceChildren.apply(list,Y.map(repCard));if(!Y.length)list.append(el('p','dk-none',REP.length?'Nothing here.':'No repair is booked yet. Send customers the booking link.'));return;
+    }
     if(view==='leads'){
       chips(tabs,LT.map(function(t){return [t[0],t[1],leadIn(t[0]).length];}),lt,function(t){lt=t;});
       var S=leadIn(lt);if(lt==='due'||lt==='talk')S=S.slice().sort(function(a,b){return a.due-b.due;});
@@ -479,8 +538,8 @@
   function lay(){head.replaceChildren(el('h1','','My desk'),tops);root.replaceChildren(head,nav,search,tabs,srcs,list);}
   function start(){
     lay();list.append(el('p','dk-none','Bringing your orders and leads'));tabs.hidden=true;srcs.hidden=true;
-    unlock().then(load).then(function(){draw();loadModels().catch(function(){});return loadPeople().then(draw).catch(function(e){note('The leads did not come: '+e.message,true);});}).then(function(){setInterval(function(){if(!busy())load().then(loadPeople).then(draw).catch(function(){});},180000);})
+    unlock().then(load).then(function(){draw();loadModels().catch(function(){});loadRepairs().then(draw).catch(function(e){note('The repairs did not come: '+e.message,true);});return loadPeople().then(draw).catch(function(e){note('The leads did not come: '+e.message,true);});}).then(function(){setInterval(function(){if(!busy())load().then(loadPeople).then(loadRepairs).then(draw).catch(function(){});},180000);})
       .catch(function(e){list.replaceChildren(el('p','dk-none',/session|access|not allowed|denied/i.test(e.message)?'Sign in as the owner to open the desk.':'It did not open: '+e.message));var a=el('a','dk-sign','Sign in');a.href='/web/login?redirect=/dispatch';list.append(a);});
   }
-  if(window.DESKTEST)window.DESKTEST(function(o,b,l){orders=o;book=b;if(l)gather.apply(null,l);lay();draw();return {send:send,tell:tell,report:report,bring:bring,atAmazon:atAmazon,question:question,shipTo:shipTo,correct:correct,letter:letter,slipPage:slipPage,people:function(){return people;},wrote:wrote,round:round,setLink:function(x){LINK=x;},models:models,addLead:addLead,view:function(v,t){view=v;if(v==='orders')tab=t||'new';if(v==='leads')lt=t||'new';find='';draw();},tab:function(t){view='orders';tab=t;draw();}};});else start();
+  if(window.DESKTEST)window.DESKTEST(function(o,b,l){orders=o;book=b;if(l)gather.apply(null,l);lay();draw();return {send:send,tell:tell,report:report,bring:bring,atAmazon:atAmazon,question:question,shipTo:shipTo,correct:correct,letter:letter,slipPage:slipPage,people:function(){return people;},wrote:wrote,round:round,setLink:function(x){LINK=x;},models:models,addLead:addLead,repairs:function(l){REP=l;draw();},rtab:function(t){view='repairs';rt=t;find='';draw();},view:function(v,t){view=v;if(v==='orders')tab=t||'new';if(v==='leads')lt=t||'new';find='';draw();},tab:function(t){view='orders';tab=t;draw();}};});else start();
 })();

@@ -63,3 +63,4 @@
 
 .dk-two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.dk-two label{min-width:0}
 .dk-sheet select{appearance:none;-webkit-appearance:none;text-overflow:ellipsis;padding-right:42px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' fill='none' stroke='%2315171c' stroke-width='2'%3E%3Cpath d='m1 1 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 16px center}
+@media (max-width:575px){.dk-nav{justify-content:space-between}.dk-nav button{flex:0 1 auto;padding-left:5px;padding-right:5px;font-size:1rem;white-space:nowrap}.dk-nav i{margin-left:4px;padding:1px 6px}}

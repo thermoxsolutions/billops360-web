@@ -39,3 +39,4 @@
 @media (max-width:991px){.g-cart{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .txg section.g-soft+section.g-soft{padding-top:0}
 @media (max-width:991px){.g-top:has(.g-yes) .g-pic{display:none}}
+.txg .g-end a:not(.g-b){color:#fff}
