@@ -31,3 +31,11 @@
 .g-end{background:#15171c;color:#fff}.txg .g-end p{color:#d9dade;max-width:36em}
 .txg a:focus-visible,.txg summary:focus-visible{outline:3px solid #ff9a78;outline-offset:3px}
 @media (max-width:991px){.g-top .container>.g-pic{grid-column:1;grid-row:2}.g-t table:not(:has(th:nth-child(4))){min-width:0}.g-t th,.g-t td{padding:12px 12px 12px 0;font-size:.98rem}.txg{border-radius:0}.txg section{padding:44px 0}.g-top{padding:34px 0!important}.g-top .container{grid-template-columns:minmax(0,1fr);gap:28px}.g-buy{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.g-buy a{padding:12px;border-radius:16px}.g-buy span{font-size:.98rem}}
+/* parts that can be put in the cart from the page */
+.g-cart{grid-template-columns:repeat(auto-fill,minmax(212px,1fr))}.g-cart li{display:flex;flex-direction:column;background:#fff;border-radius:20px;overflow:hidden}.g-cart li a{flex:1;padding-bottom:14px}.g-cart img{object-fit:contain}.g-cart form{margin:0;padding:0 20px 20px}.g-cart button{width:100%;min-height:48px;border:0;border-radius:99px;background:#c93206;color:#fff;font-weight:600;font-size:1.02rem}.g-cart button:hover{background:#a92a05}.g-cart button:focus-visible{outline:3px solid #ff9a78;outline-offset:3px}
+.g-yes{list-style:none;margin:22px 0 0;padding:0;display:grid;grid-template-columns:repeat(2,auto);justify-content:start;gap:8px 28px}.txg .g-yes li{font-size:1rem;line-height:1.4;padding-left:26px;position:relative}.g-yes li:before{content:"";position:absolute;left:3px;top:.28em;width:7px;height:12px;border:solid #128c4b;border-width:0 2.5px 2.5px 0;transform:rotate(42deg)}
+#parts,#fault,#clean{scroll-margin-top:110px}
+@media (max-width:991px){.g-cart form{padding:0 12px 12px}.g-cart button{min-height:46px;font-size:.98rem}.g-yes{grid-template-columns:1fr}}
+@media (max-width:991px){.g-cart{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.txg section.g-soft+section.g-soft{padding-top:0}
+@media (max-width:991px){.g-top:has(.g-yes) .g-pic{display:none}}

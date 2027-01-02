@@ -37,6 +37,9 @@ S(53, 'rechargeable-li-ion-battery-pack-7-4v', 'Larger battery pack 7.4V', 'Matc
 g.NAME[9] = ('3 inch print head', 'White lines stay after cleaning'); g.NAME[12] = ('2 inch print head', 'White lines stay after cleaning')
 g.NAME[34] = ('3 inch paper roll', '80 mm thermal paper'); g.NAME[35] = ('2 inch rolls, 10 pieces', '58 mm thermal paper')
 
+def buy(title, ids):
+    c = lambda i: f'<li><a href="{g.U[i]}"><img src="/web/image/product.template/{i}/image_512" alt="{escape(g.NAME[i][0])} for WeP billing machine" loading="lazy" width="300" height="170"/><b>{g.NAME[i][0]}</b><span>{g.NAME[i][1]}</span><i>{R(i)}</i></a><form action="/shop/cart/update" method="post"><input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/><input type="hidden" name="product_id" value="{i}"/><input type="hidden" name="add_qty" value="1"/><button type="submit" aria-label="Add {escape(g.NAME[i][0])} to cart">Add to cart</button></form></li>'
+    return sec('Parts', 'g-soft', f'<h2>{title}</h2><ul class="g-buy g-cart" style="--n:{3 if len(ids) in (3, 6) else max(len(ids), 3)}">' + ''.join(c(i) for i in ids) + '</ul>')
 M = {'joy': ('/wep-bp-joy-spare-parts', 'BP Joy'), 'plus': ('/wep-bp-joy-plus-spare-parts', 'BP Joy Plus'), 'pro': ('/wep-bp-joy-pro-spare-parts', 'BP Joy Pro'), 'ultra': ('/wep-bp-joy-ultra-spare-parts', 'BP Joy Ultra'), 'upro': ('/wep-bp-ultra-pro-spare-parts', 'BP Ultra Pro'),
      '25': ('/wep-bp-25t-spare-parts', 'BP 25T and 25T Plus'), '85': ('/wep-bp-85t-plus-spare-parts', 'BP 85T and 85T Plus'), 'em': ('/wep-bp-emerge-25t-spare-parts', 'BP Emerge 25T'), '2100': ('/wep-bp-2100-spare-parts', 'BP 2100'), '2100j': ('/wep-bp-2100-joy-spare-parts', 'BP 2100 Joy'), '1100': ('/wep-bp-1100-joy-spare-parts', 'BP 1100 Joy'),
      '20': ('/wep-bp-20-bp-50t-spare-parts', 'BP 20 and BP 50T'), '2000': ('/wep-bp-2000-spare-parts', 'BP 2000')}
@@ -45,12 +48,15 @@ g.ALL.update({u: 'WeP ' + n for u, n in M.values()}); g.ALL[FIX] = 'WeP billing 
 ml = lambda k, t=None: A(M[k][0], t or 'WeP ' + M[k][1])
 part = lambda i, t=None: A(g.U[i], t or g.NAME[i][0])
 def faults(*r): return text('What you see, and what to check', table(['What you see', 'Check this first', 'If it stays, the part is'], list(r)))
-def maybe(*r): return text('Other parts that go in this kind of machine', 'These are not made for one model only. Send a photo of your old part first, and we tell you if it fits.', table(['Part', 'When you need it', 'What to match'], [[part(i), g.NAME[i][1], m] for i, m in r]))
+def maybe(*r): return text('Other parts that go in this kind of machine', 'These are not made for one model only. Send a photo of your old part first, and we tell you if it fits.', table(['Part', 'When you need it', 'What to match'], [[part(i) + '<br/>' + R(i), g.NAME[i][1], m] for i, m in r]))
 WARN = 'Is the machine still under warranty? Go to the maker’s own service first. Opening it yourself can end the warranty.'
 CLEAN = lambda i: ['White lines, or faint on one side', 'Clean the print head. ' + A(FIX + '#clean', 'See how'), part(i)]
 ROLL = ['Paper comes out blank', 'The roll is the wrong way round. Scratch it with a nail: the side that turns dark must face the print head', 'None']
 END = ('Not sure which part it is?', 'Send a photo of the label under the machine and of the old part. We tell you what fits before you pay.')
-def model(k, title, desc, h1, lead, pics, body, qs, more): g.page(M[k][0], 'WeP ' + M[k][1] + ' spare parts', title, desc, h1, lead, pics, body, qs, more, END)
+def model(k, title, desc, h1, lead, pics, body, qs, more):
+    shop = [x for x in body if 'g-cart' in x]; assert shop, k
+    body = [shop[0].replace('<section ', '<section id="parts" ', 1)] + shop[1:] + [x for x in body if 'g-cart' not in x]
+    g.page(M[k][0], 'WeP ' + M[k][1] + ' spare parts', title, desc, h1, lead, pics, body, qs, more, END)
 
 model('85', 'WeP BP 85T and 85T Plus Spare Parts and Repair | ThermoX', 'Spare parts for WeP BP 85T and BP 85T Plus: keypad, keyboard, display, paper cover, battery, adaptor and print head. Prices, and what to check first.',
  'WeP BP 85T and 85T Plus spare parts', 'Keypad, display, cover, battery and print head for the 3 inch BP 85T. Find your fault below, and the one part it needs.', [22, 18],
@@ -183,7 +189,14 @@ g.page(FIX, 'WeP billing machine repair', 'WeP Billing Machine Repair: Faults an
 out = []
 for p in g.P:
     b = g.build(p); assert b.count('href="/shop">See the shop') == 1
-    b = b.replace('href="/shop">See the shop', 'href="/shop/category/wep-spare-parts-6">All WeP parts'); minidom.parseString(('<x xmlns:t="t">' + b + '</x>').encode())
+    top, rest = b.split('</section>', 1)
+    i, j = top.index('<p class="g-go mb-0">'), top.index('</p></div><div class="g-pic">')
+    ask = g.wa('Hello ThermoX, I need a part or a repair for: ' + p['name'] + '. I am sending a photo.')
+    first = '<a class="g-b" href="#parts">See parts and prices</a>' if 'id="parts"' in rest else '<a class="g-b" href="#fault">Find your fault</a>'
+    top = top[:i] + '<p class="g-go mb-0">' + first + f'<a class="g-b w" href="{ask}" target="_blank" rel="noopener"><i class="fa fa-whatsapp" aria-hidden="true"></i>Send a photo</a></p><ul class="g-yes"><li>Cash on delivery, or pay by UPI and card</li><li>Free delivery from ₹599 when you pay online</li><li>Reaches you in 3 to 7 working days</li><li>Unused part? 7 days to return it</li>' + '</ul>' + top[j + 4:]
+    b = top + '</section>' + rest
+    if 'id="parts"' not in rest: b = b.replace('<h2>Find your fault</h2>', '<h2 id="fault">Find your fault</h2>')
+    minidom.parseString(('<x xmlns:t="t">' + b + '</x>').encode())
     assert b.count('<h1>') == 1
     out.append(dict(url=p['url'], title=p['title'], description=p['description'], name=p['name'], body=b))
 assert len({o['title'] for o in out}) == len(out) == 14
