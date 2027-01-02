@@ -13,8 +13,8 @@
 [data-step="0"] .ty{transform-origin:left;animation:r-type .45s calc(.3s + var(--i,0)*.5s) both ease-out}.t1{--i:1}.t2{--i:2}.t3{--i:3}@keyframes r-type{from{transform:scaleX(0)}}
 [data-step="0"] .bk,[data-step="0"] .bw{animation:r-gone .25s 2.7s forwards}@keyframes r-gone{to{opacity:0}}
 [data-step="0"] .s0 .tick{animation:r-pop .5s 2.75s both cubic-bezier(.3,1.6,.5,1)}@keyframes r-pop{from{transform:scale(0)}}
-[data-step="1"] .drop{animation:r-drop .9s .25s both cubic-bezier(.5,0,.6,1)}[data-step="1"] .drop.d2{animation-delay:.75s}@keyframes r-drop{from{transform:translateY(-210px)}to{transform:translateY(28px)}}
-.drop{transform:translateY(28px)}.s1 .drop.d2{transform:translateY(20px)}[data-step="1"] .drop.d2{animation-name:r-drop2}@keyframes r-drop2{from{transform:translateY(-250px)}to{transform:translateY(20px)}}
+[data-step="1"] .drop{animation:r-drop .9s .25s both cubic-bezier(.5,0,.6,1)}[data-step="1"] .drop.d2{animation-delay:.75s}@keyframes r-drop{from{transform:translateY(-210px)}to{transform:translateY(33px)}}
+.drop{transform:translateY(33px)}.s1 .drop.d2{transform:translateY(20px)}[data-step="1"] .drop.d2{animation-name:r-drop2}@keyframes r-drop2{from{transform:translateY(-250px)}to{transform:translateY(20px)}}
 .fl{transform-origin:left center}.fr{transform-origin:right center}[data-step="1"] .fl{animation:r-fl .5s 1.5s both ease-in-out}[data-step="1"] .fr{animation:r-fr .5s 1.65s both ease-in-out}[data-step="1"] .d2.fl{animation-delay:2s}[data-step="1"] .d2.fr{animation-delay:2.15s}@keyframes r-fl{from{transform:rotate(-112deg)}}@keyframes r-fr{from{transform:rotate(112deg)}}
 .tp{transform-origin:top}[data-step="1"] .tp{animation:r-tape .35s 2.4s both ease-out}[data-step="1"] .d2.tp{animation-delay:2.8s}@keyframes r-tape{from{transform:scaleY(0)}}
 [data-step="2"] .in1{animation:r-van1 4.4s both}@keyframes r-van1{0%{transform:translateX(360px);animation-timing-function:cubic-bezier(.2,.7,.3,1)}30%{transform:none}64%{transform:none;animation-timing-function:cubic-bezier(.6,0,.8,.4)}100%{transform:translateX(-620px)}}
@@ -48,3 +48,5 @@
 @media (max-width:575px){.r-kind{grid-template-columns:repeat(2,minmax(0,1fr))}.r-go button{width:100%}}
 @media (prefers-reduced-motion:reduce){.r-stage *,.r-steps button:before{animation:none!important}.heal .led{fill:#1fa35c}.s2 .in1{transform:none}}
 .txr .g-soft .g-more a{background:#fff}
+.r-top .container>div,.r-page .container>div{grid-column:1;grid-row:1}.r-top .container>.r-stage,.r-page .container>.r-right{grid-column:2}
+@media (max-width:991px){.r-top .container>.r-stage,.r-page .container>.r-right{grid-column:1;grid-row:2}}
